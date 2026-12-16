@@ -16,6 +16,7 @@ import type {
   Susceptibility,
   Waiver,
 } from "@/lib/property/portland";
+import { permitDate } from "@/lib/property/portland";
 import type { Signal, SystemKey } from "@/lib/property/signals";
 import { addressLabel, titleCase } from "@/lib/trees/portland";
 
@@ -98,25 +99,36 @@ const KEEP_UPPER = new Set([
  * Text mostly in mixed case keeps its case.
  */
 export function cityText(raw: string): string {
-  const value = raw
+  const value = expandShorthand(redact(raw))
     .replace(/\b(single|full)\s+(pdf|pdox)(\s+batch)?\b\s*[-:,]?/gi, " ")
     .replace(/\*+/g, " ")
+    // "¿" stands where the city's system lost a quote or an inch mark.
+    .replace(/\u00bf/g, "")
     .replace(/\s+/g, " ")
     .replace(/^[\s\-:,;.]+/, "")
     .trim();
-  const letters = value.replace(/[^A-Za-z]/g, "");
-  const capitals = value.replace(/[^A-Z]/g, "").length;
-  if (letters === "" || capitals < letters.length * 0.6) return sentenceStart(value);
-  let startOfSentence = true;
+  // Sentence by sentence: the city often follows capitals with a mixed-case note.
   return value
+    .split(/(?<=[.!?;])\s+/)
+    .map(sentenceCase)
+    .join(" ");
+}
+
+function sentenceCase(sentence: string): string {
+  const letters = sentence.replace(/[^A-Za-z]/g, "");
+  const capitals = sentence.replace(/[^A-Z]/g, "").length;
+  if (letters === "" || capitals < letters.length * 0.6) return sentenceStart(sentence);
+  let first = true;
+  return sentence
     .split(/(\s+)/)
     .map((word) => {
       if (/^\s+$/.test(word)) return word;
       const bare = word.replace(/[^A-Za-z0-9]/g, "");
       let out = word.toLowerCase();
       if (KEEP_UPPER.has(bare) || /^\d+[A-Z]{1,3}$|^[A-Z]{1,3}\d+[A-Z]?$/.test(bare)) out = word;
-      else if (startOfSentence) out = out.replace(/[a-z]/, (letter) => letter.toUpperCase());
-      startOfSentence = /[.!?]$/.test(word);
+      else if (first && /[A-Za-z]/.test(word))
+        out = out.replace(/[a-z]/, (letter) => letter.toUpperCase());
+      if (/[A-Za-z0-9]/.test(word)) first = false;
       return out;
     })
     .join("");
@@ -126,6 +138,23 @@ const sentenceStart = (text: string) =>
   text.replace(/[a-z]/, (letter, at: number) =>
     at === text.search(/[A-Za-z]/) ? letter.toUpperCase() : letter,
   );
+
+/** Web links, email addresses and phone numbers are cut from the city's free text. */
+function redact(text: string): string {
+  return text
+    .replace(/\s*[-–:]?\s*(\bhttps?:\/\/\S+|\bwww\.\S+)/gi, "")
+    .replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, "[email]")
+    .replace(/(\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, "[phone]");
+}
+
+/** The city's shorthand that hides the words that matter. */
+function expandShorthand(text: string): string {
+  return text
+    .replace(/\bCOMPL\w*\.?\s+R(E)?C(EI)?V?D\b\.?:?/gi, "Complaint received:")
+    .replace(/\bW\/?WOP\b/gi, "work without a permit")
+    .replace(/\bW\/O\s+(A\s+)?PERMIT\b/gi, "without a permit")
+    .replace(/\bBSMT\b/gi, "basement");
+}
 
 /** At most `max` characters, cut at a word, with an ellipsis. */
 export function clip(text: string, max: number): string {
@@ -175,7 +204,7 @@ export const OUTSIDE_PORTLAND_TEXT =
 export const NOT_A_REPORT =
   "What the city and county have on file, not an inspection, an appraisal or a title report.";
 export const VALUE_NOTE =
-  "The county's real market value, used for taxes: it lags the market and is not a sale estimate.";
+  "The county's real market value on January 1 of each year, set for taxes: not an appraisal or a sale estimate, and work done after January 1 is not in it.";
 
 // ─── Signals ───────────────────────────────────────────────────────────────
 
@@ -191,7 +220,7 @@ const listPermits = (permits: readonly Permit[], max = 3) => {
   const shown = permits
     .slice(0, max)
     .map((permit) => {
-      const year = (permit.issued ?? permit.opened ?? "").slice(0, 4);
+      const year = (permitDate(permit) ?? "").slice(0, 4);
       const what = permit.description
         ? clip(cityText(permit.description), 90)
         : permitLabel(permit);
@@ -206,21 +235,46 @@ const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? 
 export function signalText(signal: Signal): SignalText {
   switch (signal.kind) {
     case "renovatedAfterSale": {
-      const price = signal.sale.priceUsd !== null ? ` for ${formatUsd(signal.sale.priceUsd)}` : "";
+      const { sale, permits } = signal;
+      const verb = sale.priceUsd !== null ? "Sold" : "Changed hands";
+      const price =
+        sale.priceUsd !== null ? ` for ${formatUsd(sale.priceUsd)}` : " (no price recorded)";
+      const finaled = permits.filter((permit) => permit.finaled !== null).length;
+      const declared = permits.reduce((sum, permit) => sum + (permit.valuationUsd ?? 0), 0);
       return {
-        title: "Sold, then worked on",
+        title: `${verb}, then worked on`,
         fact:
-          `Sold ${formatMonthYear(signal.sale.date)}${price}; ` +
-          `${countOf(signal.permits.length, "permit")} since (${listPermits(signal.permits)}).` +
-          (signal.companyOwner ? " The owner of record is a company." : ""),
-        ask: "Ask for the contractor list, the final inspections and any warranties, and compare the work with what the listing claims.",
+          `${verb} ${formatMonthYear(sale.date)}${price}` +
+          (signal.companyOwner ? "; the owner of record is a company" : "") +
+          `. Since then: ${countOf(permits.length, "permit")} issued, ${finaled} finaled` +
+          (declared > 0 ? `, ${formatUsd(declared)} of work declared by the applicants` : "") +
+          ` (${listPermits(permits, 2)}).`,
+        ask: "Ask for the contractor list, the final inspections and any warranties, and compare the work with the listing's claims. Each permit's PortlandMaps page names the contractor. The county's values are set each January 1, so work after that is not in them.",
       };
     }
     case "openWork":
       return {
-        title: "Work not signed off",
-        fact: `${countOf(signal.permits.length, "permit")} still open with the city (${listPermits(signal.permits)}).`,
-        ask: "Ask the seller to finish and final them before closing: open permits can pass to the buyer.",
+        title: "Issued, not finaled",
+        fact: `${countOf(signal.permits.length, "permit")} issued and not yet finaled (${listPermits(signal.permits)}). City status as of today.`,
+        ask: "Ask the seller to finish the work and get it finaled before closing: open permits can pass to the buyer.",
+      };
+    case "applications":
+      return {
+        title: "Applied for, never issued",
+        fact: `${countOf(signal.permits.length, "application")} on file that ${signal.permits.length === 1 ? "was" : "were"} never issued (${listPermits(signal.permits)}).`,
+        ask: "Ask whether this work was done, and under which permit.",
+      };
+    case "sidewalkRepair":
+      return {
+        title: "A city-ordered sidewalk repair",
+        fact: `The city ordered a sidewalk repair here, not yet finaled (${listPermits(signal.permits)}).`,
+        ask: "The owner pays for it, and it passes to a new owner: ask the seller to finish it, and get it finaled, before closing.",
+      };
+    case "condo":
+      return {
+        title: "A condominium's common property",
+        fact: "The county's record here is the condominium's common property (the owners' association's account), not a unit. Permits and cases below are the whole building's.",
+        ask: "The unit's own sale, value and owner are on its PortlandMaps page: search the unit's address there. Ask the association for its reserve study and planned assessments.",
       };
     case "expiredWork":
       return {
@@ -287,9 +341,9 @@ export function signalText(signal: Signal): SignalText {
       return {
         title: "No seismic retrofit on file",
         fact:
-          `Built ${signal.yearBuilt}, before Oregon's seismic code for houses; no seismic retrofit permit on file.` +
+          `Built ${signal.yearBuilt}. Houses built before Oregon's 1974 statewide building code were often not bolted to their foundations; no retrofit permit is on file.` +
           (signal.liquefactionHigh ? " The ground here is rated high for liquefaction." : ""),
-        ask: "Ask whether the house is bolted to its foundation; an inspector can tell.",
+        ask: "Ask whether the house has been bolted and braced; an inspector can tell.",
       };
   }
 }

@@ -48,6 +48,8 @@ export const LANDSLIDE_SERVICE = `${OPEN_DATA}/COP_OpenData_PublicSafetyHazards/
 export const LIQUEFACTION_SERVICE = `${PUBLIC}/Natural_Hazards/MapServer/64/query`;
 export const WILDFIRE_SERVICE = `${PUBLIC}/Natural_Hazards/MapServer/23/query`;
 export const SCHOOLS_SERVICE = `${OPEN_DATA}/COP_OpenData_Boundary/MapServer/12/query`;
+/** City limits: the records here cover the City of Portland only (the suburbs are not in them). */
+export const CITY_LIMITS_SERVICE = `${OPEN_DATA}/COP_OpenData_Boundary/MapServer/10/query`;
 /** Mapped past landslides (DOGAMI's inventory), not the city's regulatory area. */
 export const LANDSLIDE_DEPOSITS_SERVICE = `${PUBLIC}/Hazard/MapServer/2/query`;
 /** Recorded waivers of the right to object to a future street or storm assessment. */
@@ -127,7 +129,7 @@ export function stateIdWhere(field: string, stateId: string): string {
   return `${field}='${stateId.replace(/[^A-Za-z0-9 ]/g, "")}'`;
 }
 
-/** The county's record(s) of the lot under the spot (condominiums: one per unit). */
+/** The county's record(s) of the lot under the spot (a condominium's is its common property). */
 export function propertyTaxlotUrl(spot: LatLng): string {
   return atPoint(TAXLOTS_SERVICE, spot, PROPERTY_TAXLOT_FIELDS);
 }
@@ -166,6 +168,7 @@ export const wildfireUrl = (spot: LatLng) => atPoint(WILDFIRE_SERVICE, spot, "OB
 export const schoolsUrl = (spot: LatLng) =>
   atPoint(SCHOOLS_SERVICE, spot, "ELEM_SCH,MIDDLE_SCH,HIGH_SCH,ES_GRADE,MS_GRADE");
 export const neighborhoodNameUrl = (spot: LatLng) => atPoint(NEIGHBORHOODS_SERVICE, spot, "NAME");
+export const cityLimitsUrl = (spot: LatLng) => atPoint(CITY_LIMITS_SERVICE, spot, "CITYNAME");
 export const landslideDepositsUrl = (spot: LatLng) =>
   atPoint(LANDSLIDE_DEPOSITS_SERVICE, spot, "MOVE_CLASS,AGE,CONFIDENCE");
 export const waiversUrl = (spot: LatLng) =>
@@ -356,9 +359,9 @@ export function chooseRecord(
   );
 }
 
-/** Does an owner of record read as a company (rather than a person or a family trust)? */
+/** Does an owner of record read as a company, bank or agency (rather than a person or a family trust)? */
 export function isCompanyName(name: string): boolean {
-  return /\b(L\.?L\.?C|INC|CORP(ORATION)?|COMPANY|LTD|L\.?L\.?P|L\.?P|HOMES|PROPERTIES|INVESTMENTS?|HOLDINGS|PARTNERS(HIP)?|DEVELOPMENT|CAPITAL|REALTY|VENTURES|BUILDERS|CONSTRUCTION|ENTERPRISES)\b/i.test(
+  return /\b(L\.?L\.?C|INC|CORP(ORATION)?|COMPANY|LTD|L\.?L\.?P|L\.?P|HOMES|PROPERTIES|INVESTMENTS?|HOLDINGS|PARTNERS(HIP)?|DEVELOPMENT|CAPITAL|REALTY|VENTURES|BUILDERS|CONSTRUCTION|ENTERPRISES|ASSN|ASSOCIATION|BANK|MORTGAGE|FANNIE MAE|FREDDIE MAC|HOUSING AUTHORITY|CITY OF|STATE OF|COUNTY)\b/i.test(
     name,
   );
 }
@@ -438,8 +441,11 @@ const LAND_KINDS =
 const WORK_KINDS =
   /permit$|^(mechanical minor labels|on-site sewage evaluations & services|stormwater retrofits)$/i;
 
-export function permitCategory(kind: string, status = ""): PermitCategory {
+export function permitCategory(kind: string, status = "", type = ""): PermitCategory {
   if (ENFORCEMENT_KINDS.test(kind) || /\b(enforcement|citation|lien assessed)\b/i.test(status))
+    return "enforcement";
+  // A tree-code violation is a case, not a tree permit.
+  if (TREE_KINDS.test(kind) && /code compliance|violation|enforcement/i.test(type))
     return "enforcement";
   if (TREE_KINDS.test(kind)) return "trees";
   if (LAND_KINDS.test(kind)) return "land";
@@ -459,7 +465,7 @@ export function parsePermits(answer: unknown): { permits: Permit[]; truncated: b
       type: text(a.TYPE),
       work: text(a.WORK_DESCRIPTION),
       status,
-      category: permitCategory(kind, status),
+      category: permitCategory(kind, status, text(a.TYPE)),
       opened: portlandDateOfEpoch(a.CREATEDATE),
       issued: portlandDateOfEpoch(a.ISSUED),
       finaled: portlandDateOfEpoch(a.FINALED),
@@ -473,8 +479,14 @@ export function parsePermits(answer: unknown): { permits: Permit[]; truncated: b
   return { permits, truncated: exceeded || permits.length >= PERMITS_MAX };
 }
 
-/** When a record happened, for ordering and for "since the sale": issued, else opened. */
+/**
+ * When a record happened, for ordering and for "since the sale". A permit:
+ * when it was issued (else applied for). A code case: when it was OPENED —
+ * its "issued" date comes later (when the city acted), and a complaint made
+ * under an earlier owner must not read as the present one's.
+ */
 export function permitDate(permit: Permit): string | null {
+  if (permit.category === "enforcement") return permit.opened ?? permit.issued;
   return permit.issued ?? permit.opened;
 }
 
@@ -483,10 +495,51 @@ export function permitDate(permit: Permit): string | null {
  * for work and enforcement records (an open tree permit means little).
  */
 export function isOpen(permit: Permit): boolean {
-  if (permit.category !== "work" && permit.category !== "enforcement") return false;
-  return /^(issued|under inspection|under review|application|approved|approved to issue|intake|hold\/pending|correction|violation not corrected|warned|notified|received case|enforcement|lien assessed|citation|request)/i.test(
-    permit.status,
+  if (permit.category === "work") {
+    return (
+      permit.issued !== null &&
+      permit.finaled === null &&
+      /^(issued|under inspection|in progress|correction|hold)/i.test(permit.status)
+    );
+  }
+  if (permit.category === "enforcement") {
+    return /^(violation not corrected|warned|notified|received case|enforcement|lien assessed|citation|request|under inspection|under review|issued|hold|pending|in progress|open)/i.test(
+      permit.status,
+    );
+  }
+  return false;
+}
+
+/** Work applied for but never issued: planned, abandoned, or still in review. */
+export function isApplication(permit: Permit): boolean {
+  return (
+    permit.category === "work" &&
+    permit.issued === null &&
+    !/withdrawn|cancel|void|denied|expired|final|closed/i.test(permit.status) &&
+    /^(application|under review|approved|intake|plan review|fees due|pending|pre-?issuance|hold|incomplete|in progress)/i.test(
+      permit.status,
+    )
   );
+}
+
+/** Applied for and then dropped: withdrawn, cancelled, void or denied. */
+export const isDropped = (permit: Permit) => /withdrawn|cancel|void|denied/i.test(permit.status);
+
+/** A sidewalk repair the city ordered (the owner pays for it). */
+export function isSidewalkNotice(permit: Permit): boolean {
+  return (
+    /minor improvement/i.test(permit.kind) &&
+    /sidewalk/i.test(`${permit.type} ${permit.description}`)
+  );
+}
+
+/**
+ * The county's record of a condominium: its common property (the
+ * owners' association's account), not a unit — whose own sale, value and
+ * owner are not in this layer.
+ */
+export function isCondoCommon(record: PropertyRecord): boolean {
+  return /condo/i.test(record.propertyClass) || /common elements/i.test(record.legalDescription);
 }
 
 /** Work that was permitted but never signed off, and has lapsed. */
@@ -659,6 +712,14 @@ export function streetInFront(
   const wanted = street?.toUpperCase().replace(/\s+/g, " ").trim() ?? "";
   return segments.find((segment) => segment.street === wanted) ?? segments[0] ?? null;
 }
+
+/** The city whose limits hold the spot ("Portland", "Milwaukie"), or null outside every city. */
+export function parseCityName(answer: unknown): string | null {
+  return text(attributesOf(answer)[0]?.CITYNAME) || null;
+}
+
+/** The records (permits, zoning, schools, streets) are the City of Portland's own. */
+export const isPortland = (city: string | null) => /^portland$/i.test(city ?? "");
 
 export function parseNeighborhoodName(answer: unknown): string | null {
   const name = text(attributesOf(answer)[0]?.NAME);

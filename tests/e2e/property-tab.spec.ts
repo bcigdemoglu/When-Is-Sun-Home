@@ -45,11 +45,11 @@ test.describe("Property tab", () => {
     await expect.poll(() => asked.length).toBeGreaterThan(0);
 
     await expect(report.property.getByRole("heading", { level: 3 })).toHaveText([
+      "At a glance",
       "Worth asking about",
-      "Sale, value and owner",
-      "Compare with the listing",
       "Work on record",
       "Complaints and code cases",
+      "Compare with the listing",
       "Major systems, last permit",
       "Street, zoning, hazards and schools",
     ]);
@@ -77,16 +77,21 @@ test.describe("Property tab", () => {
     await expect(ask).toContainText("Built 1926");
 
     // The sale, the county's values and the owner of record (never a mailing address).
-    const sale = part(page, "Sale, value and owner");
+    const sale = part(page, "At a glance");
     await expect(sale).toContainText("no sale on file");
     await expect(sale).toContainText("$691,520");
-    await expect(sale).toContainText("county value, 2025");
-    await expect(sale).toContainText("EXAMPLE HOLDINGS LLC (a company)");
+    await expect(sale).toContainText("county value, Jan 1, 2025");
+    await expect(sale).toContainText(
+      "Owner of record: EXAMPLE HOLDINGS LLC (a company or organization)",
+    );
+    await expect(
+      sale.getByRole("link", { name: "search its name in Oregon's business registry" }),
+    ).toHaveAttribute("href", "https://sos.oregon.gov/business/Pages/find.aspx");
     await expect(sale.getByRole("table")).toContainText("2023$355,000$353,220$708,220");
-    await expect(sale).toContainText("not a sale estimate");
+    await expect(sale).toContainText("not an appraisal or a sale estimate");
     await sale.getByLabel("Asking price, from the listing").fill("850000");
     await expect(sale).toContainText(
-      "No sale price on file to compare with · $522 per county sq ft",
+      "No sale price on file to compare with · $522/sq ft on the county's area",
     );
 
     // Side by side with the listing.
@@ -94,6 +99,7 @@ test.describe("Property tab", () => {
     await expect(compare).toContainText("1,629 sq ft");
     await expect(compare).toContainText("4,950 sq ft (0.11 acres)");
     await expect(compare).toContainText("House, 1 story, 1 unit");
+    await expect(compare).toContainText("Beds and baths");
 
     // Every permit, each with its own PortlandMaps page; tree permits folded away.
     const work = part(page, "Work on record");
@@ -108,7 +114,8 @@ test.describe("Property tab", () => {
     );
 
     const systems = part(page, "Major systems, last permit");
-    await expect(systems).toContainText(/Replace oil fired furnace · 2003 · \d+ yrs ago/);
+    await expect(systems).toContainText(/2003 \(\d+ yrs ago\) · Mechanical · Final/);
+    await expect(systems).toContainText("Replace oil fired furnace");
     await expect(systems).toContainText("Re-roofing a house rarely needs a permit here");
 
     const ground = part(page, "Street, zoning, hazards and schools");
@@ -163,14 +170,15 @@ test.describe("Property tab", () => {
     const figure = (await app.summaryFigure.textContent()) ?? "";
     await report.press(report.tab("Property"));
 
-    const sale = part(page, "Sale, value and owner");
-    await expect(sale).toContainText("Couldn’t load the county's record.", { timeout: 25_000 });
+    await expect(report.property).toContainText("Couldn’t load the city's records.", {
+      timeout: 25_000,
+    });
     await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
     await expect(app.summaryFigure).toHaveText(figure);
 
     mocks.trees.recover();
-    await report.press(sale.getByRole("button", { name: "Try again" }));
-    await expect(sale).toContainText("$691,520", { timeout: 15_000 });
+    await report.press(report.property.getByRole("button", { name: "Try again" }));
+    await expect(part(page, "At a glance")).toContainText("$691,520", { timeout: 15_000 });
     await expect(part(page, "Work on record")).toContainText("Replace oil fired furnace", {
       timeout: 15_000,
     });

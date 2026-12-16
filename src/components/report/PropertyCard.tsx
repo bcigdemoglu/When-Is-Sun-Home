@@ -1,13 +1,16 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { useNow } from "@/hooks/useNow";
 
 import {
+  isApplication,
   isCompanyName,
+  isCondoCommon,
   isExpiredWork,
   isOpen,
+  isPortland,
   permitDate,
   PORTLAND_TIME_ZONE,
   portlandMapsPropertyUrl,
@@ -30,6 +33,7 @@ import {
   VALUE_NOTE,
   assessmentsText,
   cityText,
+  clip,
   depositsText,
   floodText,
   formatAge,
@@ -80,6 +84,10 @@ export function PropertyCard({ place }: PropertyCardProps) {
     record ? recordFullAddress(record) : parseStreetAddress(place.name) ? (place.name ?? "") : "",
   );
   const portlandMaps = portlandMapsPropertyUrl(record?.propertyId ?? null);
+  // The records are the City of Portland's own: its suburbs are not in them.
+  const cityName = data.city.state === "ready" ? data.city.value : undefined;
+  const covered = cityName !== undefined && isPortland(cityName);
+  const outside = cityName !== undefined && !covered ? (cityName ?? "This spot") : null;
 
   return (
     <section
@@ -90,12 +98,24 @@ export function PropertyCard({ place }: PropertyCardProps) {
     >
       <SectionTitle id={REPORT_SECTION_IDS.property} headingId={headingId} title="Property" />
       <p className="mt-1 text-[15px]/[22px] text-ink-2">
-        {data.inCity
-          ? "What the city and county have on file, not what the listing says."
-          : OUTSIDE_PORTLAND_TEXT}
+        {!data.inCity
+          ? OUTSIDE_PORTLAND_TEXT
+          : outside !== null
+            ? `${outside} is outside the City of Portland. ${OUTSIDE_PORTLAND_TEXT}`
+            : "What the city and county have on file, not what the listing says."}
       </p>
       <OutLinks zillow={zillow} portlandMaps={portlandMaps} />
-      {data.inCity && (
+      {data.inCity && data.city.state === "loading" && (
+        <div className="mt-4">
+          <Waiting />
+        </div>
+      )}
+      {data.inCity && data.city.state === "error" && (
+        <div className="mt-4">
+          <Failed what="the city's records" onRetry={data.retry} />
+        </div>
+      )}
+      {covered && (
         <>
           {record && (
             <p className="mt-2 text-xs/4 text-ink-3">
@@ -104,18 +124,18 @@ export function PropertyCard({ place }: PropertyCardProps) {
               {record.legalDescription ? ` · ${titleCase(record.legalDescription)}` : ""}
             </p>
           )}
+          <GlancePart data={data} />
           <AskPart data={data} today={today} />
-          <SalePart data={data} />
-          <ComparePart data={data} />
           <WorkPart data={data} />
           <CasesPart data={data} />
+          <ComparePart data={data} />
           <SystemsPart data={data} today={today} />
           <GroundPart data={data} />
         </>
       )}
       <p className="mt-3 border-t border-line pt-3 text-xs/4 text-ink-3">
         {NOT_A_REPORT} Not part of the sun hours.
-        {data.inCity && (
+        {covered && (
           <>
             {" "}
             Sources: Multnomah County assessment and Metro RLIS taxlots, City of Portland building
@@ -165,7 +185,8 @@ function OutLinks({
       </div>
       {zillow && (
         <p className="mt-1 text-xs/4 text-ink-3">
-          Back from a listing? Paste its link into the search to open the house here.
+          Back from a listing on Zillow, Redfin or Realtor.com? Paste its link into the search to
+          open the house here.
         </p>
       )}
     </div>
@@ -200,7 +221,7 @@ function AskPart({ data, today }: { data: PropertyData; today: string | null }) 
                     found.record.address?.street ?? null,
                   ),
                   deposits: readyOr(data.deposits, null),
-                }).filter((signal) => found.accounts === 1 || signal.kind !== "renovatedAfterSale");
+                });
                 if (signals.length === 0) {
                   return (
                     <p className="text-[15px]/[22px] text-ink-2">
@@ -231,17 +252,27 @@ function AskPart({ data, today }: { data: PropertyData; today: string | null }) 
   );
 }
 
-// ─── Sale, value and owner ─────────────────────────────────────────────────
+// ─── At a glance ───────────────────────────────────────────────────────────
 
-function SalePart({ data }: { data: PropertyData }) {
+/** Oregon's business registry: who stands behind a company that owns the house. */
+const BUSINESS_REGISTRY_URL = "https://sos.oregon.gov/business/Pages/find.aspx";
+
+function GlancePart({ data }: { data: PropertyData }) {
   return (
-    <Part title="Sale, value and owner" caption="The county's record of this tax account">
+    <Part title="At a glance" caption="The last sale, the county's value and the owner of record">
       <Loaded value={data.lot} what="the county's record" onRetry={data.retry}>
         {(found) =>
-          found ? (
-            <SaleDetails lot={found} />
+          !found ? (
+            <p className="text-[15px]/[22px] text-ink-2">
+              No tax lot found at this spot. Try moving the pin onto the house itself.
+            </p>
+          ) : isCondoCommon(found.record) ? (
+            <p className="text-[15px]/[22px] text-ink-2">
+              This is a condominium: the county’s record here is the building’s common property, not
+              a unit. The unit’s own sale, value and owner are on its PortlandMaps page.
+            </p>
           ) : (
-            <p className="text-[15px]/[22px] text-ink-2">No tax lot found at this spot.</p>
+            <GlanceDetails lot={found} />
           )
         }
       </Loaded>
@@ -249,60 +280,62 @@ function SalePart({ data }: { data: PropertyData }) {
   );
 }
 
-function SaleDetails({ lot }: { lot: PropertyLot }) {
-  const { record, accounts } = lot;
+function GlanceDetails({ lot }: { lot: PropertyLot }) {
+  const { record } = lot;
   const sale = record.lastSale;
-  const shared = accounts > 1;
-  const perSqFt = shared ? null : pricePerSqFt(sale?.priceUsd ?? null, record.buildingSqFt);
+  const perSqFt = pricePerSqFt(sale?.priceUsd ?? null, record.buildingSqFt);
   const latest = record.values.at(-1) ?? null;
   const company = record.owners.some(isCompanyName);
   return (
     <>
-      {shared && (
-        <p className="mb-2 text-[13px]/5 text-ink-2">
-          One of {accounts} tax accounts on this lot (condominiums, or a shared lot): some facts may
-          describe the whole building or another unit.
-        </p>
-      )}
       <Figures
         items={[
           {
             value: sale?.priceUsd ? formatUsd(sale.priceUsd) : "–",
             label: sale
               ? sale.priceUsd
-                ? `last sale, ${formatMonthYear(sale.date)}`
-                : `transfer, ${formatMonthYear(sale.date)}, no price`
+                ? `last sale, ${formatFullDate(sale.date)}`
+                : `changed hands ${formatFullDate(sale.date)}, no price recorded`
               : "no sale on file",
           },
           {
-            value: perSqFt !== null ? formatUsd(Math.round(perSqFt)) : "–",
-            label: "per county sq ft",
+            value: perSqFt !== null ? `${formatUsd(Math.round(perSqFt))}/sq ft` : "–",
+            label:
+              perSqFt !== null && record.buildingSqFt
+                ? `at that sale, on the county's ${formatCount(record.buildingSqFt)} sq ft`
+                : "per sq ft at the sale",
           },
           {
             value: latest ? formatUsd(latest.totalUsd) : "–",
-            label: latest ? `county value, ${latest.year}` : "no county value",
+            label: latest ? `county value, Jan 1, ${latest.year}` : "no county value",
           },
         ]}
       />
-      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]/5">
-        <dt className="text-ink-2">Owner of record</dt>
-        <dd className="min-w-0 text-ink">
-          {record.owners.length > 0 ? record.owners.join(" & ") : "Not on file"}
-          {company && <span className="text-ink-2"> (a company)</span>}
-        </dd>
-        {sale && (
-          <>
-            <dt className="text-ink-2">Recorded</dt>
-            <dd className="text-ink tabular-nums">{formatFullDate(sale.date)}</dd>
-          </>
-        )}
-      </dl>
+      <p className="mt-3 text-[13px]/5 text-ink">
+        <span className="text-ink-2">Owner of record: </span>
+        {record.owners.length > 0 ? record.owners.join(" & ") : "not on file"}
+        {company && <span className="text-ink-2"> (a company or organization)</span>}
+      </p>
+      {company && (
+        <p className="text-xs/4 text-ink-3">
+          Who stands behind it:{" "}
+          <a
+            href={BUSINESS_REGISTRY_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={LINK}
+          >
+            search its name in Oregon&apos;s business registry
+          </a>
+          .
+        </p>
+      )}
+      <AskingPrice lot={lot} />
       {record.values.length > 0 && <ValueTable lot={lot} />}
       <p className="mt-2 text-xs/4 text-ink-3">
         {VALUE_NOTE} The county records only the latest sale, and a recent one can take weeks to
         appear.
       </p>
-      <AskingPrice lot={lot} />
     </>
   );
 }
@@ -361,10 +394,10 @@ function AskingPrice({ lot }: { lot: PropertyLot }) {
   const id = useId();
   const [text, setText] = useState("");
   const asking = Number(text.replace(/[^\d.]/g, "")) || null;
-  const { record, accounts } = lot;
+  const { record } = lot;
   const sale = record.lastSale?.priceUsd ?? null;
   const sinceSale = change(sale, asking);
-  const perSqFt = accounts > 1 ? null : pricePerSqFt(asking, record.buildingSqFt);
+  const perSqFt = pricePerSqFt(asking, record.buildingSqFt);
   return (
     <div className="mt-3 rounded-xl bg-surface-2 p-3">
       <label htmlFor={id} className="text-xs/4 font-medium text-ink-2">
@@ -379,14 +412,16 @@ function AskingPrice({ lot }: { lot: PropertyLot }) {
         onChange={(event) => setText(event.target.value)}
         className="mt-1 block min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-[15px] text-ink tabular-nums placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
       />
-      {asking !== null && (
-        <p className="mt-1 text-[13px]/5 text-ink" aria-live="polite">
-          {sinceSale !== null && record.lastSale
-            ? `${formatChange(sinceSale)} on the ${formatMonthYear(record.lastSale.date)} sale (${formatUsd(sale as number)})`
-            : "No sale price on file to compare with"}
-          {perSqFt !== null ? ` · ${formatUsd(Math.round(perSqFt))} per county sq ft` : ""}
-        </p>
-      )}
+      <p className="mt-1 min-h-5 text-[13px]/5 text-ink" aria-live="polite">
+        {asking === null
+          ? ""
+          : (sinceSale !== null && record.lastSale
+              ? `${formatChange(sinceSale)} on the ${formatMonthYear(record.lastSale.date)} sale (${formatUsd(sale as number)})`
+              : "No sale price on file to compare with") +
+            (perSqFt !== null
+              ? ` · ${formatUsd(Math.round(perSqFt))}/sq ft on the county's area`
+              : "")}
+      </p>
     </div>
   );
 }
@@ -403,6 +438,14 @@ function ComparePart({ data }: { data: PropertyData }) {
         {(found) => {
           if (!found) return null;
           const { record } = found;
+          if (isCondoCommon(record)) {
+            return (
+              <p className="text-[15px]/[22px] text-ink-2">
+                The county’s figures here are the whole building’s: compare the unit on its
+                PortlandMaps page.
+              </p>
+            );
+          }
           const building =
             data.buildings.state === "ready" ? (data.buildings.value[0] ?? null) : null;
           const rows: [string, string, string][] = [
@@ -412,11 +455,10 @@ function ComparePart({ data }: { data: PropertyData }) {
               "The county may leave out a finished basement or attic: a larger listing figure is common, and the extra space should match a permit.",
             ],
             [
-              "Bedrooms",
-              record.bedrooms ? String(record.bedrooms) : "Not on file",
-              "A basement bedroom needs an egress window and a permit.",
+              "Beds and baths",
+              "Not in the county's data",
+              "Bedrooms or bathrooms added since the last sale should match a permit (a basement bedroom needs an egress window).",
             ],
-            ["Bathrooms", "Not in county data", ""],
             [
               "Lot",
               record.lotSqFt
@@ -426,13 +468,6 @@ function ComparePart({ data }: { data: PropertyData }) {
             ],
             ["Year built", record.yearBuilt ? String(record.yearBuilt) : "Not on file", ""],
             ["Building", buildingText(building, record.units), ""],
-            [
-              "Last sale",
-              record.lastSale
-                ? `${formatMonthYear(record.lastSale.date)}${record.lastSale.priceUsd ? `, ${formatUsd(record.lastSale.priceUsd)}` : ", no price"}`
-                : "None on file",
-              "",
-            ],
           ];
           return (
             <dl className="flex flex-col">
@@ -474,7 +509,7 @@ function StatusChip({ permit }: { permit: Permit }) {
   return (
     <span
       className={`shrink-0 rounded-full px-2 text-xs/5 font-medium ${
-        flagged ? "bg-accent-fill text-accent-ink" : "bg-surface-2 text-ink-2"
+        flagged ? "bg-accent-fill text-accent-fill-ink" : "bg-surface-2 text-ink-2"
       }`}
     >
       {label}
@@ -500,8 +535,15 @@ function PermitRow({ permit }: { permit: Permit }) {
       )}
       <p className="text-xs/4 text-ink-3">
         {[
-          date ? formatFullDate(date) : "",
-          permit.finaled ? `final ${formatFullDate(permit.finaled)}` : "",
+          ...(permit.category === "enforcement"
+            ? [
+                permit.opened ? `opened ${formatFullDate(permit.opened)}` : "",
+                permit.finaled ? `closed ${formatFullDate(permit.finaled)}` : "",
+              ]
+            : [
+                date ? formatFullDate(date) : "",
+                permit.finaled ? `final ${formatFullDate(permit.finaled)}` : "",
+              ]),
           permit.valuationUsd ? `valued ${formatUsd(permit.valuationUsd)}` : "",
         ]
           .filter(Boolean)
@@ -520,15 +562,47 @@ function PermitRow({ permit }: { permit: Permit }) {
   );
 }
 
-function PermitList({ permits, shown }: { permits: Permit[]; shown: number }) {
+/** The last sale, as a line in the history: what is above it happened since. */
+interface SaleMark {
+  date: string;
+  text: string;
+}
+
+function SaleRow({ mark }: { mark: SaleMark }) {
+  return (
+    <li className="my-1 rounded-lg bg-surface-2 px-2 py-1.5 text-[13px]/5 font-medium text-ink">
+      {mark.text}
+      <span className="block text-xs/4 font-normal text-ink-2">
+        Everything above is since then.
+      </span>
+    </li>
+  );
+}
+
+function PermitList({
+  permits,
+  shown,
+  sale = null,
+}: {
+  permits: Permit[];
+  shown: number;
+  sale?: SaleMark | null;
+}) {
   const [all, setAll] = useState(false);
   const visible = all ? permits : permits.slice(0, shown);
+  // Newest first: the sale goes before the first record older than it.
+  const at = sale ? visible.findIndex((permit) => (permitDate(permit) ?? "") < sale.date) : -1;
+  const saleAtEnd = sale !== null && at < 0 && visible.length === permits.length;
   return (
     <>
       <ul>
         {visible.map((permit, i) => (
-          <PermitRow key={`${permit.id}-${i}`} permit={permit} />
+          <Fragment key={`${permit.id}-${i}`}>
+            {sale && i === at && i > 0 && <SaleRow mark={sale} />}
+            <PermitRow permit={permit} />
+          </Fragment>
         ))}
+        {saleAtEnd && <SaleRow mark={sale} />}
       </ul>
       {permits.length > visible.length && (
         <button
@@ -564,16 +638,28 @@ function WorkPart({ data }: { data: PropertyData }) {
             .map(permitDate)
             .filter((d): d is string => d !== null)
             .sort();
-          const pending = work.filter((p) => isOpen(p) || isExpiredWork(p)).length;
+          const open = work.filter((p) => isOpen(p) || isExpiredWork(p)).length;
+          const applied = work.filter(isApplication).length;
+          const record = data.lot.state === "ready" ? (data.lot.value?.record ?? null) : null;
+          const sold = record && !isCondoCommon(record) ? record.lastSale : null;
+          const sale: SaleMark | null = sold
+            ? {
+                date: sold.date,
+                text: sold.priceUsd
+                  ? `${formatFullDate(sold.date)}: sold for ${formatUsd(sold.priceUsd)}`
+                  : `${formatFullDate(sold.date)}: changed hands (no price recorded)`,
+              }
+            : null;
           return (
             <>
               <p className="mb-1 text-[13px]/5 text-ink-2">
                 {work.length} {work.length === 1 ? "record" : "records"}
                 {dates.length > 0 &&
                   ` since ${dates[0].slice(0, 4)} · latest ${dates.at(-1)!.slice(0, 4)}`}
-                {pending > 0 && ` · ${pending} not signed off`}
+                {open > 0 && ` · ${open} not finaled`}
+                {applied > 0 && ` · ${applied} never issued`}
               </p>
-              <PermitList permits={work} shown={WORK_SHOWN} />
+              <PermitList permits={work} shown={WORK_SHOWN} sale={sale} />
               {trees > 0 && (
                 <p className="mt-1 text-xs/4 text-ink-3">
                   Also {trees} tree {trees === 1 ? "permit" : "permits"} (see Trees).
@@ -634,7 +720,7 @@ function LotRecords({
 
 function SystemsPart({ data, today }: { data: PropertyData; today: string | null }) {
   return (
-    <Part title="Major systems, last permit" caption="The newest permit on file for each">
+    <Part title="Major systems, last permit" caption="The newest issued permit on file for each">
       <LotRecords data={data}>
         {({ permits }) => (
           <dl className="flex flex-col">
@@ -649,12 +735,30 @@ function SystemsPart({ data, today }: { data: PropertyData; today: string | null
                   <dd className="min-w-0 text-[13px]/5 text-ink">
                     {latest ? (
                       <>
-                        {latest.description ? cityText(latest.description) : permitLabel(latest)}
-                        {date && (
-                          <span className="text-ink-2 tabular-nums">
-                            {" "}
-                            · {date.slice(0, 4)}
-                            {today ? ` · ${formatAge(date, today)}` : ""}
+                        <span className="tabular-nums">
+                          {date ? date.slice(0, 4) : "—"}
+                          {date && today ? ` (${formatAge(date, today)})` : ""}
+                        </span>
+                        {" · "}
+                        {permitLabel(latest)}
+                        {statusLabel(latest.status) ? ` · ${statusLabel(latest.status)}` : ""}
+                        {latest.url && (
+                          <>
+                            {" · "}
+                            <a
+                              href={latest.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={LINK}
+                            >
+                              record
+                              <span className="sr-only"> {latest.id} (opens PortlandMaps)</span>
+                            </a>
+                          </>
+                        )}
+                        {latest.description && (
+                          <span className="block truncate text-xs/4 text-ink-2">
+                            {clip(cityText(latest.description), 80)}
                           </span>
                         )}
                       </>

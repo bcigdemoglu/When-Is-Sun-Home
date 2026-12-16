@@ -421,6 +421,10 @@ const PROPERTY_SERVICES: [RegExp, string][] = [
     "schools",
   ],
   [
+    /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_Boundary\/MapServer\/10\/query\?/,
+    "city",
+  ],
+  [
     /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/Hazard\/MapServer\/2\/query\?/,
     "deposits",
   ],
@@ -446,7 +450,8 @@ export const CITY_PROPERTY_URLS = [PROPERTY_TAXLOT_URL, ...PROPERTY_SERVICES.map
  * scripts/property-fixtures.ts`; the owner of record is a made-up company):
  * the house's record anywhere within a few tens of metres of it, and its
  * buildings and permits by its lot id; no lot elsewhere. The map layers
- * (street, assessments, zoning, hazards, schools) answer the house's anywhere.
+ * (city limits, street, assessments, zoning, hazards, schools) answer the
+ * house's anywhere: every mocked spot is in the City of Portland.
  */
 export async function mockPropertyRecords(page: Page): Promise<void> {
   await page.route(PROPERTY_TAXLOT_URL, (route) =>

@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   buildingsUrl,
+  cityLimitsUrl,
   floodUrl,
   landslideDepositsUrl,
   landslideUrl,
@@ -65,6 +66,7 @@ async function main() {
   save("wildfire", await get(wildfireUrl(HOUSE)));
   save("schools", await get(schoolsUrl(HOUSE)));
   save("neighborhood", await get(neighborhoodNameUrl(HOUSE)));
+  save("city", await get(cityLimitsUrl(HOUSE)));
   save("deposits", await get(landslideDepositsUrl(HOUSE)));
   save("waivers", await get(waiversUrl(HOUSE)));
   save("lids", await get(lidsUrl(HOUSE)));

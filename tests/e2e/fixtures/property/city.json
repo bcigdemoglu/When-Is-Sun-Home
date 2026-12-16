@@ -1,0 +1,21 @@
+{
+  "displayFieldName": "CITYNAME",
+  "fieldAliases": {
+    "CITYNAME": "Name"
+  },
+  "fields": [
+    {
+      "name": "CITYNAME",
+      "type": "esriFieldTypeString",
+      "alias": "Name",
+      "length": 30
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "CITYNAME": "Portland"
+      }
+    }
+  ]
+}

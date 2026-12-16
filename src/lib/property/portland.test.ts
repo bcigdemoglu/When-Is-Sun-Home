@@ -7,6 +7,10 @@ import {
   buildingsUrl,
   chooseRecord,
   floodUrl,
+  isApplication,
+  isCondoCommon,
+  isPortland,
+  isSidewalkNotice,
   isCompanyName,
   isExpiredWork,
   isOpen,
@@ -15,6 +19,7 @@ import {
   liquefactionUrl,
   neighborhoodNameUrl,
   parseBuildings,
+  parseCityName,
   parseFlood,
   parseInside,
   parseLandslideDeposits,
@@ -28,6 +33,7 @@ import {
   parseWaivers,
   parseZoning,
   permitCategory,
+  permitDate,
   permitsUrl,
   portlandDateOfEpoch,
   portlandMapsPropertyUrl,
@@ -295,7 +301,7 @@ describe("permits and cases", () => {
     expect(permitCategory("Public Registry")).toBe("other");
   });
 
-  it("tells open and lapsed work apart from finished work", () => {
+  it("tells issued work, applications and finished work apart", () => {
     const permit = (status: string, extra: Partial<Permit> = {}): Permit => ({
       id: "x",
       kind: "Electrical Permit",
@@ -303,8 +309,8 @@ describe("permits and cases", () => {
       work: "",
       status,
       category: "work",
-      opened: null,
-      issued: null,
+      opened: "2023-01-01",
+      issued: "2023-02-01",
       finaled: null,
       description: "",
       valuationUsd: null,
@@ -313,12 +319,89 @@ describe("permits and cases", () => {
     });
     expect(isOpen(permit("Issued"))).toBe(true);
     expect(isOpen(permit("Under Inspection"))).toBe(true);
-    expect(isOpen(permit("Final"))).toBe(false);
+    expect(isOpen(permit("Final", { finaled: "2023-03-01" }))).toBe(false);
+    // Never issued: an application, not open work.
+    expect(isOpen(permit("Under Review", { issued: null }))).toBe(false);
+    expect(isApplication(permit("Under Review", { issued: null }))).toBe(true);
+    expect(isApplication(permit("Application", { issued: null }))).toBe(true);
+    expect(isApplication(permit("Void/ Withdrawn", { issued: null }))).toBe(false);
+    expect(isApplication(permit("Issued"))).toBe(false);
     expect(isOpen(permit("Issued - UF", { category: "trees" }))).toBe(false);
     expect(isOpen(permit("Violation Not Corrected", { category: "enforcement" }))).toBe(true);
     expect(isExpiredWork(permit("Expired"))).toBe(true);
     expect(isExpiredWork(permit("Expired - UF", { category: "trees" }))).toBe(false);
     expect(isExpiredWork(permit("Final"))).toBe(false);
+    const sidewalk = permit("Issued-TM", {
+      kind: "Minor Improvement Permit",
+      description: "Mandated Sidewalk Repair Permit",
+    });
+    expect(isSidewalkNotice(sidewalk)).toBe(true);
+    expect(isSidewalkNotice(permit("Issued"))).toBe(false);
+  });
+
+  it("dates a code case by its opening, a permit by its issue", () => {
+    const base = {
+      id: "x",
+      type: "",
+      work: "",
+      description: "",
+      valuationUsd: null,
+      url: null,
+      finaled: "2026-01-21",
+    };
+    // Opened under an earlier owner (2022), acted on in 2025: it is a 2022 case.
+    const complaint: Permit = {
+      ...base,
+      kind: "Housing",
+      status: "Closed",
+      category: "enforcement",
+      opened: "2022-02-07",
+      issued: "2025-08-22",
+    };
+    expect(permitDate(complaint)).toBe("2022-02-07");
+    expect((permitDate(complaint) ?? "") < "2024-12-17").toBe(true);
+    const work: Permit = {
+      ...complaint,
+      kind: "Electrical Permit",
+      category: "work",
+      status: "Final",
+    };
+    expect(permitDate(work)).toBe("2025-08-22");
+  });
+
+  it("files a tree-code violation as a case", () => {
+    expect(permitCategory("Parks Urban Forestry", "Closed - UF", "Code Compliance")).toBe(
+      "enforcement",
+    );
+    expect(permitCategory("Parks Urban Forestry", "Final - UF", "Removal/Replant")).toBe("trees");
+  });
+});
+
+describe("whose records these are", () => {
+  it("reads the city limits: Portland's records cover Portland only", () => {
+    expect(parseCityName(fixture("city"))).toBe("Portland");
+    expect(isPortland(parseCityName(fixture("city")))).toBe(true);
+    expect(
+      isPortland(parseCityName({ features: [{ attributes: { CITYNAME: "Milwaukie" } }] })),
+    ).toBe(false);
+    expect(isPortland(parseCityName({ features: [] }))).toBe(false);
+  });
+
+  it("knows a condominium's common property from a house", () => {
+    const [house] = parsePropertyRecords(fixture("taxlot"));
+    expect(isCondoCommon(house)).toBe(false);
+    expect(
+      isCondoCommon({
+        ...house,
+        legalDescription: "RIVERSTONE CONDOMINIUM, GENERAL COMMON ELEMENTS",
+      }),
+    ).toBe(true);
+  });
+
+  it("counts associations, banks and agencies as organizations", () => {
+    expect(isCompanyName("RIVERSTONE CONDOMINIUM OWNERS' ASSN")).toBe(true);
+    expect(isCompanyName("FEDERAL NATIONAL MORTGAGE ASSOCIATION")).toBe(true);
+    expect(isCompanyName("HOUSING AUTHORITY OF PORTLAND")).toBe(true);
   });
 });
 

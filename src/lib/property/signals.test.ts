@@ -214,6 +214,161 @@ describe("signals", () => {
   });
 });
 
+describe("what is not a major system (live wordings)", () => {
+  const building = { kind: "Residential 1 & 2 Family Permit" };
+  it("solar panels and truss papers are not a roof; an addition that touches one is not either", () => {
+    expect(
+      systemsOf(
+        permit({ ...building, description: "SOLAR INSTALLATION OF 8.88KW ROOF MOUNTED PV SYSTEM" }),
+      ),
+    ).toEqual([]);
+    expect(systemsOf(permit({ ...building, description: "DFS FOR ROOF TRUSSES" }))).toEqual([]);
+    expect(
+      systemsOf(
+        permit({ ...building, work: "Addition", description: "ADD DORMER, REBUILD PART OF ROOF" }),
+      ),
+    ).toEqual(["addition"]);
+    expect(systemsOf(permit({ ...building, description: "TEAR-OFF AND RE-ROOF HOUSE" }))).toEqual([
+      "roof",
+    ]);
+  });
+
+  it("a branch circuit or solar panels are not the electrical service", () => {
+    expect(systemsOf(permit({ description: "50 AMP HOT TUB CIRCUIT" }))).toEqual([]);
+    expect(systemsOf(permit({ description: "60-AMP EV CHARGER CIRCUIT" }))).toEqual([]);
+    expect(
+      systemsOf(permit({ description: "INSTALL SOLAR PANELS, ADDITION OF (1) 0-60A CIRCUITS" })),
+    ).toEqual([]);
+    expect(systemsOf(permit({ description: "UPGRADE MAIN PANEL TO 200A" }))).toEqual([
+      "electrical",
+    ]);
+  });
+
+  it("a trade permit for a new house is not an addition; 'sheathing' is not heating", () => {
+    expect(
+      systemsOf(
+        permit({
+          kind: "Mechanical Permit",
+          work: "New Construction",
+          description: "NEW SFR HVAC",
+        }),
+      ),
+    ).toEqual(["heating"]);
+    expect(systemsOf(permit({ ...building, description: "REPLACE SHEATING ON WALLS" }))).toEqual(
+      [],
+    );
+  });
+
+  it("an application never issued is not the system's last work", () => {
+    const applied = permit({
+      ...building,
+      work: "Addition",
+      status: "Under Review",
+      issued: null,
+      opened: "2023-10-01",
+      description: "CONVERT BASEMENT, ADD ADU",
+    });
+    expect(systemHistory([applied]).find((row) => row.system === "addition")?.latest).toBeNull();
+  });
+});
+
+describe("work, applications and orders after a sale", () => {
+  const base = { record: RECORD, liquefactionHigh: false, today: TODAY };
+  it("applications never issued and a sidewalk order are their own signals, not open work", () => {
+    const permits = [
+      permit({
+        kind: "Minor Improvement Permit",
+        status: "Issued-TM",
+        issued: "2024-04-18",
+        description: "Mandated Sidewalk Repair Permit",
+      }),
+      permit({
+        kind: "Residential 1 & 2 Family Permit",
+        status: "Under Review",
+        issued: null,
+        opened: "2023-10-23",
+        description: "CONVERT BASEMENT",
+      }),
+    ];
+    const found = kinds(
+      propertySignals({ ...base, record: { ...RECORD, lastSale: null }, permits }),
+    );
+    expect(found).toContain("sidewalkRepair");
+    expect(found).toContain("applications");
+    expect(found).not.toContain("openWork");
+  });
+
+  it("a sidewalk order or an application does not make 'worked on after the sale'", () => {
+    const permits = [
+      permit({
+        kind: "Minor Improvement Permit",
+        status: "Issued-TM",
+        issued: "2025-06-01",
+        description: "Mandated Sidewalk Repair Permit",
+      }),
+      permit({ status: "Under Review", issued: null, opened: "2025-07-01" }),
+      permit({ issued: "2025-08-01" }),
+    ];
+    expect(kinds(propertySignals({ ...base, permits }))).not.toContain("renovatedAfterSale");
+  });
+
+  it("a condominium's common property: no sale or seismic signal, a note instead", () => {
+    const condo = {
+      ...RECORD,
+      propertyClass: "CONDOMINIUM",
+      legalDescription: "RIVERSTONE CONDOMINIUM, GENERAL COMMON ELEMENTS",
+    };
+    const work = [permit({ kind: "Residential 1 & 2 Family Permit", issued: "2025-06-01" })];
+    const found = kinds(propertySignals({ ...base, record: condo, permits: work }));
+    expect(found).toContain("condo");
+    expect(found).not.toContain("renovatedAfterSale");
+    expect(found).not.toContain("noSeismic");
+  });
+
+  it("no seismic signal for a commercial lot", () => {
+    const shop = { ...RECORD, propertyClass: "COMMERCIAL IMPROVED" };
+    expect(kinds(propertySignals({ ...base, record: shop, permits: [] }))).not.toContain(
+      "noSeismic",
+    );
+  });
+});
+
+describe("the city's later wordings (second review)", () => {
+  it("a main-floor remodel or a cable service is not the electrical service; a service upgrade is", () => {
+    expect(systemsOf(permit({ description: "MAIN LEVEL BATHROOM REMODEL" }))).toEqual([]);
+    expect(systemsOf(permit({ description: "VOICE DATA CABLE FOR COMCAST SERVICE" }))).toEqual([]);
+    expect(systemsOf(permit({ description: "200A SERVICE UPGRADE" }))).toEqual(["electrical"]);
+    expect(
+      systemsOf(
+        permit({ description: "200-AMP service overhead, 920 sq ft additional living space" }),
+      ),
+    ).toEqual(["electrical"]);
+  });
+
+  it("roof vents and patio covers are not a new roof; an HVAC retrofit is not seismic", () => {
+    const building = { kind: "Residential 1 & 2 Family Permit" };
+    expect(systemsOf(permit({ ...building, description: "NEW ROOF VENTS" }))).toEqual([]);
+    expect(
+      systemsOf(permit({ ...building, description: "PATIO COVER WITH METAL ROOFING" })),
+    ).toEqual([]);
+    expect(
+      systemsOf(permit({ kind: "Mechanical Permit", description: "HVAC RETROFIT PROJECT" })),
+    ).toEqual(["heating"]);
+  });
+
+  it("a basement converted to living space counts under additions", () => {
+    expect(
+      systemsOf(
+        permit({
+          kind: "Residential 1 & 2 Family Permit",
+          work: "Alteration",
+          description: "Convert basement to habitable space including two bedrooms",
+        }),
+      ),
+    ).toEqual(["addition"]);
+  });
+});
+
 describe("signals from the ground", () => {
   const base = { record: RECORD, permits: [] as Permit[], liquefactionHigh: false, today: TODAY };
   it("a waiver or a pending district: an assessment may be ahead; a completed district is not", () => {

@@ -32,6 +32,17 @@ describe("the city's words, made readable", () => {
     );
   });
 
+  it("cuts links (and the dash before them) and lost quote marks; cases sentence by sentence", () => {
+    expect(cityText("Comple rcvd: Airbnb run w/o permit - https://abnb.me/Sf4oRrGx1kb")).toBe(
+      "Complaint received: Airbnb run without a permit",
+    );
+    expect(cityText("An approximately 12¿x12¿ deck")).toBe("An approximately 12x12 deck");
+    expect(cityText("CONTRACTOR TO REPLACE EXISTING LATERAL. Owner called back")).toBe(
+      "Contractor to replace existing lateral. Owner called back",
+    );
+    expect(cityText("Reach jane.doe@example.com or 503-555-1234")).toBe("Reach [email] or [phone]");
+  });
+
   it("leaves text in mixed case as it is", () => {
     expect(cityText("Online street tree pruning permit")).toBe("Online street tree pruning permit");
   });

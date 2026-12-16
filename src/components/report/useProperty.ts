@@ -14,6 +14,8 @@ import { useMemo } from "react";
 import {
   buildingsUrl,
   chooseRecord,
+  cityLimitsUrl,
+  isPortland,
   floodUrl,
   landslideDepositsUrl,
   landslideUrl,
@@ -21,6 +23,7 @@ import {
   liquefactionUrl,
   neighborhoodNameUrl,
   parseBuildings,
+  parseCityName,
   parseFlood,
   parseInside,
   parseLandslideDeposits,
@@ -65,7 +68,10 @@ export interface PropertyLot {
 }
 
 export interface PropertyData {
+  /** Near Portland at all (nothing is asked elsewhere). */
   inCity: boolean;
+  /** The city whose limits hold the pin: the records below are asked only inside Portland's. */
+  city: Loadable<string | null>;
   /** Null: no lot under the pin. */
   lot: Loadable<PropertyLot | null>;
   buildings: Loadable<Building[]>;
@@ -91,12 +97,21 @@ const fetchCityJson = createCityFetcher();
 
 export function useProperty(place: Place, enabled: boolean): PropertyData {
   const inCity = inPortland(place);
-  const asked = enabled && inCity;
   // To the nearest metre or so: the same spot is one cache entry.
   const lat = Number(place.lat.toFixed(5));
   const lng = Number(place.lng.toFixed(5));
   const spot = useMemo(() => ({ lat, lng }), [lat, lng]);
   const wanted = place.name ?? "";
+
+  // The box around Portland holds suburbs too (whose lots are in the county's
+  // layer, but whose permits, zoning and streets are not): the city limits decide.
+  const city = useQuery({
+    queryKey: ["property", "city", lat, lng],
+    enabled: enabled && inCity,
+    queryFn: async ({ signal }) => parseCityName(await fetchCityJson(cityLimitsUrl(spot), signal)),
+    ...CITY_QUERY_DEFAULTS,
+  });
+  const asked = enabled && inCity && city.isSuccess && isPortland(city.data);
 
   const at = <T>(name: string, url: (s: typeof spot) => string, parse: (a: unknown) => T) => ({
     queryKey: ["property", name, lat, lng],
@@ -152,6 +167,7 @@ export function useProperty(place: Place, enabled: boolean): PropertyData {
   };
 
   const queries = [
+    city,
     lot,
     buildings,
     permits,
@@ -169,6 +185,7 @@ export function useProperty(place: Place, enabled: boolean): PropertyData {
   ];
   return {
     inCity,
+    city: loadable(city, enabled && inCity),
     lot: lotState,
     buildings: ofLot(buildings),
     permits: ofLot(permits),

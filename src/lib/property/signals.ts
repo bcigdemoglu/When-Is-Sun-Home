@@ -9,10 +9,13 @@
  * the work was good.
  */
 import {
+  isApplication,
   isCompanyName,
+  isCondoCommon,
+  isDropped,
   isExpiredWork,
   isOpen,
-  permitDate,
+  isSidewalkNotice,
   type LandslideDeposit,
   type Lid,
   type Permit,
@@ -40,22 +43,30 @@ export const SYSTEM_KEYS: readonly SystemKey[] = [
 const words = (permit: Permit) =>
   `${permit.kind} | ${permit.type} | ${permit.work} | ${permit.description}`;
 
+const SOLAR = /solar|photovoltaic|\bpv\b/i;
+
 /** Which major systems a work permit touched (by the city's own words). */
 export function systemsOf(permit: Permit): SystemKey[] {
-  if (permit.category !== "work") return [];
+  if (permit.category !== "work" || isSidewalkNotice(permit)) return [];
   const all = words(permit);
   const description = permit.description;
+  const building = /residential 1 & 2 family|commercial building/i.test(permit.kind);
   const found: SystemKey[] = [];
   if (
-    /furnace|heat ?pump|boiler|ductless|mini[- ]?split|\bhvac\b|forced air|heating|\bfau\b/i.test(
+    /furnace|heat ?pump|boiler|ductless|mini[- ]?split|\bhvac\b|forced air|\bheating\b|\bfau\b/i.test(
       description,
     )
   )
     found.push("heating");
   if (/water heater|tankless/i.test(description)) found.push("waterHeater");
+  // The service, the panel or the wiring: not a branch circuit (a hot tub's,
+  // a charger's), a "main floor" remodel, a cable "service", or solar panels.
   if (
     /electrical permit/i.test(permit.kind) &&
-    /panel|service|\b\d{2,3} ?a(mp)?s?\b|rewire|knob/i.test(description)
+    /\b(electrical service|service (upgrade|change|panel|mast|entrance|replace\w*)|\d+ ?-?a(mp)?s? service|panel|main (breaker|panel|disconnect|service|load center)|meter base|rewire|re-wire|knob)\b/i.test(
+      description,
+    ) &&
+    !SOLAR.test(description)
   )
     found.push("electrical");
   if (
@@ -65,14 +76,30 @@ export function systemsOf(permit: Permit): SystemKey[] {
     found.push("plumbing");
   if (/sewer|sewage/i.test(permit.kind) || /sewer|lateral|septic|cesspool/i.test(description))
     found.push("sewer");
-  if (/seismic|retrofit|foundation bolt|anchor bolt|cripple wall|bolting/i.test(description))
+  if (
+    /seismic|earthquake|foundation bolt|anchor bolt|cripple wall|bolting/i.test(description) &&
+    !/\bdfs\b|calculations?/i.test(description)
+  )
     found.push("seismic");
   if (
-    /^addition$|new construction/i.test(permit.work) ||
-    /\badu\b|accessory dwelling|\baddition\b/i.test(description)
+    building &&
+    (/^addition/i.test(permit.work) ||
+      /\badu\b|accessory dwelling|\baddition\b|convert\w*\b.*\b(to|into)\b.*\b(habitable|living)\b/i.test(
+        description,
+      )) &&
+    !/addition of \(/i.test(description)
   )
     found.push("addition");
-  if (/re-?roof|\broof\b/i.test(all) && !/roof ?top (unit|hvac)/i.test(all)) found.push("roof");
+  // A new roof: re-roofing words only (not an addition that rebuilt part of one,
+  // solar panels on one, a rooftop unit, or a new house's truss papers).
+  if (
+    /re-?roof|roofing|tear[- ]?off|new roof\b(?! vent)|replace (the |existing )?roof\b/i.test(
+      all,
+    ) &&
+    !SOLAR.test(all) &&
+    !/roof ?top (unit|hvac)|\bdfs\b|truss|deferred|patio|awning|carport/i.test(all)
+  )
+    found.push("roof");
   return found;
 }
 
@@ -87,7 +114,11 @@ export interface SystemHistory {
 export function systemHistory(permits: readonly Permit[]): SystemHistory[] {
   return SYSTEM_KEYS.map((system) => {
     // Newest first (see `parsePermits`): the first match is the latest.
-    const matching = permits.filter((permit) => systemsOf(permit).includes(system));
+    // Work issued (or done): not an application that was never issued, nor one dropped.
+    const matching = permits.filter(
+      (permit) =>
+        !isApplication(permit) && !isDropped(permit) && systemsOf(permit).includes(system),
+    );
     return { system, latest: matching[0] ?? null, count: matching.length };
   });
 }
@@ -96,7 +127,7 @@ export function systemHistory(permits: readonly Permit[]): SystemHistory[] {
 
 /** A sale counts as "recent" this many years back. */
 export const RECENT_SALE_YEARS = 3;
-/** Houses built before this year predate Oregon's seismic code for houses. */
+/** Houses built before this year predate Oregon's statewide building code. */
 export const SEISMIC_CODE_YEAR = 1974;
 
 export type Signal =
@@ -109,10 +140,13 @@ export type Signal =
       companyOwner: boolean;
     }
   | { kind: "openWork"; permits: Permit[] }
+  | { kind: "applications"; permits: Permit[] }
+  | { kind: "sidewalkRepair"; permits: Permit[] }
   | { kind: "expiredWork"; permits: Permit[] }
   | { kind: "codeCases"; cases: Permit[]; open: Permit[] }
   | { kind: "oilHeat"; permit: Permit; decommissioned: Permit | null }
   | { kind: "noSeismic"; yearBuilt: number; liquefactionHigh: boolean }
+  | { kind: "condo" }
   | { kind: "futureAssessment"; waivers: Waiver[]; lids: Lid[] }
   | { kind: "streetNotCity"; street: StreetSegment }
   | { kind: "mappedLandslide"; deposits: LandslideDeposit[] };
@@ -169,10 +203,15 @@ export function propertySignals({
   const signals: Signal[] = [];
   const list = permits ?? [];
   const work = list.filter((permit) => permit.category === "work");
+  const condo = record !== null && isCondoCommon(record);
+  if (condo) signals.push({ kind: "condo" });
 
+  // Work actually issued after the sale (not applications, not a sidewalk order).
   const sale = record?.lastSale ?? null;
-  if (sale && permits && sale.date >= yearsBefore(today, RECENT_SALE_YEARS)) {
-    const since = work.filter((permit) => (permitDate(permit) ?? "") >= sale.date);
+  if (!condo && sale && permits && sale.date >= yearsBefore(today, RECENT_SALE_YEARS)) {
+    const since = work.filter(
+      (permit) => permit.issued !== null && permit.issued >= sale.date && !isSidewalkNotice(permit),
+    );
     if (since.length > 0 && isSubstantialWork(since)) {
       signals.push({
         kind: "renovatedAfterSale",
@@ -183,8 +222,12 @@ export function propertySignals({
     }
   }
 
-  const open = work.filter(isOpen);
+  const open = work.filter((permit) => isOpen(permit) && !isSidewalkNotice(permit));
   if (open.length > 0) signals.push({ kind: "openWork", permits: open });
+  const sidewalk = work.filter((permit) => isOpen(permit) && isSidewalkNotice(permit));
+  if (sidewalk.length > 0) signals.push({ kind: "sidewalkRepair", permits: sidewalk });
+  const applied = work.filter(isApplication);
+  if (applied.length > 0) signals.push({ kind: "applications", permits: applied });
   const expired = work.filter(isExpiredWork);
   if (expired.length > 0) signals.push({ kind: "expiredWork", permits: expired });
 
@@ -204,12 +247,15 @@ export function propertySignals({
     signals.push({ kind: "oilHeat", permit: oil, decommissioned });
   }
 
+  // A house (not a condominium's common property, not a commercial lot).
   const yearBuilt = record?.yearBuilt ?? null;
   if (
     permits &&
+    !condo &&
+    /residential/i.test(record?.propertyClass ?? "") &&
     yearBuilt !== null &&
     yearBuilt < SEISMIC_CODE_YEAR &&
-    !work.some((permit) => systemsOf(permit).includes("seismic"))
+    !work.some((permit) => !isApplication(permit) && systemsOf(permit).includes("seismic"))
   ) {
     signals.push({ kind: "noSeismic", yearBuilt, liquefactionHigh });
   }

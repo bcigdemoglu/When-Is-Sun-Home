@@ -39,6 +39,7 @@ function answerFor(url: string): string {
     [/Natural_Hazards\/MapServer\/23\//, "wildfire"],
     [/Boundary\/MapServer\/12\//, "schools"],
     [/Boundary\/MapServer\/3\//, "neighborhood"],
+    [/Boundary\/MapServer\/10\//, "city"],
     [/Hazard\/MapServer\/2\//, "deposits"],
     [/PBOT_Planning\/MapServer\/75\//, "waivers"],
     [/PlanningDevelopment\/MapServer\/22\//, "lids"],
@@ -79,7 +80,7 @@ describe("PropertyCard", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
 
     await open();
-    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(14));
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(15));
     for (const [url] of fetchSpy.mock.calls) {
       expect(new URL(String(url)).hostname).toBe("www.portlandmaps.com");
       expect(String(url)).not.toMatch(/OWNERADDR|OWNERCITY|OWNERSTATE|OWNERZIP/);
@@ -89,15 +90,17 @@ describe("PropertyCard", () => {
   it("shows the record at the test house, with links out", async () => {
     renderCard({ lat: 45.5382208, lng: -122.6257477, name: "2124 NE 36th Ave, Portland" });
     await open();
-    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Worth asking about",
-      "Sale, value and owner",
-      "Compare with the listing",
-      "Work on record",
-      "Complaints and code cases",
-      "Major systems, last permit",
-      "Street, zoning, hazards and schools",
-    ]);
+    expect((await screen.findAllByRole("heading", { level: 3 })).map((h) => h.textContent)).toEqual(
+      [
+        "At a glance",
+        "Worth asking about",
+        "Work on record",
+        "Complaints and code cases",
+        "Compare with the listing",
+        "Major systems, last permit",
+        "Street, zoning, hazards and schools",
+      ],
+    );
     const zillow = await screen.findByRole("link", { name: /Open on Zillow/ });
     expect(zillow).toHaveAttribute(
       "href",
@@ -108,7 +111,7 @@ describe("PropertyCard", () => {
       "href",
       "https://www.portlandmaps.com/detail/property/R291657_did/",
     );
-    const sale = screen.getByRole("region", { name: "Sale, value and owner" });
+    const sale = screen.getByRole("region", { name: "At a glance" });
     await within(sale).findByText("EXAMPLE HOLDINGS LLC");
     expect(sale).toHaveTextContent("$691,520");
     expect(sale).toHaveTextContent("no sale on file");
@@ -123,6 +126,20 @@ describe("PropertyCard", () => {
     expect(ground).toHaveTextContent("Asphalt, condition 43/100 (2020), maintained by the city");
     expect(ground).toHaveTextContent("AssessmentsNone on record");
     expect(ground).toHaveTextContent("Not on a mapped past landslide");
+  });
+
+  it("in a suburb inside the box (Milwaukie): asks the city limits only, and says so", async () => {
+    fetchSpy.mockImplementation(async (url: string) =>
+      /Boundary\/MapServer\/10\//.test(String(url))
+        ? new Response(JSON.stringify({ features: [{ attributes: { CITYNAME: "Milwaukie" } }] }))
+        : new Response(answerFor(String(url))),
+    );
+    renderCard({ lat: 45.4462, lng: -122.6393, name: "10722 SE Main St, Milwaukie" });
+    await open();
+    await screen.findByText(/Milwaukie is outside the City of Portland/);
+    expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Nothing in the record stands out/)).toBeNull();
   });
 
   it("outside Portland: says where records exist, and asks nothing", async () => {
