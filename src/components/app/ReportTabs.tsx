@@ -4,6 +4,13 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { REPORT_SECTIONS } from "@/components/report/SunReport";
 import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 
+/** After a jump, how long the section is kept on its line while content above it settles, ms. */
+const JUMP_HOLD_MS = 3_000;
+/** How often the held section is looked at, ms. */
+const JUMP_TICK_MS = 120;
+/** The reader's own input ends the holding at once. */
+const READER_INPUT = ["pointerdown", "touchstart", "wheel", "keydown"] as const;
+
 /** Height of the tab row, px. */
 export const REPORT_TABS_HEIGHT = 44;
 
@@ -91,11 +98,42 @@ export function ReportTabs({ stickyTop, anchorOffset, resetKey, className = "" }
     };
   }, [anchorOffset, resetKey]);
 
+  const stopHolding = useRef<() => void>(() => {});
+  useEffect(() => () => stopHolding.current(), []);
+
   const jump = (index: number) => {
     const section = document.getElementById(REPORT_SECTIONS[index].id);
     if (!section) return;
     // The sections carry `scroll-margin-top`, so they stop below the sticky rows.
     section.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+
+    // A lazy section above may fill in while the page scrolls (or just after),
+    // and push this one down: once the scrolling comes to rest, it is put back
+    // on its line — for a few seconds, and only until the reader takes over.
+    stopHolding.current();
+    const root = scrollParent(section);
+    if (!root) return;
+    let ticks = 0;
+    let lastScrollTop = -1;
+    const stop = () => {
+      clearInterval(timer);
+      for (const type of READER_INPUT) window.removeEventListener(type, stop, true);
+    };
+    const timer = setInterval(() => {
+      if (++ticks * JUMP_TICK_MS > JUMP_HOLD_MS || !section.isConnected) return stop();
+      const resting = root.scrollTop === lastScrollTop;
+      lastScrollTop = root.scrollTop;
+      if (!resting) return;
+      const line = root.getBoundingClientRect().top + anchorOffset;
+      const off = Math.abs(section.getBoundingClientRect().top - line) > 2;
+      const atEnd = root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
+      // "auto": no second animation; a section near the end may not reach its line at all.
+      if (off && !atEnd) section.scrollIntoView({ behavior: "auto", block: "start" });
+    }, JUMP_TICK_MS);
+    for (const type of READER_INPUT) {
+      window.addEventListener(type, stop, { capture: true, passive: true });
+    }
+    stopHolding.current = stop;
   };
 
   return (

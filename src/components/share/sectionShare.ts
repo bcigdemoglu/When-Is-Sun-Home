@@ -3,7 +3,8 @@
  *
  * The sun sections (and About) say what the whole report says — the place's
  * sun hours — since that is what their link opens onto. Trees are never part
- * of the sun hours, so the Trees section has words of its own.
+ * of the sun hours, so the Trees section has words of its own; so does the
+ * Property section (the city's records of the house).
  */
 import type { ReportSection } from "@/components/report/sections";
 import type { PlaceSummary } from "@/lib/types";
@@ -23,6 +24,20 @@ export function treesShareText(label: string): { title: string; text: string } {
       };
 }
 
+/** Title and text for a link to the Property section. `label` "" is an unnamed pin. */
+export function propertyShareText(label: string): { title: string; text: string } {
+  const name = typeof label === "string" ? normalizePlaceName(label) : null;
+  return name
+    ? {
+        title: `Property records for ${name}`,
+        text: `The sale, county values, permits and code cases on file for ${name}:`,
+      }
+    : {
+        title: "Property records for this spot",
+        text: "The sale, county values, permits and code cases on file for this spot:",
+      };
+}
+
 /** Title and text for a link to `section` (or to the whole report, without one). */
 export function sectionShareText(
   section: ReportSection | null | undefined,
@@ -30,5 +45,6 @@ export function sectionShareText(
   summary: PlaceSummary | null,
 ): { title: string; text: string } {
   if (section?.slug === "trees") return treesShareText(label);
+  if (section?.slug === "property") return propertyShareText(label);
   return shareText(label, summary);
 }

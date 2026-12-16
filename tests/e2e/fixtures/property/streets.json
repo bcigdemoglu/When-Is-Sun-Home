@@ -1,0 +1,51 @@
+{
+  "displayFieldName": "Streetname",
+  "fieldAliases": {
+    "Streetname": "Streetname",
+    "PCI": "PCI",
+    "SurfaceType": "SurfaceType",
+    "MaintResp": "MaintResp",
+    "InspectionYear": "InspectionYear"
+  },
+  "fields": [
+    {
+      "name": "Streetname",
+      "type": "esriFieldTypeString",
+      "alias": "Streetname",
+      "length": 60
+    },
+    {
+      "name": "PCI",
+      "type": "esriFieldTypeSmallInteger",
+      "alias": "PCI"
+    },
+    {
+      "name": "SurfaceType",
+      "type": "esriFieldTypeString",
+      "alias": "SurfaceType",
+      "length": 8
+    },
+    {
+      "name": "MaintResp",
+      "type": "esriFieldTypeString",
+      "alias": "MaintResp",
+      "length": 15
+    },
+    {
+      "name": "InspectionYear",
+      "type": "esriFieldTypeSmallInteger",
+      "alias": "InspectionYear"
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "Streetname": "NE 36TH AVE",
+        "PCI": 43,
+        "SurfaceType": "AC/AC",
+        "MaintResp": "PDXTRANS",
+        "InspectionYear": 2020
+      }
+    }
+  ]
+}

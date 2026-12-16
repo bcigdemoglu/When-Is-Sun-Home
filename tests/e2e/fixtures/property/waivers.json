@@ -1,0 +1,36 @@
+{
+  "displayFieldName": "DevReviewID",
+  "fieldAliases": {
+    "WaiverType": "WaiverType",
+    "WaiverStatus": "WaiverStatus",
+    "DateRecorded": "DateRecorded",
+    "WaiverDocNo": "WaiverDocNo"
+  },
+  "fields": [
+    {
+      "name": "WaiverType",
+      "type": "esriFieldTypeString",
+      "alias": "WaiverType",
+      "length": 16
+    },
+    {
+      "name": "WaiverStatus",
+      "type": "esriFieldTypeString",
+      "alias": "WaiverStatus",
+      "length": 8
+    },
+    {
+      "name": "DateRecorded",
+      "type": "esriFieldTypeDate",
+      "alias": "DateRecorded",
+      "length": 8
+    },
+    {
+      "name": "WaiverDocNo",
+      "type": "esriFieldTypeString",
+      "alias": "WaiverDocNo",
+      "length": 16
+    }
+  ],
+  "features": []
+}

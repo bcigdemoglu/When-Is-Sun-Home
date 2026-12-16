@@ -1,0 +1,171 @@
+{
+  "displayFieldName": "APPLICATION",
+  "fieldAliases": {
+    "APPLICATION": "Application",
+    "PERMIT": "Permit Number",
+    "TYPE": "Type",
+    "WORK_DESCRIPTION": "Work Description",
+    "STATUS": "Status",
+    "ISSUED": "Issued Date",
+    "FINALED": "Finaled Date",
+    "CREATEDATE": "Create Date",
+    "DESCRIPTION": "Description",
+    "SUBMITTEDVALUATION": "Submitted Valuation",
+    "FINALVALUATION": "Final Valuation",
+    "PORTLAND_MAPS_URL": "PortlandMaps"
+  },
+  "fields": [
+    {
+      "name": "APPLICATION",
+      "type": "esriFieldTypeString",
+      "alias": "Application",
+      "length": 59
+    },
+    {
+      "name": "PERMIT",
+      "type": "esriFieldTypeString",
+      "alias": "Permit Number",
+      "length": 40
+    },
+    {
+      "name": "TYPE",
+      "type": "esriFieldTypeString",
+      "alias": "Type",
+      "length": 40
+    },
+    {
+      "name": "WORK_DESCRIPTION",
+      "type": "esriFieldTypeString",
+      "alias": "Work Description",
+      "length": 40
+    },
+    {
+      "name": "STATUS",
+      "type": "esriFieldTypeString",
+      "alias": "Status",
+      "length": 40
+    },
+    {
+      "name": "ISSUED",
+      "type": "esriFieldTypeDate",
+      "alias": "Issued Date",
+      "length": 8
+    },
+    {
+      "name": "FINALED",
+      "type": "esriFieldTypeDate",
+      "alias": "Finaled Date",
+      "length": 8
+    },
+    {
+      "name": "CREATEDATE",
+      "type": "esriFieldTypeDate",
+      "alias": "Create Date",
+      "length": 8
+    },
+    {
+      "name": "DESCRIPTION",
+      "type": "esriFieldTypeString",
+      "alias": "Description",
+      "length": 2000
+    },
+    {
+      "name": "SUBMITTEDVALUATION",
+      "type": "esriFieldTypeDouble",
+      "alias": "Submitted Valuation"
+    },
+    {
+      "name": "FINALVALUATION",
+      "type": "esriFieldTypeDouble",
+      "alias": "Final Valuation"
+    },
+    {
+      "name": "PORTLAND_MAPS_URL",
+      "type": "esriFieldTypeString",
+      "alias": "PortlandMaps",
+      "length": 255
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "APPLICATION": "2023-103030-000-00-OF",
+        "PERMIT": "Online Pruning Permit",
+        "TYPE": "Pruning",
+        "WORK_DESCRIPTION": "Right-of-way",
+        "STATUS": "Issued",
+        "ISSUED": 1700075358000,
+        "FINALED": null,
+        "CREATEDATE": 1700075307000,
+        "DESCRIPTION": "Online street tree pruning permit",
+        "SUBMITTEDVALUATION": null,
+        "FINALVALUATION": null,
+        "PORTLAND_MAPS_URL": "https://www.portlandmaps.com/detail/permit/4988886_did/"
+      }
+    },
+    {
+      "attributes": {
+        "APPLICATION": "2021-001422-000-00-UF",
+        "PERMIT": "Parks Urban Forestry",
+        "TYPE": "Removal/Replant",
+        "WORK_DESCRIPTION": "Private",
+        "STATUS": "Expired - UF",
+        "ISSUED": 1611043200000,
+        "FINALED": null,
+        "CREATEDATE": 1610037267000,
+        "DESCRIPTION": "Private property tree removal permit",
+        "SUBMITTEDVALUATION": null,
+        "FINALVALUATION": null,
+        "PORTLAND_MAPS_URL": "https://www.portlandmaps.com/detail/permit/4638337_did/"
+      }
+    },
+    {
+      "attributes": {
+        "APPLICATION": "2018-131265-000-00-UF",
+        "PERMIT": "Parks Urban Forestry",
+        "TYPE": "Root Pruning",
+        "WORK_DESCRIPTION": "Right-of-Way",
+        "STATUS": "Expired - UF",
+        "ISSUED": 1520409600000,
+        "FINALED": null,
+        "CREATEDATE": 1520323200000,
+        "DESCRIPTION": "Street tree root cutting permit",
+        "SUBMITTEDVALUATION": null,
+        "FINALVALUATION": null,
+        "PORTLAND_MAPS_URL": "https://www.portlandmaps.com/detail/permit/4171634_did/"
+      }
+    },
+    {
+      "attributes": {
+        "APPLICATION": "2003-150530-000-00-ET",
+        "PERMIT": "Electrical Permit",
+        "TYPE": "Residential 1 & 2 Family",
+        "WORK_DESCRIPTION": "Alteration",
+        "STATUS": "Final",
+        "ISSUED": 1059759466000,
+        "FINALED": 1060208708000,
+        "CREATEDATE": 1059721200000,
+        "DESCRIPTION": "200A SERVICE - FOR 100A PANEL REPLACEMENT",
+        "SUBMITTEDVALUATION": null,
+        "FINALVALUATION": null,
+        "PORTLAND_MAPS_URL": "https://www.portlandmaps.com/detail/permit/2308345_did/"
+      }
+    },
+    {
+      "attributes": {
+        "APPLICATION": "2003-103064-000-00-MT",
+        "PERMIT": "Mechanical Permit",
+        "TYPE": "Residential 1 & 2 Family",
+        "WORK_DESCRIPTION": "Addition/Alteration/Replace (MT)",
+        "STATUS": "Final",
+        "ISSUED": 1043428047000,
+        "FINALED": 1049152601000,
+        "CREATEDATE": 1043395200000,
+        "DESCRIPTION": "REPLACE OIL FIRED FURNACE",
+        "SUBMITTEDVALUATION": null,
+        "FINALVALUATION": null,
+        "PORTLAND_MAPS_URL": "https://www.portlandmaps.com/detail/permit/2274702_did/"
+      }
+    }
+  ]
+}

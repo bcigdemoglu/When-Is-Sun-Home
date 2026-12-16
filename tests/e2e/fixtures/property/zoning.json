@@ -1,0 +1,77 @@
+{
+  "displayFieldName": "ZONE",
+  "fieldAliases": {
+    "ZONE": "Zone",
+    "ZONE_DESC": "Zone Description",
+    "CMP": "CMP Zone",
+    "CMP_DESC": "Com Plan Description",
+    "OVRLY_DESC": "Overlay Description",
+    "PLDIST_DESC": "Plan Dist Description",
+    "HIST_DESC": "Historic Dist Description",
+    "CONSV_DESC": "Conservation Dist Description"
+  },
+  "fields": [
+    {
+      "name": "ZONE",
+      "type": "esriFieldTypeString",
+      "alias": "Zone",
+      "length": 20
+    },
+    {
+      "name": "ZONE_DESC",
+      "type": "esriFieldTypeString",
+      "alias": "Zone Description",
+      "length": 140
+    },
+    {
+      "name": "CMP",
+      "type": "esriFieldTypeString",
+      "alias": "CMP Zone",
+      "length": 20
+    },
+    {
+      "name": "CMP_DESC",
+      "type": "esriFieldTypeString",
+      "alias": "Com Plan Description",
+      "length": 140
+    },
+    {
+      "name": "OVRLY_DESC",
+      "type": "esriFieldTypeString",
+      "alias": "Overlay Description",
+      "length": 180
+    },
+    {
+      "name": "PLDIST_DESC",
+      "type": "esriFieldTypeString",
+      "alias": "Plan Dist Description",
+      "length": 180
+    },
+    {
+      "name": "HIST_DESC",
+      "type": "esriFieldTypeString",
+      "alias": "Historic Dist Description",
+      "length": 140
+    },
+    {
+      "name": "CONSV_DESC",
+      "type": "esriFieldTypeString",
+      "alias": "Conservation Dist Description",
+      "length": 140
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "ZONE": "R5",
+        "ZONE_DESC": "Residential 5,000",
+        "CMP": "R5",
+        "CMP_DESC": "Single - Dwelling 5,000",
+        "OVRLY_DESC": null,
+        "PLDIST_DESC": null,
+        "HIST_DESC": null,
+        "CONSV_DESC": null
+      }
+    }
+  ]
+}

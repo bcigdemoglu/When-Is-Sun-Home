@@ -12,6 +12,7 @@ export const REPORT_SECTION_IDS = {
   year: "report-year",
   sunHours: "report-sun-hours",
   skyline: "report-skyline",
+  property: "report-property",
   trees: "report-trees",
   about: "report-about",
 } as const;
@@ -35,6 +36,8 @@ export const REPORT_SECTIONS: readonly ReportSection[] = [
   { id: REPORT_SECTION_IDS.today, label: "Today", slug: "today" },
   { id: REPORT_SECTION_IDS.year, label: "Year", slug: "year" },
   { id: REPORT_SECTION_IDS.skyline, label: "Skyline", slug: "skyline" },
+  // The city's records of the house: the sale, values, permits, code cases.
+  { id: REPORT_SECTION_IDS.property, label: "Property", slug: "property" },
   // Information only: trees are never part of the sun hours.
   { id: REPORT_SECTION_IDS.trees, label: "Trees", slug: "trees" },
   { id: REPORT_SECTION_IDS.about, label: "About", slug: "about" },

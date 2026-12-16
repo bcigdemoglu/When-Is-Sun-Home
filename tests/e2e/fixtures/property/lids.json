@@ -1,0 +1,22 @@
+{
+  "displayFieldName": "Name",
+  "fieldAliases": {
+    "Name": "Name",
+    "LID_Status": "LID Status"
+  },
+  "fields": [
+    {
+      "name": "Name",
+      "type": "esriFieldTypeString",
+      "alias": "Name",
+      "length": 50
+    },
+    {
+      "name": "LID_Status",
+      "type": "esriFieldTypeString",
+      "alias": "LID Status",
+      "length": 50
+    }
+  ],
+  "features": []
+}

@@ -1,0 +1,29 @@
+{
+  "displayFieldName": "NAME",
+  "fieldAliases": {
+    "MOVE_CLASS": "MOVE_CLASS",
+    "AGE": "AGE",
+    "CONFIDENCE": "CONFIDENCE"
+  },
+  "fields": [
+    {
+      "name": "MOVE_CLASS",
+      "type": "esriFieldTypeString",
+      "alias": "MOVE_CLASS",
+      "length": 50
+    },
+    {
+      "name": "AGE",
+      "type": "esriFieldTypeString",
+      "alias": "AGE",
+      "length": 25
+    },
+    {
+      "name": "CONFIDENCE",
+      "type": "esriFieldTypeString",
+      "alias": "CONFIDENCE",
+      "length": 25
+    }
+  ],
+  "features": []
+}

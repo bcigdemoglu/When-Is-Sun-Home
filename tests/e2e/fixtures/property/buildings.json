@@ -1,0 +1,80 @@
+{
+  "displayFieldName": "BLDG_NAME",
+  "fieldAliases": {
+    "BLDG_ID": "Building ID",
+    "BLDG_TYPE": "Building Type",
+    "BLDG_USE": "Predominant Use",
+    "BLDG_SQFT": "Square Footage",
+    "NUM_STORY": "Number of Stories",
+    "UNITS_RES": "Residential Units",
+    "YEAR_BUILT": "Year Built",
+    "MAX_HEIGHT": "Maximum Height",
+    "ROOF_TYPE": "Roof Type"
+  },
+  "fields": [
+    {
+      "name": "BLDG_ID",
+      "type": "esriFieldTypeString",
+      "alias": "Building ID",
+      "length": 30
+    },
+    {
+      "name": "BLDG_TYPE",
+      "type": "esriFieldTypeString",
+      "alias": "Building Type",
+      "length": 30
+    },
+    {
+      "name": "BLDG_USE",
+      "type": "esriFieldTypeString",
+      "alias": "Predominant Use",
+      "length": 30
+    },
+    {
+      "name": "BLDG_SQFT",
+      "type": "esriFieldTypeInteger",
+      "alias": "Square Footage"
+    },
+    {
+      "name": "NUM_STORY",
+      "type": "esriFieldTypeSmallInteger",
+      "alias": "Number of Stories"
+    },
+    {
+      "name": "UNITS_RES",
+      "type": "esriFieldTypeSmallInteger",
+      "alias": "Residential Units"
+    },
+    {
+      "name": "YEAR_BUILT",
+      "type": "esriFieldTypeSmallInteger",
+      "alias": "Year Built"
+    },
+    {
+      "name": "MAX_HEIGHT",
+      "type": "esriFieldTypeDouble",
+      "alias": "Maximum Height"
+    },
+    {
+      "name": "ROOF_TYPE",
+      "type": "esriFieldTypeString",
+      "alias": "Roof Type",
+      "length": 15
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "BLDG_ID": "1N1E25DB-1900-B1",
+        "BLDG_TYPE": "House",
+        "BLDG_USE": "Single Family Residential",
+        "BLDG_SQFT": 1629,
+        "NUM_STORY": 1,
+        "UNITS_RES": 1,
+        "YEAR_BUILT": 1926,
+        "MAX_HEIGHT": 22.22999954,
+        "ROOF_TYPE": "Pitched"
+      }
+    }
+  ]
+}

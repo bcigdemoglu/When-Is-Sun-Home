@@ -351,6 +351,8 @@ export async function mockTreeRecords(page: Page): Promise<void> {
   await page.route(NEIGHBORHOODS_URL, (route) => json(route, "neighborhood.json"));
   await page.route(TAXLOTS_URL, (route) => {
     const url = new URL(route.request().url());
+    // The Property section's question about the same layer (see `mockPropertyRecords`).
+    if (url.searchParams.get("outFields")?.includes("PROPERTYID")) return route.fallback();
     const where = url.searchParams.get("where");
     if (where)
       return where.includes("21__ NE 36TH AVE")
@@ -369,6 +371,104 @@ export async function mockTreeRecords(page: Page): Promise<void> {
     }
     return route.fulfill({ body: patternHeights(size), contentType: "image/png", headers: CORS });
   });
+}
+
+// ─── The report's Property section ─────────────────────────────────────────
+
+const PROPERTY_FIXTURES = path.join(__dirname, "..", "fixtures", "property");
+const propertyJson = (route: Route, name: string) =>
+  route.fulfill({
+    path: path.join(PROPERTY_FIXTURES, `${name}.json`),
+    contentType: "application/json",
+    headers: CORS,
+  });
+
+/** The county's record of a lot (values, last sale, owner): the taxlot layer asked for `PROPERTYID`. */
+export const PROPERTY_TAXLOT_URL =
+  /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/Taxlots\/MapServer\/0\/query\?.*outFields=[^&]*PROPERTYID/;
+/** The services only the Property section asks, by fixture name (see `src/lib/property/portland.ts`). */
+const PROPERTY_SERVICES: [RegExp, string][] = [
+  [
+    /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_Property\/MapServer\/184\/query\?/,
+    "buildings",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/BDS_Permit\/MapServer\/22\/query\?/,
+    "permits",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_ZoningCode\/MapServer\/16\/query\?/,
+    "zoning",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_PublicSafetyHazards\/MapServer\/116\/query\?/,
+    "flood",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_PublicSafetyHazards\/MapServer\/1422\/query\?/,
+    "landslide",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/Natural_Hazards\/MapServer\/64\/query\?/,
+    "liquefaction",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/Natural_Hazards\/MapServer\/23\/query\?/,
+    "wildfire",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_Boundary\/MapServer\/12\/query\?/,
+    "schools",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/Hazard\/MapServer\/2\/query\?/,
+    "deposits",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/PBOT_Planning\/MapServer\/75\/query\?/,
+    "waivers",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_PlanningDevelopment\/MapServer\/22\/query\?/,
+    "lids",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/PBOT_Assets\/MapServer\/139\/query\?/,
+    "streets",
+  ],
+];
+/** Every city address the Property section asks (its neighborhood question is the Trees section's layer). */
+export const CITY_PROPERTY_URLS = [PROPERTY_TAXLOT_URL, ...PROPERTY_SERVICES.map(([url]) => url)];
+
+/**
+ * The Property section's services answer from `tests/e2e/fixtures/property`,
+ * real answers taken at 2124 NE 36th Ave (`pnpm exec tsx
+ * scripts/property-fixtures.ts`; the owner of record is a made-up company):
+ * the house's record anywhere within a few tens of metres of it, and its
+ * buildings and permits by its lot id; no lot elsewhere. The map layers
+ * (street, assessments, zoning, hazards, schools) answer the house's anywhere.
+ */
+export async function mockPropertyRecords(page: Page): Promise<void> {
+  await page.route(PROPERTY_TAXLOT_URL, (route) =>
+    atHouse(new URL(route.request().url())) ? propertyJson(route, "taxlot") : noFeatures(route),
+  );
+  for (const [url, name] of PROPERTY_SERVICES) {
+    await page.route(url, (route) => {
+      const where = new URL(route.request().url()).searchParams.get("where");
+      if (where && !where.includes("1N1E25DB  1900")) return noFeatures(route);
+      return propertyJson(route, name);
+    });
+  }
+}
+
+/** Record every request the Property section could send. */
+export function watchPropertySectionRequests(page: Page): string[] {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const url = request.url();
+    if (CITY_PROPERTY_URLS.some((pattern) => pattern.test(url))) requests.push(url);
+  });
+  return requests;
 }
 
 /**

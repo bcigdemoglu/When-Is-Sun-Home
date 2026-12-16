@@ -13,10 +13,11 @@
  *    200 records per answer; statistics queries for anything bigger.
  *  - Heritage trees: the city's designated Heritage Trees.
  *  - Neighborhoods: the boundaries of the city's neighborhood associations.
- *  - Taxlots: lot lines (Metro RLIS). PRIVACY: only the site address and the
- *    lot area are ever asked for (`outFields=SITEADDR,A_T_SQFT`). The layer
- *    also carries owners' names and addresses and sale data: those fields are
- *    never requested, stored, logged or shown. Keep it that way.
+ *  - Taxlots: lot lines (Metro RLIS). The Trees section asks only for the
+ *    site address and the lot area (`outFields=SITEADDR,A_T_SQFT`). The
+ *    Property section (`lib/property/portland.ts`) asks the same layer for the
+ *    values, the last sale and the owner's name; PRIVACY: the owner's mailing
+ *    address is never requested, stored, logged or shown, by either section.
  *
  * Trees are NEVER part of a sun-hours number: all of this is information.
  */
@@ -334,18 +335,18 @@ export function isEvergreen(functionalType: string): boolean {
 
 // ─── Answers ───────────────────────────────────────────────────────────────
 
-interface Feature {
+export interface ArcgisFeature {
   attributes?: Record<string, unknown>;
   geometry?: { x?: unknown; y?: unknown; rings?: unknown };
 }
 
 /** The features of an ArcGIS answer; throws on an error answer (the query then fails, quietly). */
-function featuresOf(answer: unknown): Feature[] {
+export function featuresOf(answer: unknown): ArcgisFeature[] {
   if (typeof answer !== "object" || answer === null) throw new Error("Not a JSON answer");
   const { error, features } = answer as { error?: { message?: string }; features?: unknown };
   if (error) throw new Error(`The city's server answered: ${error.message ?? "an error"}`);
   if (!Array.isArray(features)) throw new Error("The answer has no features");
-  return features as Feature[];
+  return features as ArcgisFeature[];
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -462,7 +463,7 @@ export function parseHeritageTrees(answer: unknown): HeritageTree[] {
 /** A polygon as rings of positions (outer rings and holes, as the service gives them). */
 export type LatLngRings = LatLng[][];
 
-function ringsOf(feature: Feature): LatLngRings {
+function ringsOf(feature: ArcgisFeature): LatLngRings {
   const rings = feature.geometry?.rings;
   if (!Array.isArray(rings)) return [];
   return rings

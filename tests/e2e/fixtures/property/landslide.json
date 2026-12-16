@@ -1,0 +1,14 @@
+{
+  "displayFieldName": "Shape_Length",
+  "fieldAliases": {
+    "OBJECTID": "OBJECTID"
+  },
+  "fields": [
+    {
+      "name": "OBJECTID",
+      "type": "esriFieldTypeOID",
+      "alias": "OBJECTID"
+    }
+  ],
+  "features": []
+}

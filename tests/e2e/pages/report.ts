@@ -18,6 +18,8 @@ export class ReportPage extends PageObject {
   readonly about = this.page.getByRole("region", { name: "About these numbers" });
   /** Information only (never part of the sun hours); found by its jump-target id. */
   readonly trees = this.page.locator("#report-trees");
+  /** The city's records of the house; found by its jump-target id. */
+  readonly property = this.page.locator("#report-property");
 
   // ── Year heat map ────────────────────────────────────────────────────────
   /** The focusable chart (arrow keys move the selection). */
@@ -44,7 +46,7 @@ export class ReportPage extends PageObject {
   /** The card's value line: "12.5 h a day in June" / "9 h 47 m on Thu, Apr 2". */
   readonly sunHoursValue = this.sunHours.locator("p").first();
 
-  /** A jump tab ("Today", "Year", "Sun hours", "Skyline", "Trees", "About"). */
+  /** A jump tab ("Today", "Year", "Sun hours", "Skyline", "Property", "Trees", "About"). */
   tab(name: string): Locator {
     return this.tabs.getByRole("button", { name, exact: true });
   }
