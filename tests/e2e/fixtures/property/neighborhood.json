@@ -1,0 +1,21 @@
+{
+  "displayFieldName": "NAME",
+  "fieldAliases": {
+    "NAME": "NBHD Name"
+  },
+  "fields": [
+    {
+      "name": "NAME",
+      "type": "esriFieldTypeString",
+      "alias": "NBHD Name",
+      "length": 140
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "NAME": "GRANT PARK"
+      }
+    }
+  ]
+}

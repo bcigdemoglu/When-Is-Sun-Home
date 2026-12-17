@@ -147,10 +147,11 @@ describe("section anchors", () => {
       "Today",
       "Year",
       "Skyline",
+      "Property",
       "Trees",
       "About",
     ]);
-    expect(new Set(REPORT_SECTIONS.map((section) => section.id)).size).toBe(6);
+    expect(new Set(REPORT_SECTIONS.map((section) => section.id)).size).toBe(7);
   });
 
   it("renders one section per id, in that order, loading or not", () => {

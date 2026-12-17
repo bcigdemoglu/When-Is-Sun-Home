@@ -1,0 +1,15 @@
+{
+  "displayFieldName": "LiqExpl",
+  "fieldAliases": {
+    "LiqSuscept": "LiqSuscept"
+  },
+  "fields": [
+    {
+      "name": "LiqSuscept",
+      "type": "esriFieldTypeString",
+      "alias": "LiqSuscept",
+      "length": 255
+    }
+  ],
+  "features": []
+}

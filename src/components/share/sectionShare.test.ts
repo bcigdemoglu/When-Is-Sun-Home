@@ -4,7 +4,7 @@ import { REPORT_SECTIONS } from "@/components/report/sections";
 import type { PlaceSummary } from "@/lib/types";
 import { shareText } from "@/state";
 
-import { sectionShareText, treesShareText } from "./sectionShare";
+import { propertyShareText, sectionShareText, treesShareText } from "./sectionShare";
 
 const SUMMARY: PlaceSummary = {
   year: 2026,
@@ -45,6 +45,19 @@ describe("sectionShareText", () => {
   test("Trees has its own words, whatever the sun numbers", () => {
     expect(sectionShareText(section("trees"), "Elm St", SUMMARY)).toEqual(treesShareText("Elm St"));
     expect(sectionShareText(section("trees"), "", null).title).toBe("Trees at this spot");
+  });
+
+  test("Property has its own words, whatever the sun numbers", () => {
+    expect(sectionShareText(section("property"), "Elm St", SUMMARY)).toEqual(
+      propertyShareText("Elm St"),
+    );
+    expect(propertyShareText("2124 NE 36th Ave")).toEqual({
+      title: "Property records for 2124 NE 36th Ave",
+      text: "The sale, county values, permits and code cases on file for 2124 NE 36th Ave:",
+    });
+    expect(sectionShareText(section("property"), "", null).title).toBe(
+      "Property records for this spot",
+    );
   });
 
   test.each(["sun-hours", "today", "year", "skyline", "about"])(

@@ -70,7 +70,7 @@ test.describe("Section share", () => {
     await expect(trees).toBeFocused();
 
     // Every section has one; the report's own Share button links to no section.
-    for (const label of ["Sun hours", "Today", "Year", "Skyline", "Trees", "About"]) {
+    for (const label of ["Sun hours", "Today", "Year", "Skyline", "Property", "Trees", "About"]) {
       await expect(page.getByRole("button", { name: `Share the ${label} section` })).toHaveCount(1);
     }
     const whole = new URL(await share.currentLink());

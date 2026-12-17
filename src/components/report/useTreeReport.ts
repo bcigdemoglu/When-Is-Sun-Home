@@ -11,7 +11,7 @@
  * the taxlot privacy rule) and the state's DOGAMI canopy heights (see
  * `components/map/treeCanopy.ts`). Nothing else, and never an Esri host.
  */
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
   areaWindow,
@@ -19,7 +19,6 @@ import {
   neighborhoodWindow,
   type CanopyWindow,
 } from "@/components/map/canopyWindow";
-import { createLimiter, fetchPicture } from "@/components/map/imagery";
 import { loadCanopyGrid } from "@/components/map/treeCanopy";
 import { useTreeSurvey } from "@/components/map/useTreeSurvey";
 import type { TreeSurvey } from "@/components/map/trees";
@@ -40,50 +39,11 @@ import {
   type Block,
 } from "@/lib/trees/portland";
 import type { Place } from "@/lib/types";
-import {
-  addressFor,
-  blockFor,
-  buildTreeReport,
-  none,
-  treeRegion,
-  type Loadable,
-  type TreeReport,
-} from "./treesModel";
+import { CITY_QUERY_DEFAULTS, createCityFetcher, loadable } from "./cityFetch";
+import { addressFor, blockFor, buildTreeReport, treeRegion, type TreeReport } from "./treesModel";
 
-/**
- * The city's server turns a burst away (without the headers a browser needs
- * to read the refusal): its questions go two at a time, and one that is
- * turned away is asked again after a short wait, as the regional photos are.
- */
-const CITY_PARALLEL_REQUESTS = 2;
-const CITY_RETRY_WAITS_MS: readonly number[] = [400, 1_200];
 /** The canopy heights: asked again sooner than the map layer's (someone is reading, waiting). */
 const CANOPY_RETRY_WAITS_MS: readonly number[] = [500, 1_500];
-const cityTurn = createLimiter(CITY_PARALLEL_REQUESTS);
-
-async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
-  const { data } = await cityTurn(
-    () => fetchPicture(url, CITY_RETRY_WAITS_MS, false, { signal }),
-    signal,
-  );
-  return JSON.parse(new TextDecoder().decode(data));
-}
-
-/** Records and heights do not change while the page is open; one quiet second try. */
-const QUERY_DEFAULTS = {
-  staleTime: Infinity,
-  retry: 1,
-  retryDelay: 1_500,
-  refetchOnWindowFocus: false,
-  refetchOnReconnect: false,
-} as const;
-
-function loadable<T>(query: UseQueryResult<T>, asked: boolean): Loadable<T> {
-  if (!asked) return none;
-  if (query.isSuccess) return { state: "ready", value: query.data };
-  if (query.isError) return { state: "error" };
-  return { state: "loading" };
-}
 
 const windowKey = (window: CanopyWindow | null) =>
   window ? `${window.z}/${window.x0}/${window.y0}/${window.size}` : null;
@@ -94,6 +54,9 @@ export interface TreeReportState {
   /** Ask again for whatever failed. */
   retry(): void;
 }
+
+/** This section's own queue to the city's server. */
+const fetchCityJson = createCityFetcher();
 
 export function useTreeReport(place: Place, enabled: boolean): TreeReportState {
   const region = treeRegion(place);
@@ -108,18 +71,18 @@ export function useTreeReport(place: Place, enabled: boolean): TreeReportState {
     queryKey: ["trees", "lot", lat, lng],
     enabled: portland,
     queryFn: async ({ signal }) => {
-      const lots = parseTaxlots(await fetchJson(taxlotUrl(spot), signal));
+      const lots = parseTaxlots(await fetchCityJson(taxlotUrl(spot), signal));
       // Stacked lots (condominiums) share an outline: the first with an address.
       return lots.find((candidate) => candidate.address) ?? lots[0] ?? null;
     },
-    ...QUERY_DEFAULTS,
+    ...CITY_QUERY_DEFAULTS,
   });
   const nearby = useQuery({
     queryKey: ["trees", "nearby", lat, lng],
     enabled: portland,
     queryFn: async ({ signal }) =>
-      parseStreetTrees(await fetchJson(nearbyStreetTreesUrl(spot), signal)),
-    ...QUERY_DEFAULTS,
+      parseStreetTrees(await fetchCityJson(nearbyStreetTreesUrl(spot), signal)),
+    ...CITY_QUERY_DEFAULTS,
   });
 
   const lotState = loadable(lot, portland);
@@ -133,41 +96,41 @@ export function useTreeReport(place: Place, enabled: boolean): TreeReportState {
     queryKey: ["trees", "block-trees", block?.street, block?.hundred],
     enabled: portland && !!block,
     queryFn: async ({ signal }) =>
-      parseStreetTrees(await fetchJson(blockStreetTreesUrl(block as Block), signal)),
-    ...QUERY_DEFAULTS,
+      parseStreetTrees(await fetchCityJson(blockStreetTreesUrl(block as Block), signal)),
+    ...CITY_QUERY_DEFAULTS,
   });
   const blockLots = useQuery({
     queryKey: ["trees", "block-lots", block?.street, block?.hundred],
     enabled: portland && !!block,
     queryFn: async ({ signal }) =>
-      parseTaxlots(await fetchJson(blockTaxlotsUrl(block as Block), signal)),
-    ...QUERY_DEFAULTS,
+      parseTaxlots(await fetchCityJson(blockTaxlotsUrl(block as Block), signal)),
+    ...CITY_QUERY_DEFAULTS,
   });
   const area = useQuery({
     queryKey: ["trees", "area", lat, lng],
     enabled: portland,
     queryFn: async ({ signal }) => {
       const [species, traits] = await Promise.all([
-        fetchJson(areaStreetTreesUrl(spot, "species"), signal),
-        fetchJson(areaStreetTreesUrl(spot, "traits"), signal),
+        fetchCityJson(areaStreetTreesUrl(spot, "species"), signal),
+        fetchCityJson(areaStreetTreesUrl(spot, "traits"), signal),
       ]);
       return { species: parseStreetTreeGroups(species), traits: parseStreetTreeGroups(traits) };
     },
-    ...QUERY_DEFAULTS,
+    ...CITY_QUERY_DEFAULTS,
   });
   const heritage = useQuery({
     queryKey: ["trees", "heritage", lat, lng],
     enabled: portland,
     queryFn: async ({ signal }) =>
-      parseHeritageTrees(await fetchJson(heritageTreesUrl(spot), signal)),
-    ...QUERY_DEFAULTS,
+      parseHeritageTrees(await fetchCityJson(heritageTreesUrl(spot), signal)),
+    ...CITY_QUERY_DEFAULTS,
   });
   const neighborhood = useQuery({
     queryKey: ["trees", "neighborhood", lat, lng],
     enabled: portland,
     queryFn: async ({ signal }) =>
-      parseNeighborhood(await fetchJson(neighborhoodUrl(spot), signal)),
-    ...QUERY_DEFAULTS,
+      parseNeighborhood(await fetchCityJson(neighborhoodUrl(spot), signal)),
+    ...CITY_QUERY_DEFAULTS,
   });
 
   const near = nearWindow(spot);
@@ -178,7 +141,7 @@ export function useTreeReport(place: Place, enabled: boolean): TreeReportState {
     enabled: oregon,
     queryFn: ({ signal }) =>
       loadCanopyGrid(near, { signal, labels: true, waits: CANOPY_RETRY_WAITS_MS }),
-    ...QUERY_DEFAULTS,
+    ...CITY_QUERY_DEFAULTS,
   });
   const areaGrid = useQuery({
     queryKey: ["trees", "canopy", windowKey(wide)],
@@ -189,7 +152,7 @@ export function useTreeReport(place: Place, enabled: boolean): TreeReportState {
         waits: CANOPY_RETRY_WAITS_MS,
         area: { kind: "circle", center: spot, radiusM: AREA_RADIUS_M },
       }),
-    ...QUERY_DEFAULTS,
+    ...CITY_QUERY_DEFAULTS,
   });
   const hoodGrid = useQuery({
     queryKey: ["trees", "canopy", windowKey(hoodWindow)],
@@ -200,7 +163,7 @@ export function useTreeReport(place: Place, enabled: boolean): TreeReportState {
         waits: CANOPY_RETRY_WAITS_MS,
         area: { kind: "polygon", rings: neighborhood.data?.rings ?? [] },
       }),
-    ...QUERY_DEFAULTS,
+    ...CITY_QUERY_DEFAULTS,
   });
   const survey = useTreeSurvey(oregon ? spot : null);
 

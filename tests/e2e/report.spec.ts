@@ -27,6 +27,7 @@ test.describe("Sun report", () => {
       "Seasons",
       "Through the year",
       "What blocks the sun",
+      "Property",
       "Trees",
       "About these numbers",
     ]);
@@ -36,6 +37,7 @@ test.describe("Sun report", () => {
       "Today",
       "Year",
       "Skyline",
+      "Property",
       "Trees",
       "About",
     ]);

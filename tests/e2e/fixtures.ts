@@ -5,7 +5,8 @@
  * What a test gets without asking:
  *
  *  - NO third-party network. Building tiles, terrain, aerial photos, tree heights, the
- *    city's tree and lot records (the report's Trees section), both
+ *    city's tree, lot, permit and hazard records (the report's Trees and
+ *    Property sections), both
  *    geocoders and the basemap are all answered from fixtures (see `mocks`); any other request
  *    that leaves localhost is aborted AND fails the test, so nothing can pass
  *    by quietly reaching a real service.
@@ -24,12 +25,14 @@ import { test as base, expect, type BrowserContext, type Page, type Route } from
 import {
   BUILDING_TILE_URL,
   CANOPY_WINDOW_URL,
+  CITY_PROPERTY_URLS,
   CITY_TREE_URLS,
   TERRAIN_TILE_URL,
   TILEJSON_URL,
   mockBuildingData,
   mockFlatTerrain,
   mockImagery,
+  mockPropertyRecords,
   mockTreeRecords,
   mockTrees,
 } from "./helpers/mockMapData";
@@ -360,9 +363,9 @@ export class TerrainMock {
 }
 
 /**
- * Switches for the Trees section's services (the city's records and the
- * report's canopy windows). By default they answer from the fixtures (see
- * `mockTreeRecords`).
+ * Switches for the city's services (the Trees and Property sections' records)
+ * and the report's canopy windows. By default they answer from the fixtures
+ * (see `mockTreeRecords`, `mockPropertyRecords`).
  */
 export class TreeRecordsMock {
   private failing = false;
@@ -375,11 +378,11 @@ export class TreeRecordsMock {
   /** Installed once, in front of the fixtures. */
   async install(): Promise<void> {
     const gate = (route: Route) => (this.failing ? route.abort("failed") : route.fallback());
-    for (const pattern of [...CITY_TREE_URLS, CANOPY_WINDOW_URL])
+    for (const pattern of [...CITY_TREE_URLS, ...CITY_PROPERTY_URLS, CANOPY_WINDOW_URL])
       await this.page.route(pattern, gate);
   }
 
-  /** Every request of the Trees section fails (the city's server and the canopy heights). */
+  /** Every request to the city's server and the canopy heights fails (Trees and Property). */
   fail(): void {
     this.failing = true;
     this.guard.allow(failedRequestTo(/www\.portlandmaps\.com/, /gis\.dogami\.oregon\.gov/));
@@ -460,6 +463,7 @@ async function prepare(page: Page, options: InstallOptions): Promise<Mocks> {
   await mockImagery(page);
   await mockTrees(page);
   await mockTreeRecords(page);
+  await mockPropertyRecords(page);
   const trees = new TreeRecordsMock(page, guard);
   await trees.install();
   const terrain = new TerrainMock(page, guard);

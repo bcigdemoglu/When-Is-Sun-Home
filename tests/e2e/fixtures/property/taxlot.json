@@ -1,0 +1,245 @@
+{
+  "displayFieldName": "STATE_ID",
+  "fieldAliases": {
+    "STATE_ID": "STATE_ID",
+    "PROPERTYID": "PROPERTYID",
+    "SITEADDR": "SITEADDR",
+    "SITECITY": "SITECITY",
+    "SITEZIP": "SITEZIP",
+    "LEGAL_DESC": "LEGAL_DESC",
+    "PRPCD_DESC": "PRPCD_DESC",
+    "YEARBUILT": "YEARBUILT",
+    "BLDGSQFT": "BLDGSQFT",
+    "BEDROOMS": "BEDROOMS",
+    "FLOORS": "FLOORS",
+    "UNITS": "UNITS",
+    "MKTVALYR1": "MKTVALYR1",
+    "LANDVAL1": "LANDVAL1",
+    "BLDGVAL1": "BLDGVAL1",
+    "TOTALVAL1": "TOTALVAL1",
+    "MKTVALYR2": "MKTVALYR2",
+    "LANDVAL2": "LANDVAL2",
+    "BLDGVAL2": "BLDGVAL2",
+    "TOTALVAL2": "TOTALVAL2",
+    "MKTVALYR3": "MKTVALYR3",
+    "LANDVAL3": "LANDVAL3",
+    "BLDGVAL3": "BLDGVAL3",
+    "TOTALVAL3": "TOTALVAL3",
+    "SALEDATE": "SALEDATE",
+    "SALEPRICE": "SALEPRICE",
+    "OWNER1": "OWNER1",
+    "OWNER2": "OWNER2",
+    "OWNER3": "OWNER3",
+    "A_T_SQFT": "A_T_SQFT",
+    "FRONTAGE": "FRONTAGE"
+  },
+  "fields": [
+    {
+      "name": "STATE_ID",
+      "type": "esriFieldTypeString",
+      "alias": "STATE_ID",
+      "length": 20
+    },
+    {
+      "name": "PROPERTYID",
+      "type": "esriFieldTypeString",
+      "alias": "PROPERTYID",
+      "length": 7
+    },
+    {
+      "name": "SITEADDR",
+      "type": "esriFieldTypeString",
+      "alias": "SITEADDR",
+      "length": 37
+    },
+    {
+      "name": "SITECITY",
+      "type": "esriFieldTypeString",
+      "alias": "SITECITY",
+      "length": 30
+    },
+    {
+      "name": "SITEZIP",
+      "type": "esriFieldTypeString",
+      "alias": "SITEZIP",
+      "length": 10
+    },
+    {
+      "name": "LEGAL_DESC",
+      "type": "esriFieldTypeString",
+      "alias": "LEGAL_DESC",
+      "length": 250
+    },
+    {
+      "name": "PRPCD_DESC",
+      "type": "esriFieldTypeString",
+      "alias": "PRPCD_DESC",
+      "length": 50
+    },
+    {
+      "name": "YEARBUILT",
+      "type": "esriFieldTypeString",
+      "alias": "YEARBUILT",
+      "length": 10
+    },
+    {
+      "name": "BLDGSQFT",
+      "type": "esriFieldTypeDouble",
+      "alias": "BLDGSQFT"
+    },
+    {
+      "name": "BEDROOMS",
+      "type": "esriFieldTypeDouble",
+      "alias": "BEDROOMS"
+    },
+    {
+      "name": "FLOORS",
+      "type": "esriFieldTypeDouble",
+      "alias": "FLOORS"
+    },
+    {
+      "name": "UNITS",
+      "type": "esriFieldTypeDouble",
+      "alias": "UNITS"
+    },
+    {
+      "name": "MKTVALYR1",
+      "type": "esriFieldTypeString",
+      "alias": "MKTVALYR1",
+      "length": 4
+    },
+    {
+      "name": "LANDVAL1",
+      "type": "esriFieldTypeDouble",
+      "alias": "LANDVAL1"
+    },
+    {
+      "name": "BLDGVAL1",
+      "type": "esriFieldTypeDouble",
+      "alias": "BLDGVAL1"
+    },
+    {
+      "name": "TOTALVAL1",
+      "type": "esriFieldTypeDouble",
+      "alias": "TOTALVAL1"
+    },
+    {
+      "name": "MKTVALYR2",
+      "type": "esriFieldTypeString",
+      "alias": "MKTVALYR2",
+      "length": 4
+    },
+    {
+      "name": "LANDVAL2",
+      "type": "esriFieldTypeDouble",
+      "alias": "LANDVAL2"
+    },
+    {
+      "name": "BLDGVAL2",
+      "type": "esriFieldTypeDouble",
+      "alias": "BLDGVAL2"
+    },
+    {
+      "name": "TOTALVAL2",
+      "type": "esriFieldTypeDouble",
+      "alias": "TOTALVAL2"
+    },
+    {
+      "name": "MKTVALYR3",
+      "type": "esriFieldTypeString",
+      "alias": "MKTVALYR3",
+      "length": 11
+    },
+    {
+      "name": "LANDVAL3",
+      "type": "esriFieldTypeDouble",
+      "alias": "LANDVAL3"
+    },
+    {
+      "name": "BLDGVAL3",
+      "type": "esriFieldTypeDouble",
+      "alias": "BLDGVAL3"
+    },
+    {
+      "name": "TOTALVAL3",
+      "type": "esriFieldTypeDouble",
+      "alias": "TOTALVAL3"
+    },
+    {
+      "name": "SALEDATE",
+      "type": "esriFieldTypeString",
+      "alias": "SALEDATE",
+      "length": 11
+    },
+    {
+      "name": "SALEPRICE",
+      "type": "esriFieldTypeDouble",
+      "alias": "SALEPRICE"
+    },
+    {
+      "name": "OWNER1",
+      "type": "esriFieldTypeString",
+      "alias": "OWNER1",
+      "length": 35
+    },
+    {
+      "name": "OWNER2",
+      "type": "esriFieldTypeString",
+      "alias": "OWNER2",
+      "length": 35
+    },
+    {
+      "name": "OWNER3",
+      "type": "esriFieldTypeString",
+      "alias": "OWNER3",
+      "length": 35
+    },
+    {
+      "name": "A_T_SQFT",
+      "type": "esriFieldTypeDouble",
+      "alias": "A_T_SQFT"
+    },
+    {
+      "name": "FRONTAGE",
+      "type": "esriFieldTypeDouble",
+      "alias": "FRONTAGE"
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "STATE_ID": "1N1E25DB  1900",
+        "PROPERTYID": "R291657",
+        "SITEADDR": "2124 NE 36TH AVE ",
+        "SITECITY": "PORTLAND",
+        "SITEZIP": "97212",
+        "LEGAL_DESC": "U S GRANT ADD, LOT 19",
+        "PRPCD_DESC": "RESIDENTIAL IMPROVED",
+        "YEARBUILT": "1926",
+        "BLDGSQFT": 1629,
+        "BEDROOMS": null,
+        "FLOORS": 0,
+        "UNITS": 1,
+        "MKTVALYR1": "2023",
+        "LANDVAL1": 355000,
+        "BLDGVAL1": 353220,
+        "TOTALVAL1": 708220,
+        "MKTVALYR2": "2024",
+        "LANDVAL2": 350000,
+        "BLDGVAL2": 346400,
+        "TOTALVAL2": 696400,
+        "MKTVALYR3": "9/27/2025",
+        "LANDVAL3": 335000,
+        "BLDGVAL3": 356520,
+        "TOTALVAL3": 691520,
+        "SALEDATE": "01/01/1900",
+        "SALEPRICE": 0,
+        "OWNER1": "EXAMPLE HOLDINGS LLC",
+        "OWNER2": null,
+        "OWNER3": null,
+        "A_T_SQFT": 4950,
+        "FRONTAGE": null
+      }
+    }
+  ]
+}

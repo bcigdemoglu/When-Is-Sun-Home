@@ -7,6 +7,7 @@ import { Hero } from "./Hero";
 import { useHour12 } from "./hooks";
 import { buildReportModel } from "./model";
 import { HatchDefs, ReportContext } from "./parts";
+import { PropertyCard } from "./PropertyCard";
 import "./report.css";
 import { SeasonsCard } from "./SeasonsCard";
 import { SkylineChart } from "./SkylineChart";
@@ -30,7 +31,8 @@ export {
  * Purely presentational, and laid out for a phone-width column (a bottom
  * sheet, or a 440 px side panel). Cards, top to bottom: the average day with a
  * verdict, the selected day, the seasons, the year heat map, sun hours by
- * month / by day, the skyline, the trees (information only, never part of
+ * month / by day, the skyline, the property's public records (the sale, values, permits
+ * and code cases, with links to the listing site and PortlandMaps), the trees (information only, never part of
  * the numbers; fetched only once scrolled to), and a note on method. The cards listed in
  * `REPORT_SECTIONS` carry stable ids for jump tabs.
  *
@@ -126,6 +128,7 @@ export function SunReport({
           date={date}
           instant={instant}
         />
+        <PropertyCard place={place} />
         <TreesCard place={place} />
         <AboutCard
           buildings={buildings}

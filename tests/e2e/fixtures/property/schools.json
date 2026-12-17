@@ -1,0 +1,53 @@
+{
+  "displayFieldName": "HIGH_SCH",
+  "fieldAliases": {
+    "ELEM_SCH": "Elementary",
+    "MIDDLE_SCH": "Middle",
+    "HIGH_SCH": "High",
+    "ES_GRADE": "ES Grades",
+    "MS_GRADE": "MS Grades"
+  },
+  "fields": [
+    {
+      "name": "ELEM_SCH",
+      "type": "esriFieldTypeString",
+      "alias": "Elementary",
+      "length": 50
+    },
+    {
+      "name": "MIDDLE_SCH",
+      "type": "esriFieldTypeString",
+      "alias": "Middle",
+      "length": 50
+    },
+    {
+      "name": "HIGH_SCH",
+      "type": "esriFieldTypeString",
+      "alias": "High",
+      "length": 50
+    },
+    {
+      "name": "ES_GRADE",
+      "type": "esriFieldTypeString",
+      "alias": "ES Grades",
+      "length": 50
+    },
+    {
+      "name": "MS_GRADE",
+      "type": "esriFieldTypeString",
+      "alias": "MS Grades",
+      "length": 50
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "ELEM_SCH": "BEVERLY CLEARY",
+        "MIDDLE_SCH": "BEVERLY CLEARY",
+        "HIGH_SCH": "GRANT HS",
+        "ES_GRADE": "K-8",
+        "MS_GRADE": "K-8"
+      }
+    }
+  ]
+}

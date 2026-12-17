@@ -9,6 +9,7 @@ describe("REPORT_SECTIONS slugs", () => {
       "today",
       "year",
       "skyline",
+      "property",
       "trees",
       "about",
     ]);
