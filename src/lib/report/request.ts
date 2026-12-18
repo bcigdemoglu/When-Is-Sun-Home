@@ -1,0 +1,102 @@
+/**
+ * A report request, read from a link's query string with the app's own codec
+ * (`state/urlCodec.ts`), so that the server answers for exactly the spot,
+ * date, time and viewpoint the same link opens in the app.
+ *
+ * What the link leaves out is resolved here, once, and echoed back: no `d`
+ * means today at the place (not the server's today); no `t` means no
+ * particular minute (the report then has no "right now" part, which would
+ * be stale a minute later).
+ */
+import { nowInZone, timeZoneAt } from "@/lib/analysis";
+import type { Observer, Place } from "@/lib/types";
+import { DEFAULT_SETTINGS, mergeSettings } from "@/state/schema";
+import { searchParamsToSettings, settingsToSearchParams } from "@/state/urlCodec";
+
+/** The parts of the report, in reading order. */
+export const REPORT_PARTS = [
+  "sun",
+  "today",
+  "sun-hours",
+  "year",
+  "skyline",
+  "property",
+  "trees",
+  "about",
+] as const;
+export type ReportPart = (typeof REPORT_PARTS)[number];
+
+export interface ReportRequest {
+  /** `name` is the link's own label: shown as given, never checked. */
+  place: Place;
+  timeZone: string;
+  /** "YYYY-MM-DD" at the place. */
+  date: string;
+  /** True when the link named no date (today at the place). */
+  dateImplied: boolean;
+  /** The minute the link names, or null when it names none. */
+  minuteOfDay: number | null;
+  observer: Observer;
+  parts: ReadonlySet<ReportPart>;
+  /** The city's own words on code cases (they can name people): only when asked for. */
+  caseText: boolean;
+  /**
+   * Where `place.name` came from: the link's own `n` (anyone can write
+   * anything there: shown only as such, never as the report's title) or the
+   * address lookup of `q`.
+   */
+  labelSource: "link" | "lookup" | null;
+  /** The daily minutes (365 rows) in JSON: only when asked for. */
+  days: boolean;
+  /** The settings part of the link, canonical: `lat`, `lng`, `n`, `d`, `t`, viewpoint. */
+  settings: URLSearchParams;
+}
+
+export type RequestProblem = { problem: "no-place" } | { problem: "bad-parts"; unknown: string[] };
+
+/** Read `sections=sun,property` (any of `REPORT_PARTS`); everything when absent. */
+export function readParts(value: string | null): Set<ReportPart> | { unknown: string[] } {
+  if (value === null || value.trim() === "" || value.trim() === "all") return new Set(REPORT_PARTS);
+  const wanted = value
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  const unknown = wanted.filter((part) => !REPORT_PARTS.includes(part as ReportPart));
+  if (unknown.length) return { unknown };
+  return new Set(wanted as ReportPart[]);
+}
+
+const flag = (value: string | null) => value === "1" || value === "true" || value === "yes";
+
+export function reportRequestFromParams(
+  params: URLSearchParams,
+  now: Date = new Date(),
+): ReportRequest | RequestProblem {
+  const settings = mergeSettings(DEFAULT_SETTINGS, searchParamsToSettings(params, { now }));
+  const place = settings.place;
+  if (!place) return { problem: "no-place" };
+  const parts = readParts(params.get("sections"));
+  if (!(parts instanceof Set)) return { problem: "bad-parts", unknown: parts.unknown };
+
+  const timeZone = timeZoneAt(place.lat, place.lng);
+  const today = nowInZone(timeZone, now).date;
+  const date = settings.date ?? today;
+  const canonical = settingsToSearchParams({ ...settings, layers: DEFAULT_SETTINGS.layers });
+  return {
+    place,
+    timeZone,
+    date,
+    dateImplied: settings.date === null,
+    minuteOfDay: settings.minuteOfDay,
+    observer: settings.observer,
+    parts,
+    caseText: flag(params.get("caseText")),
+    labelSource: place.name ? "link" : null,
+    days: flag(params.get("days")),
+    settings: canonical,
+  };
+}
+
+export function isProblem(value: ReportRequest | RequestProblem): value is RequestProblem {
+  return "problem" in value;
+}

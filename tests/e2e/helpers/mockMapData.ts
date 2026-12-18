@@ -387,7 +387,7 @@ const propertyJson = (route: Route, name: string) =>
 export const PROPERTY_TAXLOT_URL =
   /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/Taxlots\/MapServer\/0\/query\?.*outFields=[^&]*PROPERTYID/;
 /** The services only the Property section asks, by fixture name (see `src/lib/property/portland.ts`). */
-const PROPERTY_SERVICES: [RegExp, string][] = [
+export const PROPERTY_SERVICES: [RegExp, string][] = [
   [
     /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_Property\/MapServer\/184\/query\?/,
     "buildings",

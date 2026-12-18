@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.PORT ?? 3000);
+/** The fake upstreams the SERVER's report asks in tests (`tests/upstream/server.ts`). */
+const UPSTREAM_PORT = Number(process.env.UPSTREAM_PORT ?? 3999);
 const isCI = !!process.env.CI;
 
 export default defineConfig({
@@ -21,11 +23,25 @@ export default defineConfig({
     },
     { name: "mobile", use: { ...devices["Pixel 7"] } },
   ],
-  webServer: {
-    // CI tests the production build; locally we reuse a running dev server.
-    command: isCI ? `pnpm start -p ${PORT}` : `pnpm dev -p ${PORT}`,
-    url: `http://localhost:${PORT}`,
-    reuseExistingServer: !isCI,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      // The page's own requests are mocked in the browser (`fixtures.ts`); the
+      // server's (the agent-facing report) go here instead of the internet.
+      command: `pnpm exec tsx tests/upstream/server.ts ${UPSTREAM_PORT}`,
+      url: `http://localhost:${UPSTREAM_PORT}/health`,
+      reuseExistingServer: !isCI,
+      timeout: 30_000,
+    },
+    {
+      // CI tests the production build; locally we reuse a running dev server.
+      command: isCI ? `pnpm start -p ${PORT}` : `pnpm dev -p ${PORT}`,
+      url: `http://localhost:${PORT}`,
+      reuseExistingServer: !isCI,
+      timeout: 120_000,
+      env: { ...process.env, SUN_UPSTREAM_ORIGIN: `http://localhost:${UPSTREAM_PORT}` } as Record<
+        string,
+        string
+      >,
+    },
+  ],
 });

@@ -1,5 +1,10 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { App } from "@/components/app/App";
+import { ReadingCopy } from "@/components/app/ReadingCopy";
+import { ReportBlocks } from "@/components/app/ReportBlocks";
+import { readingCopyFor } from "@/lib/report/page";
+import { isProblem, reportRequestFromParams } from "@/lib/report/request";
 import {
   OG_SIZE,
   shareMetadataFromParams,
@@ -19,8 +24,11 @@ interface HomeProps {
  */
 export async function generateMetadata({ searchParams }: HomeProps): Promise<Metadata> {
   try {
-    const share = shareMetadataFromParams(toUrlSearchParams(await searchParams));
+    const params = toUrlSearchParams(await searchParams);
+    const share = shareMetadataFromParams(params);
     if (!share) return {};
+    const request = reportRequestFromParams(params);
+    const query = isProblem(request) ? null : request.settings.toString();
     const images = [{ url: share.imagePath, ...OG_SIZE, alt: share.imageAlt, type: "image/png" }];
     return {
       title: { absolute: share.title },
@@ -28,7 +36,15 @@ export async function generateMetadata({ searchParams }: HomeProps): Promise<Met
       // One spot can be linked with endless parameter variations; none of
       // them should compete with the home page in search results.
       robots: { index: false, follow: true },
-      alternates: { canonical: "/" },
+      alternates: {
+        canonical: "/",
+        ...(query && {
+          types: {
+            "text/markdown": `/api/report.md?${query}`,
+            "application/json": `/api/report?${query}`,
+          },
+        }),
+      },
       openGraph: {
         type: "website",
         siteName: "When Is Sun Home?",
@@ -48,6 +64,24 @@ export async function generateMetadata({ searchParams }: HomeProps): Promise<Met
   }
 }
 
-export default function Home() {
-  return <App />;
+/** Seconds: a reading copy waits for the report (its own deadline is 20 s). */
+export const maxDuration = 30;
+
+/**
+ * The app, for everyone. A client that is not a browser opening the page
+ * (an agent, a script) also gets the report itself as plain HTML, rendered
+ * here — the same blocks as `/api/report.md` (see `lib/report/page.ts`).
+ */
+export default async function Home({ searchParams }: HomeProps) {
+  const blocks = await readingCopyFor(toUrlSearchParams(await searchParams), await headers());
+  return (
+    <>
+      {blocks && (
+        <ReadingCopy>
+          <ReportBlocks blocks={blocks} />
+        </ReadingCopy>
+      )}
+      <App />
+    </>
+  );
 }

@@ -1,0 +1,206 @@
+/**
+ * The Property section's questions to the City of Portland, in order: the
+ * city limits first (the box around Portland holds suburbs whose lots are in
+ * the county's layer but whose permits, zoning and streets are not), then
+ * the lot, then the lot's own records; the point questions (zoning, hazards,
+ * schools, …) only inside the city. Run by the browser (`useProperty`) and
+ * the server (`loadPropertyData`) alike.
+ *
+ * Host: www.portlandmaps.com only (see `lib/property/portland.ts`, including
+ * the owner-address privacy rule). Never a listing site, never Esri.
+ */
+import {
+  buildingsUrl,
+  chooseRecord,
+  cityLimitsUrl,
+  floodUrl,
+  isPortland,
+  landslideDepositsUrl,
+  landslideUrl,
+  lidsUrl,
+  liquefactionUrl,
+  neighborhoodNameUrl,
+  parseBuildings,
+  parseCityName,
+  parseFlood,
+  parseInside,
+  parseLandslideDeposits,
+  parseLids,
+  parseLiquefaction,
+  parseNeighborhoodName,
+  parsePermits,
+  parsePropertyRecords,
+  parseSchools,
+  parseStreetSegments,
+  parseWaivers,
+  parseZoning,
+  pavementUrl,
+  permitsUrl,
+  propertyTaxlotUrl,
+  schoolsUrl,
+  waiversUrl,
+  wildfireUrl,
+  zoningUrl,
+  type Building,
+  type FloodZone,
+  type LandslideDeposit,
+  type Lid,
+  type Permit,
+  type PropertyRecord,
+  type Schools,
+  type StreetSegment,
+  type Susceptibility,
+  type Waiver,
+  type Zoning,
+} from "@/lib/property/portland";
+import { inPortland, parseStreetAddress } from "@/lib/trees/portland";
+import type { LatLng, Place } from "@/lib/types";
+import {
+  after,
+  ask,
+  NONE,
+  runPlan,
+  type Decision,
+  type JsonFetcher,
+  type Loadable,
+  type Plan,
+  type States,
+} from "./plan";
+
+export interface PropertyLot {
+  /** The account the report is about. */
+  record: PropertyRecord;
+  /** Tax accounts on the lot (more than one: condominiums, or a shared lot). */
+  accounts: number;
+}
+
+/** What each question answers. */
+export interface PropertyRecords {
+  /** The city whose limits hold the pin: the records below are asked only inside Portland's. */
+  city: string | null;
+  /** Null: no lot under the pin. */
+  lot: PropertyLot | null;
+  buildings: Building[];
+  permits: { permits: Permit[]; truncated: boolean };
+  zoning: Zoning | null;
+  flood: FloodZone | null;
+  landslide: boolean;
+  liquefaction: Susceptibility | null;
+  wildfire: boolean;
+  schools: Schools | null;
+  neighborhood: string | null;
+  deposits: LandslideDeposit[];
+  waivers: Waiver[];
+  lids: Lid[];
+  /** Street segments near the pin (see `streetInFront`). */
+  streets: StreetSegment[];
+}
+
+export interface PropertyInput {
+  /** To the nearest metre or so: the same spot is one cache entry. */
+  spot: LatLng;
+  /** The place's name: picks the account on a lot with several (`chooseRecord`). */
+  wanted: string;
+  /** Near Portland at all (nothing is asked elsewhere). */
+  inCity: boolean;
+}
+
+export type PropertyStates = States<PropertyRecords>;
+
+/** Everything the Property card shows, as the browser and the server both hand it over. */
+export interface PropertyData extends PropertyStates {
+  inCity: boolean;
+}
+
+export function propertyInput(place: Place): PropertyInput {
+  return {
+    spot: { lat: Number(place.lat.toFixed(5)), lng: Number(place.lng.toFixed(5)) },
+    wanted: place.name ?? "",
+    inCity: inPortland(place),
+  };
+}
+
+type Before = Partial<PropertyStates>;
+
+/** Inside the city limits: the city's own records may be asked for. */
+function inCityLimits<T>(before: Before, then: () => Decision<T>): Decision<T> {
+  return after(before.city, (city) => (isPortland(city) ? then() : NONE));
+}
+
+/** A point question about the spot, asked only inside the city limits. */
+function atSpot<K extends keyof PropertyRecords>(
+  id: K,
+  url: (spot: LatLng) => string,
+  parse: (json: unknown) => PropertyRecords[K],
+) {
+  return {
+    id,
+    decide: ({ spot }: PropertyInput, before: Before): Decision<PropertyRecords[K]> =>
+      inCityLimits(before, () => ask(["property", id, spot.lat, spot.lng], url(spot), parse)),
+  };
+}
+
+/** A record of the lot itself: waits for the lot, and there is none without one. */
+function ofLot<K extends keyof PropertyRecords>(
+  id: K,
+  url: (stateId: string) => string,
+  parse: (json: unknown) => PropertyRecords[K],
+) {
+  return {
+    id,
+    decide: (_input: PropertyInput, before: Before): Decision<PropertyRecords[K]> =>
+      after(before.lot, (lot) => {
+        const stateId = lot?.record.stateId ?? null;
+        return stateId === null ? NONE : ask(["property", id, stateId], url(stateId), parse);
+      }),
+  };
+}
+
+export const PROPERTY_PLAN: Plan<PropertyInput, PropertyRecords> = [
+  {
+    id: "city",
+    decide: ({ spot, inCity }) =>
+      inCity
+        ? ask(["property", "city", spot.lat, spot.lng], cityLimitsUrl(spot), parseCityName)
+        : NONE,
+  },
+  {
+    id: "lot",
+    decide: ({ spot, wanted }, before) =>
+      inCityLimits(before, () =>
+        ask(["property", "lot", spot.lat, spot.lng, wanted], propertyTaxlotUrl(spot), (json) => {
+          const records = parsePropertyRecords(json);
+          const record = chooseRecord(records, parseStreetAddress(wanted));
+          return record ? { record, accounts: records.length } : null;
+        }),
+      ),
+  },
+  ofLot("buildings", buildingsUrl, parseBuildings),
+  ofLot("permits", permitsUrl, parsePermits),
+  atSpot("zoning", zoningUrl, parseZoning),
+  atSpot("flood", floodUrl, parseFlood),
+  atSpot("landslide", landslideUrl, parseInside),
+  atSpot("liquefaction", liquefactionUrl, parseLiquefaction),
+  atSpot("wildfire", wildfireUrl, parseInside),
+  atSpot("schools", schoolsUrl, parseSchools),
+  atSpot("neighborhood", neighborhoodNameUrl, parseNeighborhoodName),
+  atSpot("deposits", landslideDepositsUrl, parseLandslideDeposits),
+  atSpot("waivers", waiversUrl, parseWaivers),
+  atSpot("lids", lidsUrl, parseLids),
+  atSpot("streets", pavementUrl, parseStreetSegments),
+] as Plan<PropertyInput, PropertyRecords>;
+
+/** The server's run of the plan: the same questions, the same answers, all at once. */
+export async function loadPropertyData(
+  place: Place,
+  fetchJson: JsonFetcher,
+  signal: AbortSignal,
+): Promise<PropertyData> {
+  const input = propertyInput(place);
+  return { inCity: input.inCity, ...(await runPlan(PROPERTY_PLAN, input, fetchJson, signal)) };
+}
+
+/** A value, or `fallback` until it is ready. */
+export function readyOr<T>(value: Loadable<T>, fallback: T): T {
+  return value.state === "ready" ? value.value : fallback;
+}

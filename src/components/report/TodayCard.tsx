@@ -1,21 +1,8 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-import {
-  SunState,
-  type DayAnalysis,
-  type Observer,
-  type SunStateCode,
-  type YearAnalysis,
-} from "@/lib/types";
+import { SunState, type DayAnalysis, type Observer, type YearAnalysis } from "@/lib/types";
 
-import {
-  formatClock,
-  formatDate,
-  formatDuration,
-  formatHourTick,
-  formatPercent,
-  formatRangeList,
-} from "./format";
+import { formatClock, formatDate, formatDuration, formatHourTick, formatPercent } from "./format";
 import {
   gestureInput,
   IDLE_GESTURE,
@@ -35,9 +22,11 @@ import {
 } from "./parts";
 import { REPORT_SECTION_IDS } from "./sections";
 import { dayIndexInYear } from "./heatmap";
-import { blockedLabel, legendStates, stateMeta } from "./states";
+import { stateMeta } from "./states";
 import { dayTotals, stateRuns, type StateRun } from "./summary";
 import type { SunReportProps } from "./types";
+import { dayLegendRows } from "./words";
+export { dayLegendRows, type DayLegendRow } from "./words";
 
 interface TodayCardProps {
   date: string;
@@ -48,40 +37,6 @@ interface TodayCardProps {
   observer: Observer;
   hasTerrain: boolean;
   onSelectDateTime: SunReportProps["onSelectDateTime"];
-}
-
-export interface DayLegendRow {
-  state: SunStateCode;
-  label: string;
-  /** Clock ranges, e.g. "9:10 AM – 12:40 PM, 3:00 PM – 4:40 PM"; "" when the state never occurs. */
-  ranges: string;
-  minutes: number;
-}
-
-/**
- * The legend of the day bar, which is also the day's timetable: one row per
- * state with its clock ranges and its total. Direct sun is always listed
- * (even when there is none); other states only when they occur.
- */
-export function dayLegendRows(
-  runs: readonly StateRun[],
-  observer: Pick<Observer, "mode" | "fovDeg">,
-  hour12: boolean,
-  hasTerrain = false,
-): DayLegendRow[] {
-  const rows: DayLegendRow[] = [];
-  for (const state of legendStates(observer)) {
-    const own = runs.filter((run) => run.state === state);
-    const minutes = own.reduce((sum, run) => sum + (run.endMinute - run.startMinute), 0);
-    if (minutes === 0 && state !== SunState.Sun) continue;
-    rows.push({
-      state,
-      label: state === SunState.Blocked ? blockedLabel(hasTerrain) : stateMeta(state).label,
-      ranges: formatRangeList(own, hour12, { openEnded: state === SunState.Night }),
-      minutes,
-    });
-  }
-  return rows;
 }
 
 /**

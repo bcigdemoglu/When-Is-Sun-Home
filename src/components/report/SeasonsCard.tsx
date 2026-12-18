@@ -1,17 +1,12 @@
 import { SunState } from "@/lib/types";
 
-import { formatClockRange, formatHours, formatHourTick, MONTHS_LONG } from "./format";
+import { formatHours, formatHourTick, MONTHS_LONG } from "./format";
 import type { TimeRange } from "./heatmap";
 import type { ReportModel } from "./model";
 import { ReportCard, SkeletonBlock, SkeletonText, ValueUnit, useReport } from "./parts";
 import { stateMeta } from "./states";
-import {
-  hemisphereOf,
-  SEASON_MONTHS,
-  seasonOfMonth,
-  type SeasonSummary,
-  type StateRun,
-} from "./summary";
+import { hemisphereOf, SEASON_MONTHS, seasonOfMonth, type StateRun } from "./summary";
+import { typicalRangeText } from "./words";
 
 interface SeasonsCardProps {
   model: ReportModel | null;
@@ -97,12 +92,6 @@ export function SeasonsCard({ model, lat }: SeasonsCardProps) {
       </ul>
     </ReportCard>
   );
-}
-
-function typicalRangeText(season: SeasonSummary, hour12: boolean): string {
-  if (season.firstMinute === null || season.lastMinute === null) return "No direct sun";
-  if (season.firstMinute <= 0 && season.lastMinute >= 1440) return "Sun around the clock";
-  return formatClockRange(season.firstMinute, season.lastMinute, hour12);
 }
 
 /** A slim bar of state runs across a time range (HTML, so it needs no measuring). */

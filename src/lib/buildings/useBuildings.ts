@@ -10,6 +10,7 @@ import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/r
 import { useCallback, useMemo } from "react";
 import type { BuildingCollection, LatLng } from "@/lib/types";
 import { loadBuildings, type BuildingDataSource, type LoadedBuildings } from "./loader";
+import { buildingStats, type BuildingStats } from "./stats";
 import type { OverpassError } from "./overpass";
 import { areAreasAdjacent, fetchAreaFor, type FetchArea } from "./tiles";
 
@@ -19,13 +20,8 @@ export type BuildingsStatus = "idle" | "loading" | "ready" | "error";
 export type BuildingsSource = BuildingDataSource | "cache";
 export type { BuildingDataSource } from "./loader";
 
-export interface BuildingStats {
-  total: number;
-  /** Buildings by where their height came from. */
-  tagged: number;
-  levels: number;
-  default: number;
-}
+export type { BuildingStats } from "./stats";
+export { buildingStats } from "./stats";
 
 export interface UseBuildingsResult {
   /**
@@ -136,17 +132,6 @@ export function buildingsQueryOptions(place: LatLng | null) {
         : undefined;
     },
   });
-}
-
-export function buildingStats(buildings: BuildingCollection): BuildingStats {
-  const stats: BuildingStats = {
-    total: buildings.features.length,
-    tagged: 0,
-    levels: 0,
-    default: 0,
-  };
-  for (const feature of buildings.features) stats[feature.properties.heightSource]++;
-  return stats;
 }
 
 export function useBuildings(place: LatLng | null): UseBuildingsResult {
