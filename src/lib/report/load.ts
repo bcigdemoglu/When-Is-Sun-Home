@@ -7,6 +7,7 @@
  */
 import { createCityFetcher } from "@/components/report/cityFetch";
 import { formatClock } from "@/components/report/format";
+import { recordAddress } from "@/components/report/propertyText";
 import { buildTreeReport } from "@/components/report/treesModel";
 import { viewpointLabel } from "@/components/shared/viewpoint";
 import { nowInZone } from "@/lib/analysis";
@@ -37,10 +38,13 @@ import {
 } from "./build";
 import { loadSunInputs } from "./inputs";
 import { loadPropertyData } from "./propertyPlan";
-import { propertyPart, treesPart, type PropertyPart, type TreesPart } from "./records";
+import { propertyPart, safeText, treesPart, type PropertyPart, type TreesPart } from "./records";
 import type { ReportRequest } from "./request";
 import { analyzeSpot } from "./sun";
 import { loadTreeInputs } from "./treesPlan";
+
+/** Longest label passed on from a link or a lookup. */
+export const LABEL_MAX = 80;
 
 export const SITE_ORIGIN = "https://when-is-sun-home.vercel.app";
 /** Each of the city's sections gets this long. */
@@ -52,8 +56,16 @@ export interface PlaceReport {
   place: {
     lat: number;
     lng: number;
-    /** The link's (or the lookup's) own name for the spot: as given, not verified. */
+    /**
+     * What the report calls the spot: the county's address of the lot under
+     * it, else the address the lookup found, else its coordinates. Never the
+     * link's own label.
+     */
+    name: string;
+    /** The label the link (`n`) or the lookup gave, cleaned and clipped; see `labelSource`. */
     label: string | null;
+    /** "link": written into the link by whoever made it, not verified. */
+    labelSource: "link" | "lookup" | null;
     timeZone: string;
     /** UTC offset at the place on `request.date`, e.g. "-08:00". */
     utcOffset: string;
@@ -140,9 +152,14 @@ export async function loadPlaceReport(
     : notRequested;
   const trees: Part<TreesPart> = treeInputs ? treesPart(buildTreeReport(treeInputs)) : notRequested;
 
-  const label = place.name ?? null;
+  const label = place.name ? safeText(place.name, LABEL_MAX) : null;
+  const lot = propertyData?.lot.state === "ready" ? propertyData.lot.value : null;
+  const name =
+    (lot ? recordAddress(lot.record) : null) ??
+    (request.labelSource === "lookup" ? label : null) ??
+    `${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}`;
   const day = analysis.day;
-  const share = shareText(label ?? "This spot", sun.status === "ok" ? sun.summary : null, {
+  const share = shareText(name, sun.status === "ok" ? sun.summary : null, {
     date: day.date,
     daySunMinutes: day.sunMinutes,
   }).text.replace(/\s*See the full year:$/, "");
@@ -167,7 +184,9 @@ export async function loadPlaceReport(
     place: {
       lat: place.lat,
       lng: place.lng,
+      name,
       label,
+      labelSource: label ? request.labelSource : null,
       timeZone: request.timeZone,
       utcOffset: utcOffsetOn(request.date, request.timeZone),
     },
@@ -189,7 +208,7 @@ export async function loadPlaceReport(
     skyline: wants(request, "skyline") ? skylinePart(request, analysis) : notRequested,
     property,
     trees,
-    about: aboutPart(inputs, analysis),
+    about: aboutPart(request, inputs, analysis),
     degraded,
   };
 }

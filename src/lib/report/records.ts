@@ -63,6 +63,7 @@ import {
   NO_AREA_TREES_TEXT,
   NO_BLOCK_TEXT,
   NO_HERITAGE_TEXT,
+  TREES_PARTS,
   blockCaption,
   diversityLevels,
   diversityTitle,
@@ -138,6 +139,16 @@ export interface PropertyPart {
     | { condo: true; text: string }
     | {
         condo: false;
+        /** The county's latest recorded sale (null: none on file); price null when none was recorded. */
+        lastSale: { date: string; priceUsd: number | null } | null;
+        /** The county's real market value by roll year, January 1. */
+        valuesUsd: {
+          year: number;
+          landUsd: number | null;
+          buildingUsd: number | null;
+          totalUsd: number;
+        }[];
+        livingAreaSqFt: number | null;
         figures: Figure[];
         owner: string;
         ownerIsCompany: boolean;
@@ -203,6 +214,16 @@ export function propertyPart(
         ? { condo: true, text: CONDO_GLANCE_TEXT }
         : {
             condo: false,
+            lastSale: record.lastSale
+              ? { date: record.lastSale.date, priceUsd: record.lastSale.priceUsd ?? null }
+              : null,
+            valuesUsd: record.values.map((v) => ({
+              year: v.year,
+              landUsd: v.landUsd,
+              buildingUsd: v.buildingUsd,
+              totalUsd: v.totalUsd,
+            })),
+            livingAreaSqFt: record.buildingSqFt ?? null,
             figures: glanceFigures(record),
             owner: ownerOf(record).text,
             ownerIsCompany: ownerOf(record).company,
@@ -390,7 +411,7 @@ export function treesPart(report: TreeReport): Part<TreesPart> {
               tallestFt: block.value.tallestFt,
             },
     area: {
-      caption: "About a quarter mile around the pin (1,300 ft)",
+      caption: TREES_PARTS.area.caption,
       streetTrees:
         area.streetTrees.state !== "ready"
           ? null

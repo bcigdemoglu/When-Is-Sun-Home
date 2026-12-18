@@ -14,6 +14,7 @@ import {
 
 import {
   formatAngle,
+  formatDistance,
   formatClockRange,
   formatCount,
   formatHours,
@@ -211,3 +212,87 @@ export function tallestInSunPath(
   }
   return tallestObstruction(horizon, mask);
 }
+
+/** The card's short line under "What blocks the sun" (the value beside it gives the angle and direction). */
+export function tallestDetailText(tallest: Obstruction): string {
+  return `The tallest obstruction in the sun\u2019s way: ${
+    tallest.kind === "terrain" ? "a hill" : "a building"
+  }${tallest.distanceM > 0 ? ` ${formatDistance(tallest.distanceM)} away` : ""}.`;
+}
+
+// ─── About these numbers ───────────────────────────────────────────────────
+
+export const ABOUT_INTRO =
+  "These are estimates from building and terrain height data. Trees, fences, clouds and new construction aren\u2019t included, so real sun can be lower. Best used to compare places, then confirmed on a sunny day.";
+
+/** What the building data means for the numbers, in one sentence. */
+export function aboutBuildingLine(buildings: Pick<BuildingDataStatus, "status" | "stats">): string {
+  if (buildings.status === "ready") {
+    return buildings.stats
+      ? `${buildingStatsText(buildings.stats)}.`
+      : "Footprints and heights of the surrounding buildings are included.";
+  }
+  return buildings.status === "error"
+    ? "Building data could not be loaded, so no buildings are included."
+    : "Building data is still loading; until it arrives no buildings are included.";
+}
+
+function formatHeight(meters: number): string {
+  return `${Math.round(meters * 10) / 10} m`;
+}
+
+export interface AboutInputs {
+  buildings: Pick<BuildingDataStatus, "status" | "stats">;
+  terrain: TerrainStatus;
+  hasTerrain: boolean;
+  observer: Pick<Observer, "mode" | "heightM">;
+  pinOnBuilding: boolean;
+  stepMinutes: number | null;
+  timeZone: string;
+}
+
+/** How it is worked out: each point with its lead (bold in the card), if any. */
+export function aboutPoints(inputs: AboutInputs): { lead: string; text: string }[] {
+  const { observer } = inputs;
+  const where =
+    observer.mode === "window"
+      ? `, ${formatHeight(observer.heightM)} above the ground, looking out of a window`
+      : observer.heightM > 0
+        ? `, ${formatHeight(observer.heightM)} above the ground`
+        : " at ground level";
+  return [
+    {
+      lead: "Clear-sky geometry.",
+      text: "Where the sun is, and what stands in its way. Weather is not part of it.",
+    },
+    {
+      lead: "Buildings from OpenStreetMap.",
+      text: `${aboutBuildingLine(inputs.buildings)} An estimated height can be off by a floor or two, which shifts shadow times.`,
+    },
+    { lead: "Ground.", text: terrainText(inputs.terrain, inputs.hasTerrain) },
+    { lead: "Trees.", text: TREES_ABOUT_SENTENCE },
+    {
+      lead: "One point, not the whole yard.",
+      text: `The analysis is for the pinned spot${where}. A few metres away the answer can differ.${
+        inputs.pinOnBuilding ? " The pin sits on a building; that building itself is ignored." : ""
+      }`,
+    },
+    {
+      lead: "",
+      text: `Times are local clock times at this place (${inputs.timeZone.replace(/_/g, " ")})${
+        inputs.stepMinutes ? `, sampled every ${inputs.stepMinutes} minutes across the year` : ""
+      }.`,
+    },
+  ];
+}
+
+/** The credit the data sources require, as text and links (the card and the agent report both show it). */
+export const DATA_ATTRIBUTION: readonly (string | { text: string; href: string })[] = [
+  "Building data \u00a9 ",
+  { text: "OpenStreetMap contributors", href: "https://www.openstreetmap.org/copyright" },
+  ", via ",
+  { text: "OpenMapTiles", href: "https://openmaptiles.org/" },
+  " / ",
+  { text: "OpenFreeMap", href: "https://openfreemap.org/" },
+  "; terrain from Mapzen/AWS Terrain Tiles.",
+];

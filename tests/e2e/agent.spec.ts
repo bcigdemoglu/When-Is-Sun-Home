@@ -36,9 +36,9 @@ test.describe("for agents", () => {
     expect(response.status()).toBe(200);
     expect(response.headers()["x-robots-tag"]).toBe("noindex, noarchive");
     const text = await response.text();
-    expect(text).toMatch(
-      /^# 2124 Northeast 36th Avenue, Portland, Oregon, United States: when is the sun home\?/,
-    );
+    // The county's address of the lot leads; that it was the lookup's first match is said first.
+    expect(text).toMatch(/^# 2124 NE 36th Ave: when is the sun home\?/);
+    expect(text).toContain("this report is for the first match");
     expect(text).toMatch(/h of direct sun on an average day/);
     expect(text).toContain("## Property records");
     expect(text).toContain(OWNER);

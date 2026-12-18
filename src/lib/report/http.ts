@@ -23,7 +23,8 @@ export const REPORT_DEADLINE_MS = 25_000;
 /** Reports computed per client per minute, per server instance (cached answers do not count). */
 export const RATE_LIMIT_PER_MINUTE = 20;
 
-const CACHE_LONG = "public, max-age=300, s-maxage=86400, stale-while-revalidate=604800";
+/** A day at the CDN, and no more than a day stale: the report names an owner of record. */
+const CACHE_LONG = "public, max-age=300, s-maxage=86400, stale-while-revalidate=86400";
 const CACHE_SHORT = "public, max-age=0, s-maxage=60";
 const NO_STORE = "private, no-store";
 
@@ -41,11 +42,11 @@ export function overLimit(client: string, now: number, limit = RATE_LIMIT_PER_MI
   return bucket.count > limit;
 }
 
-function clientOf(request: Request): string {
+/** Who is asking: Vercel's client address (or the first proxy hop's). */
+export function clientOf(source: Request | Headers): string {
+  const headers = source instanceof Headers ? source : source.headers;
   return (
-    request.headers.get("x-real-ip") ??
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown"
+    headers.get("x-real-ip") ?? headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
   );
 }
 
@@ -96,6 +97,7 @@ function explain(
   lines: (string | { text: string; href: string })[][],
   extra: object,
   cache: string,
+  status = 200,
 ): Response {
   const blocks: Block[] = [
     { kind: "heading", level: 1, text: title },
@@ -105,7 +107,8 @@ function explain(
   return respond(
     format,
     { json: { status: "error", title, ...extra, help: `${SITE_ORIGIN}/llms.txt` }, blocks },
-    { "cache-control": cache },
+    { "cache-control": cache, ...(status === 429 ? { "retry-after": "60" } : {}) },
+    status,
   );
 }
 
@@ -133,6 +136,7 @@ export async function handleReportRequest(
 ): Promise<Response> {
   const url = new URL(request.url);
   const params = new URLSearchParams(url.search);
+  const original = new URLSearchParams(url.search);
   // Reached through the Accept rewrite of an app link (the URL is then the
   // app's own, or carries the rewrite's marker): never kept by shared caches.
   const negotiated = params.get("via") === "accept" || !url.pathname.startsWith("/api/");
@@ -164,6 +168,7 @@ export async function handleReportRequest(
       ],
       { retryAfterS: 60 },
       NO_STORE,
+      429,
     );
   }
 
@@ -222,7 +227,12 @@ export async function handleReportRequest(
     };
   }
 
-  const parsed = reportRequestFromParams(params, now);
+  const read = reportRequestFromParams(params, now);
+  // A name the lookup found is the lookup's, not the link's.
+  const parsed =
+    !isProblem(read) && lookup && lookup.how !== "coordinates" && !original.has("n")
+      ? { ...read, labelSource: "lookup" as const }
+      : read;
   if (isProblem(parsed)) {
     return parsed.problem === "no-place"
       ? explain(

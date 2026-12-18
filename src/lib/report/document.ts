@@ -9,6 +9,10 @@
  * that asked: the owner's name and the city's free text (they are in the
  * markdown and JSON, which are not for search engines).
  */
+import { PROPERTY_PARTS } from "@/components/report/propertyView";
+
+import { normalizeQuery } from "./resolve";
+
 import type { PlaceReport } from "./load";
 import type { PermitEntry, TreeEntry } from "./records";
 import type { Part } from "./build";
@@ -66,14 +70,26 @@ export function reportDocument(
 ): Block[] {
   const page = options.audience === "page";
   const { place, request, links } = report;
-  const name = place.label ?? `${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}`;
-  const blocks: Block[] = [h(1, `${name}: when is the sun home?`), p(report.answer)];
+  const name = place.name;
+  const blocks: Block[] = [h(1, `${name}: when is the sun home?`)];
+  if (lookup?.how === "best-guess") {
+    // Said before anything else: the report is for the lookup's FIRST match.
+    blocks.push(
+      p(
+        `Looked up “${normalizeQuery(lookup.query)}”: this report is for the first match, ${name}. If that is not the place meant, see the other matches below or pass lat and lng.`,
+      ),
+    );
+  }
+  blocks.push(p(report.answer));
 
   blocks.push(
     facts([
+      ["Spot", `${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}`],
       [
-        "Spot",
-        `${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}${place.label ? ` (“${place.label}”, as given)` : ""}`,
+        place.labelSource === "lookup"
+          ? "Address lookup found"
+          : "Label in the link (not verified)",
+        place.label,
       ],
       ["Date", `${request.date}${request.dateWasImplied ? " (today at the place)" : ""}`],
       ["Times", `24-hour local time, ${place.timeZone} (UTC${place.utcOffset} on ${request.date})`],
@@ -93,11 +109,7 @@ export function reportDocument(
   if (lookup) {
     blocks.push(
       p(
-        lookup.how === "best-guess"
-          ? `“${lookup.query}” was looked up as the address above (the first match). `
-          : lookup.how === "listing-match"
-            ? `The listing link's address matched this spot. `
-            : "",
+        lookup.how === "listing-match" ? `The listing link's address matched this spot. ` : "",
         lookup.attribution,
       ),
     );
@@ -115,7 +127,9 @@ export function reportDocument(
         withParam(links.markdown, "d", `${request.date.slice(0, 4)}-06-21`),
         withParam(links.markdown, "d", `${request.date.slice(0, 4)}-06-21`),
       ),
-      ". A window instead of a yard: add m=w, dir (the direction it faces, degrees) and h (its height above the ground, metres).",
+      request.observer.mode === "yard"
+        ? ". A window instead of a yard: add m=w, dir (the direction it faces, degrees) and h (its height above the ground, metres)."
+        : ".",
     ),
   );
 
@@ -129,7 +143,7 @@ export function reportDocument(
           "Average day",
           `${sun.avgSunHoursPerDay} h of direct sun (${sun.sunSharePercent}% of daylight)`,
         ],
-        ["Over the year", `${sun.totalSunHoursPerYear} h (${sun.year})`],
+        ["Over the year", `${sun.totalSunHoursPerYear.toLocaleString("en-US")} h (${sun.year})`],
         [
           "Most sun",
           sun.bestMonth
@@ -215,7 +229,7 @@ export function reportDocument(
         head: ["Month", ...year.hours.map((hour) => `${String(hour).padStart(2, "0")}h`)],
         rows: year.hourlySunPercent.map((row) => [
           row.month.slice(0, 3),
-          ...row.byHour.map(String),
+          ...row.byHour.map((value) => (value === null ? "–" : String(value))),
         ]),
       },
       facts([
@@ -223,7 +237,12 @@ export function reportDocument(
         ["Least sun", `${year.leastDay.date}, ${year.leastDay.sunHours} h`],
         [
           "Clock changes",
-          year.clockChanges.map((c) => `${c.date} ${c.change}`).join("; ") || "none",
+          year.clockChanges
+            .map(
+              (c) =>
+                `${c.date} (${c.changeMinutes > 0 ? "+" : "−"}${Math.abs(c.changeMinutes)} min)`,
+            )
+            .join(", ") || "none",
         ],
       ]),
     );
@@ -234,6 +253,11 @@ export function reportDocument(
   if (skyline.status === "ok") {
     blocks.push(h(2, "Skyline"), p(skyline.summary), p(skyline.takeaway));
     if (skyline.directions.length) {
+      blocks.push(
+        p(
+          "The highest obstruction toward each compass point, whether or not the sun ever stands there:",
+        ),
+      );
       blocks.push({
         kind: "table",
         head: ["Toward", "Up to", "Distance", "What"],
@@ -271,14 +295,20 @@ export function reportDocument(
     if (property.noLot) blocks.push(p(property.noLot));
     const glance = property.glance;
     if (glance) {
-      blocks.push(h(3, "At a glance"));
+      blocks.push(h(3, PROPERTY_PARTS.glance.title));
       if (glance.condo) blocks.push(p(glance.text));
       else {
         blocks.push(
           list(
-            glance.figures.map((figure) => [
-              figure.value === "–" ? figure.label : `${figure.value}: ${figure.label}`,
-            ]),
+            glance.figures
+              // A figure with no value says only what is missing, once: the
+              // sale's ("no sale on file"); the per-square-foot one then has nothing to add.
+              .filter((figure, i) => figure.value !== "–" || i !== 1)
+              .map((figure) => [
+                figure.value === "–"
+                  ? figure.label.charAt(0).toUpperCase() + figure.label.slice(1)
+                  : `${figure.value}: ${figure.label}`,
+              ]),
           ),
           facts([
             [
@@ -314,7 +344,7 @@ export function reportDocument(
       }
     }
     if (property.askAbout) {
-      blocks.push(h(3, "Worth asking about"));
+      blocks.push(h(3, PROPERTY_PARTS.ask.title));
       blocks.push(
         "none" in property.askAbout
           ? p(property.askAbout.none)
@@ -324,17 +354,20 @@ export function reportDocument(
       );
     }
     if (property.work) {
-      blocks.push(h(3, "Work on record (permits, newest first)"));
+      blocks.push(h(3, `${PROPERTY_PARTS.work.title}: ${PROPERTY_PARTS.work.caption}`));
       if ("none" in property.work) blocks.push(p(property.work.none));
       else {
         blocks.push(p(property.work.summary));
         if (property.work.sale) blocks.push(p(`Last sale: ${property.work.sale.text}.`));
         blocks.push(list(property.work.permits.map((permit) => permitItem(permit, page))));
+        if (!page && property.work.permits.some((permit) => permit.description)) {
+          blocks.push(p("Quoted descriptions are the city's own words, unverified."));
+        }
         if (property.work.notes.length) blocks.push(p(property.work.notes.join(" ")));
       }
     }
     if (property.cases) {
-      blocks.push(h(3, "Complaints and code cases"));
+      blocks.push(h(3, PROPERTY_PARTS.cases.title));
       if ("none" in property.cases) blocks.push(p(property.cases.none));
       else {
         blocks.push(list(property.cases.cases.map((entry) => permitItem(entry, page))));
@@ -350,7 +383,7 @@ export function reportDocument(
       }
     }
     if (property.compare) {
-      blocks.push(h(3, "Compare with the listing"));
+      blocks.push(h(3, PROPERTY_PARTS.compare.title));
       if ("condo" in property.compare) blocks.push(p(property.compare.condo));
       else
         blocks.push(
@@ -363,7 +396,7 @@ export function reportDocument(
         );
     }
     if (property.systems) {
-      blocks.push(h(3, "Major systems, last permit"));
+      blocks.push(h(3, PROPERTY_PARTS.systems.title));
       blocks.push(
         list(
           property.systems.rows.map((row) => [
@@ -375,7 +408,7 @@ export function reportDocument(
         p(property.systems.note),
       );
     }
-    blocks.push(h(3, "Street, zoning, hazards and schools"));
+    blocks.push(h(3, PROPERTY_PARTS.ground.title));
     blocks.push(
       facts(
         property.ground.map((row) => [
@@ -451,12 +484,9 @@ export function reportDocument(
   const about = report.about;
   blocks.push(
     h(2, "How this is worked out"),
-    facts([
-      ["Buildings", about.buildings],
-      ["Hills", about.hills],
-    ]),
-    list(about.method.map((line) => [line])),
-    p(`Not included: ${about.notIncluded.join("; ")}.`),
+    p(about.intro),
+    list(about.points.map((line) => [line])),
+    p(...about.attribution),
     list(about.sources.map((source) => [link(source.name, source.url)])),
     p(
       `Generated ${report.generatedAt} · ${report.schema}${report.degraded ? " · some data could not be loaded: worth asking again later" : ""}`,

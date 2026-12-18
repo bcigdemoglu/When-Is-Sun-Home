@@ -40,6 +40,12 @@ export interface ReportRequest {
   parts: ReadonlySet<ReportPart>;
   /** The city's own words on code cases (they can name people): only when asked for. */
   caseText: boolean;
+  /**
+   * Where `place.name` came from: the link's own `n` (anyone can write
+   * anything there: shown only as such, never as the report's title) or the
+   * address lookup of `q`.
+   */
+  labelSource: "link" | "lookup" | null;
   /** The daily minutes (365 rows) in JSON: only when asked for. */
   days: boolean;
   /** The settings part of the link, canonical: `lat`, `lng`, `n`, `d`, `t`, viewpoint. */
@@ -85,6 +91,7 @@ export function reportRequestFromParams(
     observer: settings.observer,
     parts,
     caseText: flag(params.get("caseText")),
+    labelSource: place.name ? "link" : null,
     days: flag(params.get("days")),
     settings: canonical,
   };

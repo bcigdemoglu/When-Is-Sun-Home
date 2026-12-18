@@ -149,6 +149,20 @@ describe("the HTTP rules", () => {
     expect(overLimit("test-client", at + 60_000)).toBe(false);
   });
 
+  it("answers a client over the limit with 429 and Retry-After", async () => {
+    const ask = () =>
+      handleReportRequest(
+        new Request("https://x.test/api/report.md?lat=1&lng=2&sections=moon", {
+          headers: { "x-real-ip": "203.0.113.9" },
+        }),
+        "markdown",
+      );
+    for (let i = 0; i < 20; i++) expect((await ask()).status).toBe(200);
+    const limited = await ask();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+  });
+
   it("answers a request without a place with the guide, and a bad one with an explanation (200)", async () => {
     const help = await handleReportRequest(new Request("https://x.test/api/report.md"), "markdown");
     expect(help.status).toBe(200);
@@ -165,6 +179,16 @@ describe("the HTTP rules", () => {
 });
 
 describe("the page", () => {
+  it("gives link previews no report", async () => {
+    const { isLinkPreview } = await import("./page");
+    expect(
+      isLinkPreview(
+        new Headers({ "user-agent": "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)" }),
+      ),
+    ).toBe(true);
+    expect(isLinkPreview(new Headers({ "user-agent": "Claude-User/1.0" }))).toBe(false);
+  });
+
   it("tells a browser opening the page from everyone else", () => {
     expect(
       isBrowserNavigation(

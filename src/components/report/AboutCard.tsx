@@ -5,7 +5,7 @@ import type { Observer } from "@/lib/types";
 import { Glyph, SectionTitle } from "./parts";
 import { REPORT_SECTION_IDS } from "./sections";
 import type { BuildingDataStatus, SunReportProps } from "./types";
-import { buildingStatsText, terrainText, TREES_ABOUT_SENTENCE } from "./words";
+import { ABOUT_INTRO, DATA_ATTRIBUTION, aboutPoints } from "./words";
 export { buildingStatsText, terrainText, TREES_ABOUT_SENTENCE } from "./words";
 
 type TerrainStatus = NonNullable<SunReportProps["terrain"]>;
@@ -39,15 +39,6 @@ export function AboutCard({
   const headingId = useId();
   const regionId = useId();
 
-  const buildingLine =
-    buildings.status === "ready"
-      ? buildings.stats
-        ? `${buildingStatsText(buildings.stats)}.`
-        : "Footprints and heights of the surrounding buildings are included."
-      : buildings.status === "error"
-        ? "Building data could not be loaded, so no buildings are included."
-        : "Building data is still loading; until it arrives no buildings are included.";
-
   return (
     <section
       id={REPORT_SECTION_IDS.about}
@@ -59,11 +50,7 @@ export function AboutCard({
         headingId={headingId}
         title="About these numbers"
       />
-      <p className="mt-1 text-[15px]/[22px] text-ink-2">
-        These are estimates from building and terrain height data. Trees, fences, clouds and new
-        construction aren{"’"}t included, so real sun can be lower. Best used to compare places,
-        then confirmed on a sunny day.
-      </p>
+      <p className="mt-1 text-[15px]/[22px] text-ink-2">{ABOUT_INTRO}</p>
 
       <button
         type="button"
@@ -81,49 +68,33 @@ export function AboutCard({
 
       <div id={regionId} hidden={!open}>
         <ul className="flex list-disc flex-col gap-2 pt-1 pl-5 text-[13px]/5 text-ink-2 marker:text-ink-3">
-          <li>
-            <strong className="font-semibold text-ink">Clear-sky geometry.</strong> Where the sun
-            is, and what stands in its way. Weather is not part of it.
-          </li>
-          <li>
-            <strong className="font-semibold text-ink">Buildings from OpenStreetMap.</strong>{" "}
-            {buildingLine} An estimated height can be off by a floor or two, which shifts shadow
-            times.
-          </li>
-          <li>
-            <strong className="font-semibold text-ink">Ground.</strong>{" "}
-            {terrainText(terrain, hasTerrain)}
-          </li>
-          <li>
-            <strong className="font-semibold text-ink">Trees.</strong> {TREES_ABOUT_SENTENCE}
-          </li>
-          <li>
-            <strong className="font-semibold text-ink">One point, not the whole yard.</strong> The
-            analysis is for the pinned spot
-            {observer.mode === "window"
-              ? `, ${formatHeight(observer.heightM)} above the ground, looking out of a window`
-              : observer.heightM > 0
-                ? `, ${formatHeight(observer.heightM)} above the ground`
-                : " at ground level"}
-            . A few metres away the answer can differ.
-            {pinOnBuilding && " The pin sits on a building; that building itself is ignored."}
-          </li>
-          <li>
-            Times are local clock times at this place ({timeZone.replace(/_/g, " ")})
-            {stepMinutes ? `, sampled every ${stepMinutes} minutes across the year` : ""}.
-          </li>
+          {aboutPoints({
+            buildings,
+            terrain,
+            hasTerrain,
+            observer,
+            pinOnBuilding,
+            stepMinutes,
+            timeZone,
+          }).map(({ lead, text }) => (
+            <li key={lead || text}>
+              {lead && <strong className="font-semibold text-ink">{lead}</strong>} {text}
+            </li>
+          ))}
         </ul>
       </div>
 
       {/* Attribution the data sources require: always visible, not behind the toggle. */}
       <p className="mt-2 border-t border-line pt-3 text-xs/4 text-ink-3">
-        Building data {"\u00a9"}{" "}
-        <SourceLink href="https://www.openstreetmap.org/copyright">
-          OpenStreetMap contributors
-        </SourceLink>
-        , via <SourceLink href="https://openmaptiles.org/">OpenMapTiles</SourceLink> /{" "}
-        <SourceLink href="https://openfreemap.org/">OpenFreeMap</SourceLink>; terrain from
-        Mapzen/AWS Terrain Tiles.
+        {DATA_ATTRIBUTION.map((part) =>
+          typeof part === "string" ? (
+            part
+          ) : (
+            <SourceLink key={part.href} href={part.href}>
+              {part.text}
+            </SourceLink>
+          ),
+        )}
       </p>
     </section>
   );
@@ -139,8 +110,4 @@ function SourceLink({ href, children }: { href: string; children: ReactNode }) {
       {children}
     </a>
   );
-}
-
-function formatHeight(meters: number): string {
-  return `${Math.round(meters * 10) / 10} m`;
 }

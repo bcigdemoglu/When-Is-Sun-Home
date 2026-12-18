@@ -59,7 +59,7 @@ import {
   type SkylineRun,
   type SunPathPoint,
 } from "./skyline";
-import { skylineSummary, skylineTakeaway, tallestInSunPath } from "./words";
+import { skylineSummary, skylineTakeaway, tallestDetailText, tallestInSunPath } from "./words";
 
 const MARGIN = { left: 0, right: 0, top: 6, bottom: 22 };
 /** Narrow cards show about half the compass at a time; the panorama pans sideways. */
@@ -286,9 +286,7 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
         <ValueUnit>up, to the {compassPoint(tallest.azimuthDeg, 16)}</ValueUnit>
       </>
     );
-    detail = `The tallest obstruction in the sun\u2019s way: ${
-      tallest.kind === "terrain" ? "a hill" : "a building"
-    }${tallest.distanceM > 0 ? ` ${formatDistance(tallest.distanceM)} away` : ""}.`;
+    detail = tallestDetailText(tallest);
   }
 
   return (

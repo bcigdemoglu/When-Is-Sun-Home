@@ -10,6 +10,7 @@ import { guideBlocks } from "./guide";
 import { loadPlaceReport } from "./load";
 import { GEOCODER_ATTRIBUTION, resolvePlaceQuery } from "./resolve";
 import { isProblem, reportRequestFromParams } from "./request";
+import { clientOf, overLimit } from "./http";
 import { serverFetch } from "./serverFetch";
 
 /** Does this request come from a browser loading the page (which will run the app)? */
@@ -22,12 +23,41 @@ export function isBrowserNavigation(headers: Headers): boolean {
 
 export const PAGE_DEADLINE_MS = 20_000;
 
+/**
+ * Link-preview fetchers (chat apps unfurling a shared link) read the page's
+ * metadata only: they get no report (it would hold the preview back and cost
+ * the city's server a few dozen requests per unfurl).
+ */
+const LINK_PREVIEW_AGENTS =
+  /Slackbot|Twitterbot|facebookexternalhit|Facebot|Discordbot|LinkedInBot|WhatsApp|TelegramBot|SkypeUriPreview|Iframely|Embedly|redditbot|Applebot|Pinterestbot|vkShare|Mastodon|Bluesky|Signal|Snapchat|Googlebot|bingbot/i;
+
+export function isLinkPreview(headers: Headers): boolean {
+  return LINK_PREVIEW_AGENTS.test(headers.get("user-agent") ?? "");
+}
+
 export async function readingCopyFor(
   params: URLSearchParams,
   headers: Headers,
   now = new Date(),
 ): Promise<Block[] | null> {
   if (isBrowserNavigation(headers)) return null;
+  const original = new URLSearchParams(params);
+  const place = params.has("lat") || params.has("q");
+  // No place: the guide, for everyone (cheap, and what a crawler should find).
+  if (!place) return guideBlocks();
+  if (isLinkPreview(headers)) return null;
+  // The page is a way to the report too: the same per-client limit as the API.
+  if (place && overLimit(clientOf(headers), now.getTime())) {
+    return [
+      { kind: "heading", level: 1, text: "Too many reports at once" },
+      {
+        kind: "paragraph",
+        parts: [
+          "Too many reports were asked for from here in the last minute. Wait a minute and ask again.",
+        ],
+      },
+    ];
+  }
   const q = params.get("q");
   const signal = AbortSignal.timeout(PAGE_DEADLINE_MS);
   let lookup: Lookup | undefined;
@@ -52,8 +82,12 @@ export async function readingCopyFor(
     if (resolution.place.name && !params.has("n")) params.set("n", resolution.place.name);
     lookup = { query: q, how: resolution.how, attribution: GEOCODER_ATTRIBUTION, others: [] };
   }
-  const request = reportRequestFromParams(params, now);
-  if (isProblem(request)) return guideBlocks();
+  const read = reportRequestFromParams(params, now);
+  if (isProblem(read)) return guideBlocks();
+  const request =
+    lookup && lookup.how !== "coordinates" && !original.has("n")
+      ? { ...read, labelSource: "lookup" as const }
+      : read;
   const report = await loadPlaceReport(request, { fetchImpl: serverFetch, now, signal });
   return reportDocument(report, { audience: "page" }, lookup);
 }

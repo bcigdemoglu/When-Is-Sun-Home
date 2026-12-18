@@ -15,16 +15,17 @@ import { describeInstant } from "@/components/report/states";
 import { findClockShifts } from "@/components/report/heatmap";
 import { sectorSummary } from "@/components/report/skyline";
 import {
+  ABOUT_INTRO,
+  DATA_ATTRIBUTION,
+  aboutPoints,
   BUILDINGS_FAILED_LEAD,
   BUILDINGS_FAILED_REST,
-  buildingStatsText,
   dayLegendRows,
   includedText,
   monthDetailText,
   skylineSummary,
   skylineTakeaway,
   tallestInSunPath,
-  terrainText,
   typicalRangeText,
 } from "@/components/report/words";
 import { summarizeYear } from "@/lib/analysis";
@@ -33,7 +34,7 @@ import { SunState, type BuildingCollection, type PlaceSummary } from "@/lib/type
 
 import type { SunInputs } from "./inputs";
 import type { ReportPart, ReportRequest } from "./request";
-import type { SpotAnalysis } from "./sun";
+import { YEAR_GRID_STEP_MINUTES, type SpotAnalysis } from "./sun";
 
 export const REPORT_SCHEMA = "when-is-sun-home.report/1";
 
@@ -106,10 +107,12 @@ export interface YearPart {
   /** Clock hours (local) that ever see daylight. */
   hours: number[];
   /** Per month: of the time in each of those hours, the share in direct sun, percent. */
-  hourlySunPercent: { month: string; byHour: number[] }[];
+  /** null: no daylight at that hour in that month. */
+  hourlySunPercent: { month: string; byHour: (number | null)[] }[];
   bestDay: { date: string; sunHours: number };
   leastDay: { date: string; sunHours: number };
-  clockChanges: { date: string; change: string }[];
+  /** Days the clocks change at the place: +60 forward, -60 back (minutes). */
+  clockChanges: { date: string; changeMinutes: number }[];
   /** Direct sun per day, minutes, 1 January first: only with `days=1`. */
   dailySunMinutes?: number[];
 }
@@ -127,10 +130,9 @@ export interface SkylinePart {
 }
 
 export interface AboutPart {
-  buildings: string;
-  hills: string;
-  method: string[];
-  notIncluded: string[];
+  intro: string;
+  points: string[];
+  attribution: readonly (string | { text: string; href: string })[];
   sources: { name: string; url: string }[];
 }
 
@@ -235,7 +237,6 @@ export function sunPart(
   };
 }
 
-
 export function todayPart(request: ReportRequest, analysis: SpotAnalysis): Part<TodayPart> {
   const { day } = analysis;
   const runs = stateRuns(
@@ -324,14 +325,14 @@ export function yearPart(request: ReportRequest, analysis: SpotAnalysis): Part<Y
     hourlySunPercent: MONTHS_LONG.map((month, m) => ({
       month,
       byHour: hours.map((hour) =>
-        lit[m][hour] ? Math.round((sun[m][hour] / lit[m][hour]) * 100) : 0,
+        lit[m][hour] ? Math.round((sun[m][hour] / lit[m][hour]) * 100) : null,
       ),
     })),
     bestDay: { date: best.date, sunHours: round1(best.sunMinutes / 60) },
     leastDay: { date: least.date, sunHours: round1(least.sunMinutes / 60) },
     clockChanges: findClockShifts(year.year, year.timeZone, dayCount).map((shift) => ({
       date: shift.date,
-      change: shift.deltaMinutes > 0 ? "clocks go forward 1 h" : "clocks go back 1 h",
+      changeMinutes: shift.deltaMinutes,
     })),
     ...(request.days
       ? { dailySunMinutes: year.days.map((day) => Math.round(day.sunMinutes)) }
@@ -372,30 +373,25 @@ export const SOURCES = [
   },
 ];
 
-export const METHOD = [
-  "The sun's position is computed for every 5 minutes of the year (every minute for the selected day), in the place's own time zone.",
-  "Buildings within about 800 m are drawn as blocks of their mapped height (estimated from neighbours where none is mapped); hills come from elevation tiles out to tens of kilometres.",
-  "A moment counts as direct sun when the sun is above the horizon, inside the view (for a window: within its field of view), and above every building and hill in its direction.",
-];
-
-export const NOT_INCLUDED = [
-  "Trees (shown separately, never part of the sun hours)",
-  "Fences, awnings and other small structures",
-  "Weather and clouds: these are clear-sky hours",
-];
-
-export function aboutPart(inputs: SunInputs, analysis: SpotAnalysis | null): AboutPart {
+/** The About card's own account, for this spot and viewpoint. */
+export function aboutPart(
+  request: ReportRequest,
+  inputs: SunInputs,
+  analysis: SpotAnalysis,
+): AboutPart {
   const stats = statsOf(inputs.buildings);
   return {
-    buildings: stats
-      ? buildingStatsText(stats)
-      : "Building data could not be loaded: the numbers assume an open sky.",
-    hills: terrainText(
-      inputs.terrainStatus === "none" ? "idle" : inputs.terrainStatus,
-      analysis?.hasTerrain ?? false,
-    ),
-    method: METHOD,
-    notIncluded: NOT_INCLUDED,
+    intro: ABOUT_INTRO,
+    points: aboutPoints({
+      buildings: { status: inputs.buildingsStatus, stats },
+      terrain: inputs.terrainStatus === "none" ? "idle" : inputs.terrainStatus,
+      hasTerrain: analysis.hasTerrain,
+      observer: request.observer,
+      pinOnBuilding: analysis.pinOnBuilding,
+      stepMinutes: YEAR_GRID_STEP_MINUTES,
+      timeZone: request.timeZone,
+    }).map(({ lead, text }) => (lead ? `${lead} ${text}` : text)),
+    attribution: DATA_ATTRIBUTION,
     sources: SOURCES,
   };
 }
