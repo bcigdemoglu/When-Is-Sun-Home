@@ -16,12 +16,19 @@ const CITY_PARALLEL_REQUESTS = 2;
 const CITY_RETRY_WAITS_MS: readonly number[] = [400, 1_200];
 export type CityFetcher = (url: string, signal: AbortSignal) => Promise<unknown>;
 
-/** A queue of its own for one section: JSON answers, two questions at a time. */
-export function createCityFetcher(): CityFetcher {
+/**
+ * A queue of its own for one section: JSON answers, two questions at a time.
+ * (The server hands in its own `fetch`, see `lib/report/serverFetch.ts`.)
+ */
+export function createCityFetcher(fetchImpl?: typeof fetch): CityFetcher {
   const turn = createLimiter(CITY_PARALLEL_REQUESTS);
   return async (url, signal) => {
     const { data } = await turn(
-      () => fetchPicture(url, CITY_RETRY_WAITS_MS, false, { signal }),
+      () =>
+        fetchPicture(url, CITY_RETRY_WAITS_MS, false, {
+          signal,
+          ...(fetchImpl ? { fetchImpl } : {}),
+        }),
       signal,
     );
     return JSON.parse(new TextDecoder().decode(data));

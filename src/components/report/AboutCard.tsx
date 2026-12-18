@@ -2,10 +2,11 @@ import { useId, useState, type ReactNode } from "react";
 
 import type { Observer } from "@/lib/types";
 
-import { formatCount } from "./format";
 import { Glyph, SectionTitle } from "./parts";
 import { REPORT_SECTION_IDS } from "./sections";
 import type { BuildingDataStatus, SunReportProps } from "./types";
+import { buildingStatsText, terrainText, TREES_ABOUT_SENTENCE } from "./words";
+export { buildingStatsText, terrainText, TREES_ABOUT_SENTENCE } from "./words";
 
 type TerrainStatus = NonNullable<SunReportProps["terrain"]>;
 
@@ -19,53 +20,6 @@ interface AboutCardProps {
   stepMinutes: number | null;
   /** IANA zone of the place, shown so the clock times are unambiguous. */
   timeZone: string;
-}
-
-/**
- * How many buildings were used and how their heights are known, worded so it
- * holds for both building sources:
- *  - "384 buildings nearby — 329 with a mapped height, 55 estimated from their neighbours"
- *  - "384 buildings nearby — 329 with a mapped height (8 of them from floor counts), 55 estimated"
- *
- * `tagged` and `levels` both mean the map data carries a height (vector tiles
- * cannot tell the two apart and report every one as `tagged`); `default` means
- * it carries none and the height was estimated.
- */
-export function buildingStatsText(stats: NonNullable<BuildingDataStatus["stats"]>): string {
-  if (stats.total === 0) return "No buildings found nearby";
-  const noun = stats.total === 1 ? "building" : "buildings";
-  const head = `${formatCount(stats.total)} ${noun} nearby`;
-  const mapped = stats.tagged + stats.levels;
-  if (stats.default === 0) return `${head}, all with a mapped height`;
-  if (mapped === 0) return `${head}, all with an estimated height`;
-  const floors =
-    stats.levels > 0 ? ` (${formatCount(stats.levels)} of them from floor counts)` : "";
-  // Without floor counts the data comes from map tiles, where a missing height
-  // is filled in from the buildings around it.
-  const estimated =
-    stats.levels > 0
-      ? `${formatCount(stats.default)} estimated`
-      : `${formatCount(stats.default)} estimated from their neighbours`;
-  return `${head} \u2014 ${formatCount(mapped)} with a mapped height${floors}, ${estimated}`;
-}
-
-/**
- * Trees are not in the numbers, anywhere. The one thing the app does know
- * about them is a picture: the map's Trees layer (see `trees.ts`).
- */
-export const TREES_ABOUT_SENTENCE =
-  "Never part of these numbers; in Oregon, the Trees switch under Viewpoint draws measured tree heights on the map.";
-
-/** What the ground-height data means for the numbers, in one sentence. */
-export function terrainText(terrain: TerrainStatus, hasTerrain: boolean): string {
-  if (terrain === "ready" || hasTerrain) return "Hills and slopes around the spot are included.";
-  if (terrain === "loading") {
-    return "Ground heights are still loading; until they arrive flat ground is assumed.";
-  }
-  if (terrain === "error") {
-    return "Ground heights could not be loaded, so flat ground is assumed and hills are not included.";
-  }
-  return "Flat ground is assumed: hills are not included.";
 }
 
 /**

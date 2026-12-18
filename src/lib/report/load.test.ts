@@ -1,0 +1,141 @@
+/**
+ * The server's whole report, from the same fixtures the browser tests use
+ * (`tests/upstream/fakeUpstream.ts`): numbers, parts, privacy and size.
+ */
+import { describe, expect, it } from "vitest";
+
+import { createFakeUpstream } from "../../../tests/upstream/fakeUpstream";
+import { reportDocument, toMarkdown } from "./document";
+import { loadPlaceReport, type PlaceReport } from "./load";
+import { isProblem, reportRequestFromParams } from "./request";
+import { analyzeSpot } from "./sun";
+import { loadSunInputs } from "./inputs";
+
+const NOW = new Date("2026-12-18T20:00:00Z");
+const HOUSE = "lat=45.53822&lng=-122.62575&n=2124+NE+36th+Ave&d=2026-06-21";
+
+async function report(
+  query: string,
+  extra?: string,
+): Promise<{ report: PlaceReport; asked: string[] }> {
+  const upstream = createFakeUpstream();
+  const request = reportRequestFromParams(
+    new URLSearchParams(`${query}${extra ? `&${extra}` : ""}`),
+    NOW,
+  );
+  if (isProblem(request)) throw new Error(request.problem);
+  return {
+    report: await loadPlaceReport(request, { fetchImpl: upstream.fetch, now: NOW }),
+    asked: upstream.asked,
+  };
+}
+
+describe("loadPlaceReport", () => {
+  it("answers every part for a Portland house, from the fixtures", async () => {
+    const { report: r } = await report(HOUSE);
+    expect(r.schema).toBe("when-is-sun-home.report/1");
+    expect(r.place).toMatchObject({
+      timeZone: "America/Los_Angeles",
+      utcOffset: "-07:00",
+      label: "2124 NE 36th Ave",
+    });
+    expect(r.request).toMatchObject({ date: "2026-06-21", dateWasImplied: false, time: null });
+    expect(r.data.buildings.status).toBe("ready");
+    expect(r.data.terrain.status).toBe("ready");
+    for (const part of [r.sun, r.today, r.sunHours, r.year, r.skyline, r.property, r.trees]) {
+      expect(part.status).toBe("ok");
+    }
+    expect(r.degraded).toBe(false);
+    expect(r.answer).toMatch(/^2124 NE 36th Ave: \d+\.\d h of direct sun on an average day/);
+    expect(r.links.markdown).toBe(
+      "https://when-is-sun-home.vercel.app/api/report.md?lat=45.53822&lng=-122.62575&n=2124+NE+36th+Ave&d=2026-06-21",
+    );
+  });
+
+  it("gives the same sun numbers as the engine composed the browser's way", async () => {
+    const { report: r } = await report(HOUSE);
+    const upstream = createFakeUpstream();
+    const place = { lat: 45.53822, lng: -122.62575 };
+    const inputs = await loadSunInputs(place, { fetchImpl: upstream.fetch });
+    const analysis = analyzeSpot({
+      spot: place,
+      timeZone: "America/Los_Angeles",
+      date: "2026-06-21",
+      minuteOfDay: 720,
+      observer: { mode: "yard", heightM: 1, facingDeg: 180, fovDeg: 180 },
+      buildings: inputs.buildings,
+      terrain: inputs.terrain,
+    });
+    if (r.sun.status !== "ok" || r.today.status !== "ok") throw new Error("missing parts");
+    expect(r.sun.avgSunHoursPerDay).toBe(
+      Math.round(analysis.year.annual.avgSunHoursPerDay * 10) / 10,
+    );
+    expect(r.today.sunMinutes).toBe(Math.round(analysis.day.sunMinutes));
+  });
+
+  it("asks only the allowed hosts, and only what the parts need", async () => {
+    const { asked } = await report(HOUSE, "sections=sun");
+    const hosts = new Set(asked.map((href) => new URL(href).host));
+    expect([...hosts].sort()).toEqual(["s3.amazonaws.com", "tiles.openfreemap.org"]);
+    const all = await report(HOUSE);
+    for (const href of all.asked) {
+      expect(["s3.amazonaws.com", "tiles.openfreemap.org", "www.portlandmaps.com"]).toContain(
+        new URL(href).host,
+      );
+      // The owner's mailing address is never asked for.
+      expect(href).not.toMatch(/OWNERADDR|OWNERCITY|OWNERSTATE|OWNERZIP|FOLDERUSER|CUSTOMER/);
+    }
+  });
+
+  it("names the owner in the agent's copy but never in the page's", async () => {
+    const { report: r } = await report(HOUSE);
+    if (r.property.status !== "ok" || !r.property.glance || r.property.glance.condo)
+      throw new Error("no glance");
+    const owner = r.property.glance.owner;
+    expect(owner).toContain("EXAMPLE HOLDINGS");
+    expect(toMarkdown(reportDocument(r, { audience: "agent" }))).toContain(owner);
+    const page = JSON.stringify(reportDocument(r, { audience: "page" }));
+    expect(page).not.toContain(owner);
+  });
+
+  it("leaves code-case descriptions out unless asked for", async () => {
+    const without = (await report(HOUSE)).report;
+    const withText = (await report(HOUSE, "caseText=1")).report;
+    const cases = (r: PlaceReport) =>
+      r.property.status === "ok" && r.property.cases && "cases" in r.property.cases
+        ? r.property.cases.cases
+        : [];
+    expect(cases(without).every((entry) => entry.description === null)).toBe(true);
+    if (cases(withText).length > 0) {
+      expect(cases(withText).some((entry) => entry.description !== null)).toBe(true);
+    }
+  });
+
+  it("stays inside the size budgets", async () => {
+    const { report: r } = await report(HOUSE);
+    const markdown = toMarkdown(reportDocument(r, { audience: "agent" }));
+    expect(markdown.length).toBeLessThan(25_000);
+    expect(JSON.stringify(r).length).toBeLessThan(30_000);
+    // The answer and its caveat come first.
+    expect(markdown.slice(0, 800)).toMatch(/not trees, fences or clouds/);
+  });
+
+  it("says what it cannot answer instead of failing", async () => {
+    const seattle = (await report("lat=47.6205&lng=-122.3493&d=2026-06-21")).report;
+    expect(seattle.property.status).toBe("not_applicable");
+    expect(seattle.trees.status).toBe("not_applicable");
+    expect(seattle.sun.status).toBe("ok");
+
+    const request = reportRequestFromParams(new URLSearchParams(HOUSE), NOW);
+    if (isProblem(request)) throw new Error("bad request");
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    const offline = await loadPlaceReport(request, { fetchImpl: down, now: NOW });
+    expect(offline.data.buildings.status).toBe("error");
+    expect(offline.sun.status).toBe("ok");
+    expect(offline.property.status).toBe("unavailable");
+    expect(offline.degraded).toBe(true);
+    expect(offline.answer).toContain("Couldn’t load building heights.");
+  }, 30_000);
+});

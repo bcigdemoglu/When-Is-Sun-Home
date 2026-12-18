@@ -2,6 +2,8 @@
 
 import { useId, useMemo } from "react";
 
+import { hasTerrainIn } from "@/lib/report/sun";
+
 import { AboutCard } from "./AboutCard";
 import { Hero } from "./Hero";
 import { useHour12 } from "./hooks";
@@ -71,10 +73,7 @@ export function SunReport({
   // Derived once per analysis; scrubbing the time of day never re-runs this.
   const lat = place.lat;
   const model = useMemo(() => (year ? buildReportModel(year, lat) : null), [year, lat]);
-  const hasTerrain = useMemo(
-    () => horizon !== null && horizon.blockerIndex.some((index) => index < -1),
-    [horizon],
-  );
+  const hasTerrain = useMemo(() => hasTerrainIn(horizon), [horizon]);
 
   return (
     <ReportContext.Provider value={context}>

@@ -1,0 +1,96 @@
+/**
+ * The report as plain, semantic HTML — the reading copy the server renders
+ * for clients that do not run the app (agents, scripts, text-only readers).
+ * The same blocks as the markdown (`lib/report/document.ts`); no state, no
+ * effects, so it renders on the server as it is.
+ */
+import type { Block, Inline } from "@/lib/report/document";
+
+function Parts({ parts }: { parts: Inline[] }) {
+  return (
+    <>
+      {parts.map((part, i) =>
+        typeof part === "string" ? (
+          <span key={i}>{part}</span>
+        ) : (
+          <a key={i} href={part.href}>
+            {part.text}
+          </a>
+        ),
+      )}
+    </>
+  );
+}
+
+export function ReportBlocks({ blocks }: { blocks: Block[] }) {
+  return (
+    <>
+      {blocks.map((block, i) => {
+        switch (block.kind) {
+          case "heading": {
+            const Tag = (["h1", "h2", "h3"] as const)[block.level - 1];
+            return <Tag key={i}>{block.text}</Tag>;
+          }
+          case "paragraph":
+            return (
+              <p key={i}>
+                <Parts parts={block.parts} />
+              </p>
+            );
+          case "list":
+            return (
+              <ul key={i}>
+                {block.items.map((item, j) => (
+                  <li key={j}>
+                    <Parts parts={item} />
+                  </li>
+                ))}
+              </ul>
+            );
+          case "facts":
+            return (
+              <dl key={i}>
+                {block.rows.map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>
+                      <Parts parts={value} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            );
+          case "table":
+            return (
+              <table key={i}>
+                <thead>
+                  <tr>
+                    {block.head.map((cell) => (
+                      <th key={cell} scope="col">
+                        {cell}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, j) => (
+                    <tr key={j}>
+                      {row.map((cell, k) =>
+                        k === 0 ? (
+                          <th key={k} scope="row">
+                            {cell}
+                          </th>
+                        ) : (
+                          <td key={k}>{cell}</td>
+                        ),
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            );
+        }
+      })}
+    </>
+  );
+}

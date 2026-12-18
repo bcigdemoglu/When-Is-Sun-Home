@@ -1,0 +1,239 @@
+/** The report's pure edges: requests, plans, markdown, the HTTP rules, the upstream seam. */
+import { describe, expect, it } from "vitest";
+
+import { createFakeUpstream } from "../../../tests/upstream/fakeUpstream";
+import { escapeMarkdown, toMarkdown } from "./document";
+import { cacheControl, handleReportRequest, overLimit, secondsToLocalMidnight } from "./http";
+import type { PlaceReport } from "./load";
+import { isBrowserNavigation } from "./page";
+import { ask, FAILED, NONE, runPlan, WAIT, type Plan } from "./plan";
+import { isProblem, readParts, reportRequestFromParams, type ReportRequest } from "./request";
+import { resolvePlaceQuery } from "./resolve";
+import { routeUpstream, serverFetch, upstreamOrigin, UpstreamRefusedError } from "./serverFetch";
+
+describe("reportRequestFromParams", () => {
+  it("resolves a missing date to today AT THE PLACE, not on the server", () => {
+    // 07:30 UTC on Dec 19 is still Dec 18 in Portland.
+    const request = reportRequestFromParams(
+      new URLSearchParams("lat=45.5&lng=-122.6"),
+      new Date("2026-12-19T07:30:00Z"),
+    );
+    if (isProblem(request)) throw new Error("problem");
+    expect(request).toMatchObject({
+      date: "2026-12-18",
+      dateImplied: true,
+      minuteOfDay: null,
+      timeZone: "America/Los_Angeles",
+    });
+  });
+
+  it("reads the app's own link format, and leaves out what is not a setting", () => {
+    const request = reportRequestFromParams(
+      new URLSearchParams(
+        "lat=45.538224&lng=-122.62575&n=Home&d=2026-06-21&t=0930&m=w&dir=200&s=junk&q=x",
+      ),
+      new Date("2026-12-18T20:00:00Z"),
+    );
+    if (isProblem(request)) throw new Error("problem");
+    expect(request.minuteOfDay).toBe(570);
+    expect(request.observer.mode).toBe("window");
+    expect(request.settings.toString()).toBe(
+      "lat=45.53822&lng=-122.62575&n=Home&d=2026-06-21&t=0930&m=w&dir=200",
+    );
+  });
+
+  it("says what is wrong with a request", () => {
+    expect(reportRequestFromParams(new URLSearchParams("lat=abc"))).toEqual({
+      problem: "no-place",
+    });
+    expect(readParts("sun, Property")).toEqual(new Set(["sun", "property"]));
+    expect(readParts("sun,moon")).toEqual({ unknown: ["moon"] });
+    expect(readParts(null)).toBeInstanceOf(Set);
+  });
+});
+
+describe("runPlan", () => {
+  interface S {
+    a: number;
+    b: number;
+    c: number;
+    d: number;
+  }
+  const plan: Plan<null, S> = [
+    { id: "a", decide: () => ask(["a"], "https://x/a", () => 1) },
+    {
+      id: "b",
+      decide: (_i, before) =>
+        before.a?.state === "ready" ? ask(["b"], "https://x/b", () => 2) : WAIT,
+    },
+    { id: "c", decide: () => NONE },
+    {
+      id: "d",
+      decide: (_i, before) =>
+        before.b === undefined
+          ? WAIT
+          : before.b.state === "ready"
+            ? ask(["d"], "https://x/fail", () => 4)
+            : FAILED,
+    },
+  ] as Plan<null, S>;
+
+  it("runs each step once the steps it reads have settled; a failure is the step's own", async () => {
+    const asked: string[] = [];
+    const states = await runPlan(
+      plan,
+      null,
+      async (url) => {
+        asked.push(url);
+        if (url.endsWith("fail")) throw new Error("down");
+        return {};
+      },
+      new AbortController().signal,
+    );
+    expect(states).toEqual({
+      a: { state: "ready", value: 1 },
+      b: { state: "ready", value: 2 },
+      c: NONE,
+      d: FAILED,
+    });
+    expect(asked).toEqual(["https://x/a", "https://x/b", "https://x/fail"]);
+  });
+});
+
+describe("markdown", () => {
+  it("shows another party's text as text: no links, tags or emphasis", () => {
+    expect(escapeMarkdown("[click](http://evil) <img src=x> *bold* a|b")).toBe(
+      "\\[click\\](http://evil) \\<img src=x\\> \\*bold\\* a\\|b",
+    );
+    expect(escapeMarkdown("# Heading")).toBe("\\# Heading");
+    expect(escapeMarkdown("America/Los_Angeles")).toBe("America/Los_Angeles");
+  });
+
+  it("lays out every kind of block", () => {
+    const text = toMarkdown([
+      { kind: "heading", level: 2, text: "Title" },
+      { kind: "paragraph", parts: ["See ", { text: "this", href: "https://a.b/?x=1" }] },
+      { kind: "facts", rows: [["Label", ["value"]]] },
+      { kind: "table", head: ["A", "B"], rows: [["1", "2"]] },
+    ]);
+    expect(text).toBe(
+      "## Title\n\nSee [this](<https://a.b/?x=1>)\n\n- **Label:** value\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n",
+    );
+  });
+});
+
+describe("the HTTP rules", () => {
+  const request = { timeZone: "America/Los_Angeles", dateImplied: false } as ReportRequest;
+  const fine = { degraded: false } as PlaceReport;
+  const now = new Date("2026-12-18T20:00:00Z");
+
+  it("keeps a report long only when it is whole and for a named date", () => {
+    expect(cacheControl(fine, request, false, now)).toContain("s-maxage=86400");
+    expect(cacheControl({ degraded: true } as PlaceReport, request, false, now)).toBe(
+      "public, max-age=0, s-maxage=60",
+    );
+    expect(cacheControl(fine, request, true, now)).toBe("private, no-store");
+    // "Today" lasts until midnight at the place: 12:00 PST → 12 h.
+    expect(cacheControl(fine, { ...request, dateImplied: true }, false, now)).toBe(
+      "public, max-age=0, s-maxage=43200",
+    );
+    expect(secondsToLocalMidnight("America/Los_Angeles", new Date("2026-12-19T07:59:30Z"))).toBe(
+      60,
+    );
+  });
+
+  it("limits reports per client per minute", () => {
+    const at = 1_000_000;
+    for (let i = 0; i < 20; i++) expect(overLimit("test-client", at)).toBe(false);
+    expect(overLimit("test-client", at + 1)).toBe(true);
+    expect(overLimit("test-client", at + 60_000)).toBe(false);
+  });
+
+  it("answers a request without a place with the guide, and a bad one with an explanation (200)", async () => {
+    const help = await handleReportRequest(new Request("https://x.test/api/report.md"), "markdown");
+    expect(help.status).toBe(200);
+    expect(help.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(await help.text()).toContain("For AI agents and scripts");
+    const bad = await handleReportRequest(
+      new Request("https://x.test/api/report?lat=1&lng=2&sections=moon"),
+      "json",
+    );
+    expect(bad.status).toBe(200);
+    expect(bad.headers.get("x-robots-tag")).toBe("noindex, noarchive");
+    expect(await bad.json()).toMatchObject({ status: "error", problem: "bad-parts" });
+  });
+});
+
+describe("the page", () => {
+  it("tells a browser opening the page from everyone else", () => {
+    expect(
+      isBrowserNavigation(
+        new Headers({ "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }),
+      ),
+    ).toBe(true);
+    expect(isBrowserNavigation(new Headers({ rsc: "1" }))).toBe(true);
+    expect(
+      isBrowserNavigation(new Headers({ "user-agent": "Claude-User/1.0", accept: "text/html" })),
+    ).toBe(false);
+    expect(isBrowserNavigation(new Headers({ "user-agent": "curl/8" }))).toBe(false);
+  });
+});
+
+describe("the upstream seam", () => {
+  it("refuses any host the app does not read", async () => {
+    await expect(
+      serverFetch("https://nominatim.openstreetmap.org/search?q=x"),
+    ).rejects.toBeInstanceOf(UpstreamRefusedError);
+    await expect(serverFetch("https://www.zillow.com/homes/x")).rejects.toBeInstanceOf(
+      UpstreamRefusedError,
+    );
+    await expect(serverFetch("http://www.portlandmaps.com/x")).rejects.toBeInstanceOf(
+      UpstreamRefusedError,
+    );
+  });
+
+  it("goes to the local mock only outside Vercel", () => {
+    expect(upstreamOrigin({ SUN_UPSTREAM_ORIGIN: "http://localhost:3999/" })).toBe(
+      "http://localhost:3999",
+    );
+    expect(
+      upstreamOrigin({ SUN_UPSTREAM_ORIGIN: "http://localhost:3999", VERCEL: "1" }),
+    ).toBeNull();
+    expect(routeUpstream(new URL("https://tiles.openfreemap.org/planet?x=1"), "http://m")).toBe(
+      "http://m/tiles.openfreemap.org/planet?x=1",
+    );
+  });
+});
+
+describe("resolvePlaceQuery", () => {
+  it("takes coordinates as they are, and an address from the lookup", async () => {
+    const upstream = createFakeUpstream();
+    expect(await resolvePlaceQuery("45.5, -122.6", upstream.fetch)).toMatchObject({
+      kind: "place",
+      how: "coordinates",
+    });
+    const found = await resolvePlaceQuery("2124 NE 36th Ave, Portland", upstream.fetch);
+    expect(found).toMatchObject({ kind: "place", how: "best-guess", place: { lat: 45.5382208 } });
+    expect(upstream.asked.every((href) => new URL(href).host === "photon.komoot.io")).toBe(true);
+  });
+
+  it("never asks a listing site, and says when a link has no address", async () => {
+    const upstream = createFakeUpstream();
+    const result = await resolvePlaceQuery(
+      "https://www.zillow.com/homedetails/123456_zpid/",
+      upstream.fetch,
+    );
+    expect(result.kind).toBe("not-found");
+    expect(upstream.asked).toEqual([]);
+  });
+
+  it("says when nothing is found or the lookup is down", async () => {
+    expect((await resolvePlaceQuery("zzzz nowhere", createFakeUpstream().fetch)).kind).toBe(
+      "not-found",
+    );
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    expect((await resolvePlaceQuery("2124 NE 36th Ave", down)).kind).toBe("unavailable");
+  });
+});

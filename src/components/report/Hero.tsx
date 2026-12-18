@@ -16,6 +16,8 @@ import { Eyebrow, Glyph, SkeletonText, useReport } from "./parts";
 import { dayTotals } from "./summary";
 import type { BuildingDataStatus, SunReportProps } from "./types";
 import { composeVerdict, verdictFacts } from "./verdict";
+import { BUILDINGS_FAILED_LEAD, BUILDINGS_FAILED_REST, includedText } from "./words";
+export { includedText } from "./words";
 
 interface HeroProps {
   year: YearAnalysis | null;
@@ -114,8 +116,8 @@ export function Hero({
       {failed ? (
         <div role="alert" className="mt-3 rounded-xl border border-danger/40 bg-danger/10 p-3">
           <p className="text-[15px]/[22px] text-ink">
-            <strong className="font-semibold">Couldn{"’"}t load building heights.</strong> Showing
-            sun without shading for now, so real sun hours will be lower.
+            <strong className="font-semibold">{BUILDINGS_FAILED_LEAD}</strong>{" "}
+            {BUILDINGS_FAILED_REST}
           </p>
           <button
             type="button"
@@ -201,39 +203,6 @@ export function Hero({
       </p>
     </section>
   );
-}
-
-/**
- * The one-line account of what the estimate includes:
- *  - "Estimate: includes shade from 384 nearby buildings and the hills around, but not trees, fences or clouds."
- *  - "Estimate: no buildings nearby; includes shade from the hills around, but not trees, fences or clouds."
- *  - terrain still loading or not asked for: the hills are simply not mentioned;
- *  - terrain failed: "… from 384 nearby buildings, but not hills, trees, fences or clouds."
- */
-export function includedText(
-  buildings: BuildingDataStatus,
-  terrain: NonNullable<SunReportProps["terrain"]>,
-  hasTerrain: boolean,
-): string {
-  const total = buildings.stats?.total ?? null;
-  const hills = terrain === "ready" || hasTerrain;
-  // Say outright that hills are missing when their data could not be loaded.
-  const noHills = !hills && terrain === "error";
-  const not = noHills
-    ? "but not hills, trees, fences or clouds"
-    : "but not trees, fences or clouds";
-  if (total === 0) {
-    if (hills)
-      return `Estimate: no buildings nearby; includes shade from the hills around, ${not}.`;
-    return noHills
-      ? "Estimate: no buildings were found nearby; hills, trees, fences and clouds are not included."
-      : "Estimate: no buildings were found nearby, so nothing blocks the sun here.";
-  }
-  const count =
-    total === null
-      ? "nearby buildings"
-      : `${formatCount(total)} nearby ${total === 1 ? "building" : "buildings"}`;
-  return `Estimate: includes shade from ${count}${hills ? " and the hills around" : ""}, ${not}.`;
 }
 
 function Tile({

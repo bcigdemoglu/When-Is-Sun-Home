@@ -2,9 +2,7 @@
 
 import { useId, type ReactNode } from "react";
 
-import type { CanopyCover } from "@/components/map/canopySummary";
 import type { TreeSurvey } from "@/components/map/trees";
-import { addressLabel, parseStreetAddress } from "@/lib/trees/portland";
 import type { StreetTreeSummary } from "@/lib/trees/metrics";
 import type { Place } from "@/lib/types";
 
@@ -20,28 +18,42 @@ import {
   OUTSIDE_PORTLAND_TEXT,
   PORTLAND_CANOPY,
   backyardUnavailableText,
-  blockTitle,
   canopyDefinition,
-  diversityLine,
   formatFeet,
-  formatInches,
-  formatInventoried,
-  formatOffset,
   formatShare,
   formatSquareFeet,
-  leafText,
   originText,
   sentenceCase,
   sidesText,
   siteText,
   treeHeightText,
-  wiresText,
 } from "./treesText";
 import type { ListedTree, TreeReport } from "./treesModel";
+import {
+  DIVERSITY_MIN_TREES,
+  DIVERSITY_RULE_TEXT,
+  FEW_TREES_TEXT,
+  HERITAGE_TITLE,
+  NO_AREA_TREES_TEXT,
+  NO_BLOCK_TEXT,
+  NO_HERITAGE_TEXT,
+  TREES_PARTS,
+  blockCaption,
+  blockLotsNote,
+  canopyValue,
+  diversityLevels,
+  diversityTitle,
+  frontCaption,
+  heritageLine,
+  moreAtAddressText,
+  nearestHeading,
+  noFrontTreeText,
+  streetTreeFacts,
+  treeFacts,
+  treesIntro,
+  underWiresText,
+} from "./treesView";
 import { useTreeReport } from "./useTreeReport";
-
-/** A block needs this many street trees before the 10-20-30 rule says anything. */
-const DIVERSITY_MIN_TREES = 10;
 
 interface TreesCardProps {
   place: Place;
@@ -72,11 +84,7 @@ export function TreesCard({ place }: TreesCardProps) {
         <p className="mt-1 text-[15px]/[22px] text-ink-2">{OUTSIDE_OREGON_TEXT}</p>
       ) : (
         <>
-          <p className="mt-1 text-[15px]/[22px] text-ink-2">
-            {region === "portland"
-              ? "Street trees from the city's inventory, tree heights and canopy from the state's laser survey."
-              : `Tree heights and canopy from the state's laser survey. ${OUTSIDE_PORTLAND_TEXT}`}
-          </p>
+          <p className="mt-1 text-[15px]/[22px] text-ink-2">{treesIntro(region)}</p>
           <FrontPart report={report} survey={survey} onRetry={retry} />
           <BackyardPart report={report} onRetry={retry} survey={survey} />
           <BlockPart report={report} onRetry={retry} survey={survey} />
@@ -168,20 +176,6 @@ function ShareBar({ label, parts }: { label: string; parts: { name: string; shar
 }
 
 /** "53 ft W of the pin". */
-const whereText = (distanceM: number, bearingDeg: number) => {
-  const offset = formatOffset(distanceM, bearingDeg);
-  return offset === "at the pin" ? offset : `${offset} of the pin`;
-};
-
-/** "1408 NE KNOTT ST" → "1408 NE Knott St". */
-const heritageAddress = (text: string) => {
-  const parsed = parseStreetAddress(text);
-  return parsed ? addressLabel(parsed) : text;
-};
-
-const canopyValue = (cover: CanopyCover | null) =>
-  cover && cover.cover !== null ? formatShare(cover.cover) : "–";
-
 // ─── In front ──────────────────────────────────────────────────────────────
 
 function TreeEntry({
@@ -194,16 +188,7 @@ function TreeEntry({
   heading?: string;
 }) {
   const height = treeHeightText(tree.heightFt, survey);
-  const facts: [string, string][] = [
-    ["Trunk", tree.diameterIn !== null ? `${formatInches(tree.diameterIn)} across` : ""],
-    ["Condition", tree.condition],
-    ["Mature size", tree.matureSize],
-    ["Leaves", leafText(tree.functionalType)],
-    ["Wires above", wiresText(tree.wires)],
-    ["Planted in", siteText(tree.siteType, tree.siteWidthFt)],
-    ["Where", whereText(tree.distanceM, tree.bearingDeg)],
-    ["Inventoried", formatInventoried(tree.inventoried)],
-  ];
+  const facts = treeFacts(tree);
   const origin = originText(tree.scientific);
   return (
     <li className="rounded-xl bg-surface-2 p-3">
@@ -213,14 +198,12 @@ function TreeEntry({
       {height && <p className="mt-1 text-[13px]/5 font-medium text-ink">{height}</p>}
       {origin && <p className="text-xs/4 text-ink-2">{origin}</p>}
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
-        {facts
-          .filter(([, value]) => value !== "")
-          .map(([label, value]) => (
-            <div key={label} className="min-w-0">
-              <dt className="text-xs/4 text-ink-2">{label}</dt>
-              <dd className="text-[13px]/[18px] text-ink tabular-nums">{value}</dd>
-            </div>
-          ))}
+        {facts.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-xs/4 text-ink-2">{label}</dt>
+            <dd className="text-[13px]/[18px] text-ink tabular-nums">{value}</dd>
+          </div>
+        ))}
       </dl>
     </li>
   );
@@ -229,14 +212,7 @@ function TreeEntry({
 function FrontPart({ report, survey, onRetry }: PartProps) {
   const { front, region } = report;
   return (
-    <Part
-      title="In front, on the street"
-      caption={
-        front.state === "ready" && front.value.address
-          ? `Street trees recorded at ${addressLabel(front.value.address)}`
-          : "Street trees in the public right-of-way"
-      }
-    >
+    <Part title={TREES_PARTS.front.title} caption={frontCaption(front)}>
       {region !== "portland" ? (
         <p className="text-[15px]/[22px] text-ink-2">{OUTSIDE_PORTLAND_TEXT}</p>
       ) : (
@@ -251,23 +227,19 @@ function FrontPart({ report, survey, onRetry }: PartProps) {
                 </ul>
                 {section.count > section.trees.length && (
                   <p className="mt-2 text-xs/4 text-ink-2">
-                    And {formatCount(section.count - section.trees.length)} more at this address.
+                    {moreAtAddressText(section.count - section.trees.length)}
                   </p>
                 )}
               </>
             ) : (
               <>
-                <p className="text-[15px]/[22px] text-ink-2">
-                  {section.address
-                    ? "No street tree recorded in front of this address."
-                    : "This spot has no street address, so no tree is “in front”."}
-                </p>
+                <p className="text-[15px]/[22px] text-ink-2">{noFrontTreeText(section)}</p>
                 {section.nearest && (
                   <ul className="mt-2">
                     <TreeEntry
                       tree={section.nearest}
                       survey={survey}
-                      heading={`Nearest street tree, ${formatOffset(section.nearest.distanceM, section.nearest.bearingDeg)}`}
+                      heading={nearestHeading(section.nearest)}
                     />
                   </ul>
                 )}
@@ -362,45 +334,23 @@ function StreetTreeFacts({
   /** Rows that go first (the block's wires and planting sites). */
   extra?: [string, ReactNode][];
 }) {
-  const top = summary.species.slice(0, 3);
-  const conditionText = summary.condition
-    .map((entry) => `${formatCount(entry.count)} ${entry.name.toLowerCase()}`)
-    .join(", ");
+  const rows: [string, ReactNode][] = streetTreeFacts(summary).map(([label, value]) => [
+    label,
+    Array.isArray(value) ? (
+      <>
+        {value.map((line) => (
+          <span key={line} className="block">
+            {line}
+          </span>
+        ))}
+      </>
+    ) : (
+      value
+    ),
+  ]);
   return (
     <div className="flex flex-col gap-3">
-      <Facts
-        rows={[
-          ...extra,
-          [
-            "Species",
-            top.length > 0 ? (
-              <>
-                {top.map((entry) => (
-                  <span key={entry.name} className="block">
-                    {sentenceCase(entry.common ?? entry.name)} {formatShare(entry.share)}
-                  </span>
-                ))}
-              </>
-            ) : (
-              ""
-            ),
-          ],
-          [
-            "Trunks",
-            summary.averageDiameterIn !== null && summary.largestDiameterIn !== null
-              ? `average ${formatInches(summary.averageDiameterIn)}, largest ${formatInches(summary.largestDiameterIn)}`
-              : "",
-          ],
-          [
-            "Leaves",
-            summary.deciduousShare !== null && summary.evergreenShare !== null
-              ? `${formatShare(summary.deciduousShare)} deciduous, ${formatShare(summary.evergreenShare)} evergreen`
-              : "",
-          ],
-          ["Large when grown", summary.largeShare !== null ? formatShare(summary.largeShare) : ""],
-          ["Condition", conditionText],
-        ]}
-      />
+      <Facts rows={[...extra, ...rows]} />
       {summary.measured > 0 && (
         <ShareBar
           label="Trunk diameter"
@@ -415,27 +365,15 @@ function StreetTreeFacts({
 }
 
 function Diversity({ summary }: { summary: StreetTreeSummary }) {
-  const { diversity } = summary;
-  const levels = [
-    ["Species", diversity.species, "10%"],
-    ["Genus", diversity.genus, "20%"],
-    ["Family", diversity.family, "30%"],
-  ] as const;
   return (
     <div className="rounded-xl bg-surface-2 p-3">
-      <p className="text-[13px]/5 font-semibold text-ink">
-        10-20-30 diversity rule: {diversity.pass ? "met" : "not met"}
-      </p>
-      <p className="text-xs/4 text-ink-2">
-        No species over 10% of the trees, no genus over 20%, no family over 30%.
-      </p>
+      <p className="text-[13px]/5 font-semibold text-ink">{diversityTitle(summary)}</p>
+      <p className="text-xs/4 text-ink-2">{DIVERSITY_RULE_TEXT}</p>
       <ul className="mt-2 flex flex-col gap-1 text-[13px]/5">
-        {levels.map(([name, level, limit]) => (
+        {diversityLevels(summary).map(({ name, text, verdict }) => (
           <li key={name} className="flex items-baseline justify-between gap-2">
-            <span className="min-w-0 text-ink">{diversityLine(name, level)}</span>
-            <span className="shrink-0 text-xs font-medium text-ink-2">
-              {level.pass ? `within ${limit}` : `over ${limit}`}
-            </span>
+            <span className="min-w-0 text-ink">{text}</span>
+            <span className="shrink-0 text-xs font-medium text-ink-2">{verdict}</span>
           </li>
         ))}
       </ul>
@@ -446,25 +384,14 @@ function Diversity({ summary }: { summary: StreetTreeSummary }) {
 function BlockPart({ report, onRetry }: PartProps) {
   const { block, region } = report;
   return (
-    <Part
-      title="This block"
-      caption={
-        block.state === "ready" && block.value
-          ? `${blockTitle(block.value.block)}, both sides of the street`
-          : "Both sides of the street, the same hundred-block"
-      }
-    >
+    <Part title={TREES_PARTS.block.title} caption={blockCaption(block)}>
       {region !== "portland" ? (
         <p className="text-[15px]/[22px] text-ink-2">{OUTSIDE_PORTLAND_TEXT}</p>
       ) : (
         <Loaded value={block} what="this block's trees" onRetry={onRetry}>
           {(section) => {
             if (!section) {
-              return (
-                <p className="text-[15px]/[22px] text-ink-2">
-                  No block to show: no street address here and no street tree nearby.
-                </p>
-              );
+              return <p className="text-[15px]/[22px] text-ink-2">{NO_BLOCK_TEXT}</p>;
             }
             const lots = section.lotsCanopy;
             return (
@@ -494,32 +421,19 @@ function BlockPart({ report, onRetry }: PartProps) {
                     <StreetTreeFacts
                       summary={section.summary}
                       extra={[
-                        [
-                          "Under wires",
-                          section.wires.known > 0
-                            ? `${formatCount(section.wires.under)} of ${formatCount(section.wires.known)}`
-                            : "",
-                        ],
+                        ["Under wires", underWiresText(section.wires)],
                         ["Planted in", siteText(section.sites.type ?? "", section.sites.widthFt)],
                       ]}
                     />
                     {section.summary.total >= DIVERSITY_MIN_TREES ? (
                       <Diversity summary={section.summary} />
                     ) : (
-                      <p className="text-xs/4 text-ink-2">
-                        Too few trees on one block for the 10-20-30 diversity rule; see the area
-                        below.
-                      </p>
+                      <p className="text-xs/4 text-ink-2">{FEW_TREES_TEXT}</p>
                     )}
                   </>
                 )}
                 {section.lotCount > 0 && (
-                  <p className="text-xs/4 text-ink-2">
-                    Canopy over the {formatCount(section.lotCount)}{" "}
-                    {section.lotCount === 1 ? "lot" : "lots"} of this block, buildings cut out.
-                    Trees per 100 ft of street are not shown: the length of the block is not in the
-                    records.
-                  </p>
+                  <p className="text-xs/4 text-ink-2">{blockLotsNote(section.lotCount)}</p>
                 )}
               </div>
             );
@@ -537,7 +451,7 @@ function AreaPart({ report, onRetry }: PartProps) {
   const canopy = area.canopy;
   const streetTrees = area.streetTrees;
   return (
-    <Part title="The area" caption="About a quarter mile around the pin (1,300 ft)">
+    <Part title={TREES_PARTS.area.title} caption={TREES_PARTS.area.caption}>
       <div className="flex flex-col gap-3">
         <Loaded value={canopy} what="the area's canopy" onRetry={onRetry}>
           {(cover) => (
@@ -606,7 +520,7 @@ function AreaPart({ report, onRetry }: PartProps) {
                   <Diversity summary={summary} />
                 </>
               ) : (
-                <p className="text-[15px]/[22px] text-ink-2">No street trees recorded nearby.</p>
+                <p className="text-[15px]/[22px] text-ink-2">{NO_AREA_TREES_TEXT}</p>
               )
             }
           </Loaded>
@@ -618,9 +532,9 @@ function AreaPart({ report, onRetry }: PartProps) {
           <Loaded value={area.heritage} what="heritage trees" onRetry={onRetry}>
             {(trees) => (
               <div>
-                <p className="text-[13px]/5 font-semibold text-ink">Nearest Heritage Trees</p>
+                <p className="text-[13px]/5 font-semibold text-ink">{HERITAGE_TITLE}</p>
                 {trees.length === 0 ? (
-                  <p className="text-[13px]/5 text-ink-2">None within 1.5 miles.</p>
+                  <p className="text-[13px]/5 text-ink-2">{NO_HERITAGE_TEXT}</p>
                 ) : (
                   <ul className="mt-1 flex flex-col gap-1.5 text-[13px]/5">
                     {trees.map((tree) => (
@@ -629,17 +543,7 @@ function AreaPart({ report, onRetry }: PartProps) {
                         {tree.scientific && (
                           <span className="text-ink-2 italic"> {tree.scientific}</span>
                         )}
-                        <span className="block text-ink-2">
-                          {[
-                            formatOffset(tree.distanceM, tree.bearingDeg),
-                            tree.heightFt ? `${formatFeet(tree.heightFt)} tall` : "",
-                            tree.diameterIn ? `trunk ${formatInches(tree.diameterIn)}` : "",
-                            heritageAddress(tree.address),
-                            tree.yearDesignated ? `designated ${tree.yearDesignated}` : "",
-                          ]
-                            .filter((part) => part !== "")
-                            .join(" · ")}
-                        </span>
+                        <span className="block text-ink-2">{heritageLine(tree)} </span>
                       </li>
                     ))}
                   </ul>

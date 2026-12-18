@@ -1,6 +1,5 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react";
 
-import { isInViewCone } from "@/lib/analysis";
 import {
   SunState,
   type HorizonProfile,
@@ -46,16 +45,13 @@ import {
   hourMarks,
   maxSunAltitude,
   obstructionKind,
-  obstructionPhrase,
   outsideViewSpans,
   panoramaCenter,
   referenceDays,
   sectorSummary,
   skylineRuns,
-  sunDirectionMask,
   sunPassageAt,
   sunPathForDay,
-  tallestObstruction,
   type ElevationScale,
   type HourMark,
   type Obstruction,
@@ -63,6 +59,7 @@ import {
   type SkylineRun,
   type SunPathPoint,
 } from "./skyline";
+import { skylineSummary, skylineTakeaway, tallestInSunPath } from "./words";
 
 const MARGIN = { left: 0, right: 0, top: 6, bottom: 22 };
 /** Narrow cards show about half the compass at a time; the panorama pans sideways. */
@@ -138,19 +135,7 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
         segments: buildPathSegments(points, centerDeg, grid.stepMinutes),
       };
     });
-    let tallest: Obstruction | null = null;
-    if (horizon) {
-      const mask = sunDirectionMask(
-        references.map((path) => path.points),
-        horizon.binCount,
-        grid.stepMinutes,
-      );
-      for (let bin = 0; bin < horizon.binCount; bin++) {
-        if (mask[bin] && !isInViewCone(((bin + 0.5) * 360) / horizon.binCount, viewer))
-          mask[bin] = 0;
-      }
-      tallest = tallestObstruction(horizon, mask);
-    }
+    const tallest: Obstruction | null = horizon ? tallestInSunPath(grid, horizon, viewer) : null;
     return {
       centerDeg,
       scale: createElevationScale(Math.max(maxSunAltitude(grid.lat), skylineMax) + 6),
@@ -290,10 +275,10 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
     );
   } else if (!horizon) {
     value = "Open horizon";
-    detail = takeaway(horizon, tallest, open);
+    detail = skylineTakeaway(horizon, tallest, open);
   } else if (open || !tallest) {
     value = "Open sky";
-    detail = takeaway(horizon, tallest, open);
+    detail = skylineTakeaway(horizon, tallest, open);
   } else {
     value = (
       <>
@@ -494,17 +479,6 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
   );
 }
 
-/** The one-sentence takeaway: "Tallest obstruction in the sun’s way: a building to the SSW reaching 31° up, 15 m away." */
-function takeaway(
-  horizon: HorizonProfile | null,
-  tallest: Obstruction | null,
-  open: boolean,
-): string {
-  if (!horizon) return "No building data: the horizon is drawn open.";
-  if (open || !tallest) return "Nothing rises above the horizon where the sun passes.";
-  return `Tallest obstruction in the sun\u2019s way: ${obstructionPhrase(tallest)}.`;
-}
-
 /** Elevation labels pinned to the left edge of the frame while the panorama pans under them. */
 function ElevationAxis({ scale, plotHeight }: { scale: ElevationScale; plotHeight: number }) {
   return (
@@ -535,17 +509,6 @@ function ElevationAxis({ scale, plotHeight }: { scale: ElevationScale; plotHeigh
       })}
     </svg>
   );
-}
-
-function skylineSummary(horizon: HorizonProfile | null, hasGrid: boolean): string {
-  if (!hasGrid) return "Skyline panorama, loading";
-  if (!horizon) return "Sun paths over an open horizon; building data is not available.";
-  const sectors = sectorSummary(horizon).filter((sector) => sector.maxElevationDeg >= 1);
-  if (sectors.length === 0) return "Skyline panorama: the horizon is open in every direction.";
-  const tallest = [...sectors].sort((a, b) => b.maxElevationDeg - a.maxElevationDeg).slice(0, 3);
-  return `Skyline panorama with the sun’s paths. Tallest obstructions: ${tallest
-    .map((sector) => `${sector.label} up to ${formatAngle(sector.maxElevationDeg)}`)
-    .join(", ")}. A table of all directions follows.`;
 }
 
 function SectorTable({ horizon }: { horizon: HorizonProfile }) {

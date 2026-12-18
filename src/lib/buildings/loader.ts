@@ -88,6 +88,17 @@ export interface LoadBuildingsOptions {
   budgetMs?: number;
   /** See `RESUME_DELAY_MS`. */
   resumeDelayMs?: number;
+  /**
+   * Read and write this browser's IndexedDB copy (default true). The server
+   * has no such store: it passes false.
+   */
+  useCache?: boolean;
+  /**
+   * The network sources to try, in this order (default: all). The server
+   * leaves out "api" — that route is itself, and a relative URL means
+   * nothing there.
+   */
+  sources?: readonly BuildingDataSource[];
 }
 
 /**
@@ -168,9 +179,9 @@ export async function loadBuildings(
   area: FetchArea,
   options: LoadBuildingsOptions = {},
 ): Promise<LoadedBuildings> {
-  const { signal, fresh = false, resumeDelayMs = RESUME_DELAY_MS } = options;
+  const { signal, fresh = false, resumeDelayMs = RESUME_DELAY_MS, useCache = true } = options;
 
-  if (!fresh) {
+  if (!fresh && useCache) {
     const cached = await getCachedBuildingsEntry(area.key);
     if (cached) return { buildings: cached.data, source: "cache", origin: cached.source };
   }
@@ -199,7 +210,14 @@ async function loadFromNetwork(
   area: FetchArea,
   options: LoadBuildingsOptions,
 ): Promise<LoadedBuildings> {
-  const { signal, fresh = false, fetchImpl, budgetMs = NETWORK_BUDGET_MS } = options;
+  const {
+    signal,
+    fresh = false,
+    fetchImpl,
+    budgetMs = NETWORK_BUDGET_MS,
+    useCache = true,
+    sources,
+  } = options;
 
   const deadline = Date.now() + budgetMs;
   const remaining = () => deadline - Date.now();
@@ -232,6 +250,7 @@ async function loadFromNetwork(
 
   const attempts: FailedAttempt[] = [];
   for (const { source, run } of stages) {
+    if (sources && !sources.includes(source)) continue;
     if (signal?.aborted) throw abortErrorFrom(signal);
     // The primary source is always tried; a fallback only with time to spare.
     if (attempts.length > 0 && remaining() < MIN_STAGE_MS) break;
@@ -239,7 +258,7 @@ async function loadFromNetwork(
     const startedAt = Date.now();
     try {
       const buildings = await run();
-      void setCachedBuildings(area.key, buildings, source);
+      if (useCache) void setCachedBuildings(area.key, buildings, source);
       return { buildings, source, origin: source };
     } catch (error) {
       if (signal?.aborted || isAbortError(error)) throw error;

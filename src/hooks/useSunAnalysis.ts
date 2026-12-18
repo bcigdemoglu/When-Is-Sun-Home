@@ -25,16 +25,16 @@
  * as still "loading", exactly as they do before the buildings arrive.
  */
 import { useEffect, useMemo, useState } from "react";
-import {
-  analyzeDay,
-  analyzeYear,
-  computeHorizonProfile,
-  computeSunYearGrid,
-  sunInstantAt,
-  timeZoneAt,
-  yearOfDate,
-} from "@/lib/analysis";
+import { timeZoneAt, yearOfDate } from "@/lib/analysis";
 import { useBuildings, type UseBuildingsResult } from "@/lib/buildings/useBuildings";
+import {
+  dayStage,
+  gridStage,
+  horizonStage,
+  instantStage,
+  yearStage,
+  YEAR_GRID_STEP_MINUTES,
+} from "@/lib/report/sun";
 import { terrainCoverageFor, useTerrain } from "@/lib/terrain";
 import type {
   DayAnalysis,
@@ -51,8 +51,8 @@ import { useNow } from "./useNow";
 import { useShallowStable } from "./useShallowStable";
 import { useThrottledValue } from "./useThrottledValue";
 
-/** Sampling step of the whole-year grid, minutes. */
-export const YEAR_GRID_STEP_MINUTES = 5;
+/** Sampling step of the whole-year grid, minutes (shared with the server: `lib/report/sun`). */
+export { YEAR_GRID_STEP_MINUTES };
 /** How often a changing observer is handed to the engine, ms. */
 export const OBSERVER_THROTTLE_MS = 40;
 /**
@@ -167,37 +167,29 @@ export function useSunAnalysis(): SunAnalysis | null {
 
   const grid = useMemo(() => {
     if (lat === null || lng === null || year === null || timeZone === null) return null;
-    return computeSunYearGrid(
-      { lat, lng },
-      { year, timeZone, stepMinutes: YEAR_GRID_STEP_MINUTES },
-    );
+    return gridStage({ lat, lng }, year, timeZone);
   }, [lat, lng, year, timeZone]);
 
   const heightM = observer.heightM;
   const horizon = useMemo(() => {
-    if (lat === null || lng === null || measured === null) return null;
-    return computeHorizonProfile(
-      { lat, lng },
-      measured,
-      heightM,
-      terrain ? { terrain } : undefined,
-    );
+    if (lat === null || lng === null) return null;
+    return horizonStage({ lat, lng }, measured, heightM, terrain);
   }, [lat, lng, measured, heightM, terrain]);
 
   const yearAnalysis = useMemo(
-    () => (grid === null ? null : analyzeYear(grid, horizon, observer)),
+    () => (grid === null ? null : yearStage(grid, horizon, observer)),
     [grid, horizon, observer],
   );
 
   const day = useMemo(() => {
     if (lat === null || lng === null || date === null || timeZone === null) return null;
-    return analyzeDay({ lat, lng }, date, timeZone, horizon, observer);
+    return dayStage({ lat, lng }, date, timeZone, horizon, observer);
   }, [lat, lng, date, timeZone, horizon, observer]);
 
   const instant = useMemo(() => {
     if (lat === null || lng === null || date === null || minuteOfDay === null || timeZone === null)
       return null;
-    return sunInstantAt({ lat, lng }, date, minuteOfDay, timeZone, horizon, observer);
+    return instantStage({ lat, lng }, date, minuteOfDay, timeZone, horizon, observer);
   }, [lat, lng, date, minuteOfDay, timeZone, horizon, observer]);
 
   const containingIndex = horizon ? horizon.containingBuildingIndex : -1;

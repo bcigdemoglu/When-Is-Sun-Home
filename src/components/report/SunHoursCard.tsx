@@ -35,6 +35,7 @@ import {
 import { REPORT_SECTION_IDS } from "./sections";
 import { dayTotals, type MonthDetail } from "./summary";
 import type { SunReportProps } from "./types";
+import { monthDetailText } from "./words";
 
 type View = "months" | "days";
 
@@ -211,13 +212,6 @@ export function SunHoursCard({ year, model, day, date, onSelectDateTime }: SunHo
       </ul>
     </ReportCard>
   );
-}
-
-function monthDetailText(month: MonthDetail, hour12: boolean): string {
-  const share = `${formatPercent(month.sunFraction)} of ${formatHours(month.avgDaylightHours)} h daylight`;
-  if (month.firstMinute === null || month.lastMinute === null) return share;
-  if (month.firstMinute <= 0 && month.lastMinute >= 1440) return `${share} · around the clock`;
-  return `${share} · ${formatClockRange(month.firstMinute, month.lastMinute, hour12)}`;
 }
 
 // ─── Months: twelve bars ───────────────────────────────────────────────────

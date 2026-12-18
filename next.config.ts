@@ -22,6 +22,21 @@ const nextConfig: NextConfig = {
     // JavaScript) because of it. A cold build costs ~10 s; correctness wins.
     turbopackFileSystemCacheForBuild: false,
   },
+  async rewrites() {
+    return {
+      // An agent that asks for markdown (Claude's fetcher does) gets the
+      // report itself for any link to the app: same URL, same query string.
+      // `via=accept` tells the route not to let shared caches keep it (the
+      // URL is the app's too).
+      beforeFiles: [
+        {
+          source: "/",
+          has: [{ type: "header", key: "accept", value: "(?<accept>.*text/markdown.*)" }],
+          destination: "/api/report.md?via=accept",
+        },
+      ],
+    };
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
