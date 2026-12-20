@@ -20,6 +20,37 @@
 import { VectorTile, classifyRings } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
 
+// Reads from the pixel arrays, where the loop bounds already keep the index
+// inside the array: a broken bound is a bug, never a missing pixel, so these
+// throw rather than stand in a value. One function per kind of array, kept in
+// this module: each then stays a single fast typed read in the hot loops (one
+// shared function fed every kind of array, or one imported from another
+// module, made the layer several times slower).
+
+/** A mask's or a byte picture's pixel. */
+function byteAt(values: Uint8Array | Uint8ClampedArray, i: number): number {
+  const value = values[i];
+  if (value === undefined)
+    throw new RangeError(`Pixel index ${i} is outside 0..${values.length - 1}`);
+  return value;
+}
+
+/** A pixel's height class. */
+function classAt(values: Int8Array, i: number): number {
+  const value = values[i];
+  if (value === undefined)
+    throw new RangeError(`Pixel index ${i} is outside 0..${values.length - 1}`);
+  return value;
+}
+
+/** A coordinate of a ring (`x0, y0, x1, y1, …`), or another short list of numbers. */
+function numberAt(values: ArrayLike<number>, i: number): number {
+  const value = values[i];
+  if (value === undefined)
+    throw new RangeError(`Pixel index ${i} is outside 0..${values.length - 1}`);
+  return value;
+}
+
 // ─── Height classes ────────────────────────────────────────────────────────
 
 /**
@@ -34,8 +65,8 @@ export const NO_TREE = -1;
 /** The height class (0 = lowest) of something this tall, or `NO_TREE`. */
 export function treeClassOfFeet(feet: number): number {
   let found = NO_TREE;
-  for (let i = 0; i < TREE_CLASS_MIN_FT.length; i++) {
-    if (feet >= TREE_CLASS_MIN_FT[i]) found = i;
+  for (const [i, min] of TREE_CLASS_MIN_FT.entries()) {
+    if (feet >= min) found = i;
   }
   return found;
 }
@@ -51,7 +82,13 @@ export function classifyHeights(rgba: ArrayLike<number>): Int8Array {
   const count = Math.floor(rgba.length / 4);
   const classes = new Int8Array(count);
   for (let i = 0; i < count; i++) {
-    classes[i] = rgba[4 * i + 3] === 0 ? NO_TREE : CLASS_OF_FEET[rgba[4 * i]];
+    if (numberAt(rgba, 4 * i + 3) === 0) {
+      classes[i] = NO_TREE;
+    } else {
+      const feet = numberAt(rgba, 4 * i);
+      // The table covers a byte's 0..255; anything else is worked out.
+      classes[i] = CLASS_OF_FEET[feet] ?? treeClassOfFeet(feet);
+    }
   }
   return classes;
 }
@@ -151,8 +188,7 @@ export function rasterizeFootprints(
 ): Uint8Array | Int32Array {
   const mask = labels ?? new Uint8Array(size * size);
   const crossings: number[] = [];
-  for (let f = 0; f < footprints.length; f++) {
-    const rings = footprints[f];
+  for (const [f, rings] of footprints.entries()) {
     const value = labels ? firstLabel + f : 1;
     let minY = Infinity;
     let maxY = -Infinity;
@@ -160,8 +196,8 @@ export function rasterizeFootprints(
     let maxX = -Infinity;
     for (const ring of rings) {
       for (let i = 0; i + 1 < ring.length; i += 2) {
-        const x = ring[i] * frame.scale - frame.offsetX;
-        const y = ring[i + 1] * frame.scale - frame.offsetY;
+        const x = numberAt(ring, i) * frame.scale - frame.offsetX;
+        const y = numberAt(ring, i + 1) * frame.scale - frame.offsetY;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -179,18 +215,18 @@ export function rasterizeFootprints(
         const points = ring.length >> 1;
         for (let i = 0; i < points; i++) {
           const j = (i + 1) % points;
-          const ay = ring[2 * i + 1] * frame.scale - frame.offsetY;
-          const by = ring[2 * j + 1] * frame.scale - frame.offsetY;
+          const ay = numberAt(ring, 2 * i + 1) * frame.scale - frame.offsetY;
+          const by = numberAt(ring, 2 * j + 1) * frame.scale - frame.offsetY;
           if (ay <= lineY === by <= lineY) continue;
-          const ax = ring[2 * i] * frame.scale - frame.offsetX;
-          const bx = ring[2 * j] * frame.scale - frame.offsetX;
+          const ax = numberAt(ring, 2 * i) * frame.scale - frame.offsetX;
+          const bx = numberAt(ring, 2 * j) * frame.scale - frame.offsetX;
           crossings.push(ax + ((lineY - ay) / (by - ay)) * (bx - ax));
         }
       }
       crossings.sort((a, b) => a - b);
       for (let k = 0; k + 1 < crossings.length; k += 2) {
-        const from = Math.max(0, Math.ceil(crossings[k] - 0.5));
-        const to = Math.min(size - 1, Math.ceil(crossings[k + 1] - 0.5) - 1);
+        const from = Math.max(0, Math.ceil(numberAt(crossings, k) - 0.5));
+        const to = Math.min(size - 1, Math.ceil(numberAt(crossings, k + 1) - 0.5) - 1);
         for (let column = from; column <= to; column++) mask[row * size + column] = value;
       }
     }
@@ -204,7 +240,7 @@ export function growMask(mask: Uint8Array, size: number, radius: number): Uint8A
   const across = new Uint8Array(mask.length);
   for (let row = 0; row < size; row++) {
     for (let column = 0; column < size; column++) {
-      if (!mask[row * size + column]) continue;
+      if (byteAt(mask, row * size + column) === 0) continue;
       const from = Math.max(0, column - radius);
       const to = Math.min(size - 1, column + radius);
       for (let c = from; c <= to; c++) across[row * size + c] = 1;
@@ -213,7 +249,7 @@ export function growMask(mask: Uint8Array, size: number, radius: number): Uint8A
   const grown = new Uint8Array(mask.length);
   for (let row = 0; row < size; row++) {
     for (let column = 0; column < size; column++) {
-      if (!across[row * size + column]) continue;
+      if (byteAt(across, row * size + column) === 0) continue;
       const from = Math.max(0, row - radius);
       const to = Math.min(size - 1, row + radius);
       for (let r = from; r <= to; r++) grown[r * size + column] = 1;
@@ -244,25 +280,25 @@ export const SPECK_MIN_NEIGHBOURS = 6;
 /** Remove specks, in place. Beyond the picture's edge the edge repeats. */
 export function despeckle(classes: Int8Array, size: number): Int8Array {
   const isTree = new Uint8Array(classes.length);
-  for (let i = 0; i < classes.length; i++) isTree[i] = classes[i] >= 0 ? 1 : 0;
+  for (let i = 0; i < classes.length; i++) isTree[i] = classAt(classes, i) >= 0 ? 1 : 0;
   for (let row = 0; row < size; row++) {
     const above = Math.max(0, row - 1) * size;
     const here = row * size;
     const below = Math.min(size - 1, row + 1) * size;
     for (let column = 0; column < size; column++) {
-      if (!isTree[here + column]) continue;
+      if (byteAt(isTree, here + column) === 0) continue;
       const left = Math.max(0, column - 1);
       const right = Math.min(size - 1, column + 1);
       const around =
-        isTree[above + left] +
-        isTree[above + column] +
-        isTree[above + right] +
-        isTree[here + left] +
+        byteAt(isTree, above + left) +
+        byteAt(isTree, above + column) +
+        byteAt(isTree, above + right) +
+        byteAt(isTree, here + left) +
         1 +
-        isTree[here + right] +
-        isTree[below + left] +
-        isTree[below + column] +
-        isTree[below + right];
+        byteAt(isTree, here + right) +
+        byteAt(isTree, below + left) +
+        byteAt(isTree, below + column) +
+        byteAt(isTree, below + right);
       if (around < SPECK_MIN_NEIGHBOURS) classes[here + column] = NO_TREE;
     }
   }
@@ -297,16 +333,16 @@ export function paintTrees(
   for (let row = 0; row < size; row++) {
     for (let column = 0; column < size; column++) {
       const i = row * size + column;
-      const treeClass = classes[i];
+      const treeClass = classAt(classes, i);
       if (treeClass < 0) continue;
       const onEdge =
         edge !== null &&
-        ((column > 0 && classes[i - 1] < 0) ||
-          (column < size - 1 && classes[i + 1] < 0) ||
-          (row > 0 && classes[i - size] < 0) ||
-          (row < size - 1 && classes[i + size] < 0));
+        ((column > 0 && classAt(classes, i - 1) < 0) ||
+          (column < size - 1 && classAt(classes, i + 1) < 0) ||
+          (row > 0 && classAt(classes, i - size) < 0) ||
+          (row < size - 1 && classAt(classes, i + size) < 0));
       const colour = onEdge ? edge : (fills[Math.min(treeClass, fills.length - 1)] ?? null);
-      if (!colour) continue;
+      if (colour === null) continue;
       pixels[4 * i] = colour[0];
       pixels[4 * i + 1] = colour[1];
       pixels[4 * i + 2] = colour[2];
@@ -350,7 +386,7 @@ export function renderTreePixels(input: TreeTileInput): Uint8ClampedArray<ArrayB
       size,
       footprintMarginPx(tile.z, size),
     );
-    for (let i = 0; i < classes.length; i++) if (cut[i]) classes[i] = NO_TREE;
+    for (let i = 0; i < classes.length; i++) if (byteAt(cut, i) !== 0) classes[i] = NO_TREE;
   }
   return paintTrees(despeckle(classes, size), size, palette);
 }

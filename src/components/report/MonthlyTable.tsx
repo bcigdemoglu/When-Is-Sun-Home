@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { formatClock, formatHours, formatPercent } from "./format";
 import { useReport } from "./parts";
 import type { MonthDetail } from "./summary";
@@ -6,7 +7,13 @@ import type { MonthDetail } from "./summary";
  * The table twin of the year charts: one row of numbers per month. Sized to
  * fit a phone-width card without scrolling sideways.
  */
-export function MonthlyTable({ year, details }: { year: number; details: MonthDetail[] }) {
+export function MonthlyTable({
+  year,
+  details,
+}: {
+  year: number;
+  details: MonthDetail[];
+}): JSX.Element {
   const { hour12 } = useReport();
   const clock = (minute: number | null) => (minute === null ? "—" : formatClock(minute, hour12));
   return (

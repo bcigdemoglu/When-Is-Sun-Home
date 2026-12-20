@@ -20,8 +20,24 @@ import {
   type Settings,
 } from "../schema";
 import { arbJunk, arbSettings, arbWildPatch } from "./arbitraries";
+import { callUntyped } from "@/test/untyped";
+
+/** Every key of `Settings`: the compiler fails this table if one is missing. */
+const SETTINGS_KEY_TABLE: Record<keyof Settings, true> = {
+  place: true,
+  date: true,
+  minuteOfDay: true,
+  observer: true,
+  layers: true,
+};
+const isSettingsKey = (key: string): key is keyof Settings => key in SETTINGS_KEY_TABLE;
 
 const NYC: Place = { lat: 40.7128, lng: -74.006, name: "New York" };
+
+/** Any function: settings never hold one. */
+function aFunction(): void {
+  // Never called; only its presence in the input matters.
+}
 
 describe("types", () => {
   test("Settings matches the shared contract", () => {
@@ -159,7 +175,7 @@ describe("normalisers", () => {
     expect(normalizePlaceName("a\uD83Cb")).toBe(`a${String.fromCharCode(0xfffd)}b`);
     expect(normalizePlaceName("🏠 home")).toBe("🏠 home");
     // a pair straddling the limit is dropped whole, not cut in half
-    const straddling = normalizePlaceName("x".repeat(199) + "🏠");
+    const straddling = normalizePlaceName(`${"x".repeat(199)}🏠`);
     expect(straddling).toBe("x".repeat(199));
   });
 
@@ -180,7 +196,9 @@ describe("normalisers", () => {
 describe("isValidIsoDate", () => {
   test.each(["2026-01-01", "2026-12-31", "2024-02-29", "2000-02-29", "1900-01-01", "2199-12-31"])(
     "accepts %s",
-    (d) => expect(isValidIsoDate(d)).toBe(true),
+    (d) => {
+      expect(isValidIsoDate(d)).toBe(true);
+    },
   );
 
   test.each([
@@ -200,7 +218,9 @@ describe("isValidIsoDate", () => {
     "2200-01-01",
     "",
     "today",
-  ])("rejects %s", (d) => expect(isValidIsoDate(d)).toBe(false));
+  ])("rejects %s", (d) => {
+    expect(isValidIsoDate(d)).toBe(false);
+  });
 
   test("agrees with the platform calendar", () => {
     fc.assert(
@@ -275,7 +295,7 @@ describe("sanitizeSettings", () => {
         fc.anything(),
         (valid, key, junk) => {
           const out = sanitizeSettings({ ...valid, [key]: junk });
-          for (const other of Object.keys(valid) as (keyof Settings)[]) {
+          for (const other of Object.keys(valid).filter(isSettingsKey)) {
             if (other !== key) expect(out[other]).toEqual(valid[other]);
           }
         },
@@ -284,9 +304,11 @@ describe("sanitizeSettings", () => {
     );
   });
 
-  test.each([undefined, null, 42, "settings", [], true, () => {}, Symbol("s")])(
+  test.each([undefined, null, 42, "settings", [], true, aFunction, Symbol("s")])(
     "non-objects give the defaults: %s",
-    (input) => expect(sanitizeSettings(input)).toEqual(DEFAULT_SETTINGS),
+    (input) => {
+      expect(sanitizeSettings(input)).toEqual(DEFAULT_SETTINGS);
+    },
   );
 
   test("a bad fovDeg does not discard a good place", () => {
@@ -369,7 +391,7 @@ describe("sanitizeSettings", () => {
     const s = sanitizeSettings({
       ...DEFAULT_SETTINGS,
       zoom: 13,
-      setPlace: () => {},
+      setPlace: aFunction,
       place: { lat: 1, lng: 2, extra: true },
       observer: { ...DEFAULT_SETTINGS.observer, floor: 3 },
       layers: { ...DEFAULT_SETTINGS.layers, blockage: true },
@@ -514,12 +536,12 @@ describe("mergeSettings", () => {
   });
 
   test("unusable patch values keep the base value instead of resetting to a default", () => {
-    const s = mergeSettings(base, {
+    const s = callUntyped(mergeSettings, base, {
       place: { lat: NaN, lng: 0 },
       date: "2026-02-30",
       minuteOfDay: NaN,
-      observer: { heightM: NaN, mode: "balcony" as never },
-      layers: { shadows: "yes" as never },
+      observer: { heightM: NaN, mode: "balcony" },
+      layers: { shadows: "yes" },
     });
     expect(s).toEqual(base);
   });
@@ -527,7 +549,7 @@ describe("mergeSettings", () => {
   test("never throws and always yields valid Settings", () => {
     fc.assert(
       fc.property(arbSettings, fc.oneof(arbWildPatch, arbJunk), (s, patch) => {
-        expect(isSettings(mergeSettings(s, patch as never))).toBe(true);
+        expect(isSettings(callUntyped(mergeSettings, s, patch))).toBe(true);
       }),
       { numRuns: 1000 },
     );

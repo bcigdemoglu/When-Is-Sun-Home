@@ -6,10 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SunState, type SunInstant } from "@/lib/types";
 
+import { at } from "./guards";
 import { drawHeatmapBase } from "./heatmapCanvas";
+import type * as HooksModule from "./hooks";
 import { SunSummaryHeader } from "./SummaryHeader";
 import { REPORT_SECTIONS, SunReport, type ReportSection } from "./SunReport";
-import { syntheticDay, syntheticHorizon, syntheticYear, YARD } from "./testing";
+import {
+  fakeResizeObserver,
+  present,
+  rectAt,
+  syntheticDay,
+  syntheticHorizon,
+  syntheticYear,
+  YARD,
+} from "./testing";
 import type { SunReportProps } from "./types";
 
 /** The report's Trees section asks through TanStack Query (lazily: nothing is fetched here). */
@@ -31,22 +41,12 @@ vi.mock("./heatmapCanvas", () => ({
 
 // Pin the clock style so expectations do not depend on the machine's locale.
 vi.mock("./hooks", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./hooks")>()),
+  ...(await importOriginal<typeof HooksModule>()),
   useHour12: () => true,
 }));
 
 /** Every observed element measures 560 × 320. */
-class FakeResizeObserver {
-  constructor(private readonly callback: ResizeObserverCallback) {}
-  observe() {
-    this.callback(
-      [{ contentRect: { width: 560, height: 320 } } as ResizeObserverEntry],
-      this as unknown as ResizeObserver,
-    );
-  }
-  unobserve() {}
-  disconnect() {}
-}
+const FakeResizeObserver = fakeResizeObserver(() => ({ width: 560, height: 320 }));
 
 // A toy year: sun up 06:00–18:00 every day; a wall hides it from 15:00 on.
 const wall = syntheticHorizon((azimuth) => (azimuth >= 225 ? 85 : 0));
@@ -88,7 +88,7 @@ const loadingProps = () =>
 
 /** The card (its <section>) with the given title. */
 const card = (title: string | RegExp) =>
-  screen.getByRole("heading", { name: title }).closest("section") as HTMLElement;
+  present(screen.getByRole("heading", { name: title }).closest("section"));
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
@@ -176,8 +176,8 @@ describe("section share slot", () => {
     const { container } = render(<SunReport {...props()} renderSectionShare={spy} />);
     expect(screen.getAllByTestId("section-share")).toHaveLength(REPORT_SECTIONS.length);
     for (const section of REPORT_SECTIONS) {
-      const element = container.querySelector<HTMLElement>(`#${section.id}`)!;
-      const heading = within(element).getAllByRole("heading", { level: 2 })[0];
+      const element = present(container.querySelector<HTMLElement>(`#${section.id}`));
+      const heading = at(within(element).getAllByRole("heading", { level: 2 }), 0);
       const control = within(element).getByRole("button", { name: `Share ${section.slug}` });
       // the next element after the <h2>, in the same title row
       expect(heading.nextElementSibling).toBe(control);
@@ -193,7 +193,9 @@ describe("section share slot", () => {
 
   it("keeps the card's aside on the right of the row", () => {
     render(<SunReport {...props()} renderSectionShare={renderSectionShare} />);
-    const header = screen.getByRole("button", { name: "Share sun-hours" }).closest("header")!;
+    const header = present(
+      screen.getByRole("button", { name: "Share sun-hours" }).closest("header"),
+    );
     expect(within(header).getByRole("radiogroup", { name: "Show sun hours by" })).toBeTruthy();
     expect(header.lastElementChild).toContainElement(
       within(header).getByRole("radiogroup", { name: "Show sun hours by" }),
@@ -391,7 +393,8 @@ describe("selected day", () => {
 describe("one day, one total", () => {
   // The toy year's grid says 9 h for every day; the selected day's own
   // (1-minute) analysis says 5 h 10 m. A real pair differs by a few minutes.
-  const heroDayTile = () => within(card(/average day/i)).getAllByRole("definition")[2].textContent;
+  const heroDayTile = () =>
+    at(within(card(/average day/i)).getAllByRole("definition"), 2).textContent;
   const todayValue = () => card("Mon, Jun 15").querySelector("p")?.textContent;
   const heatmapTotal = () => screen.getByTestId("heatmap-day-total").textContent;
   const daysValue = () => card("Sun hours").querySelector("p")?.textContent;
@@ -473,7 +476,8 @@ describe("seasons", () => {
   const seasonOf = (month: string) => {
     const tile = within(card("Seasons"))
       .getAllByRole("listitem")
-      .find((li) => li.textContent?.includes(month))!;
+      .find((li) => li.textContent.includes(month));
+    if (tile === undefined) throw new Error(`No season tile for ${month}`);
     return within(tile).getByText(/^(Spring|Summer|Autumn|Winter)$/).textContent;
   };
 
@@ -510,7 +514,7 @@ describe("year heat map", () => {
 
   it("summarises itself for assistive technology", () => {
     render(<SunReport {...props()} />);
-    const label = getChart().getAttribute("aria-label")!;
+    const label = present(getChart().getAttribute("aria-label"));
     expect(label).toMatch(/On average 9\.0 hours of direct sun per day/);
     expect(label).toMatch(/Arrow keys move the selection/);
     expect(getChart().tabIndex).toBe(0);
@@ -519,11 +523,11 @@ describe("year heat map", () => {
 
   it("reads out the selection on its value line", () => {
     render(<SunReport {...props()} />);
-    const year = within(card("Through the year"));
-    expect(year.getByText("Mon, Jun 15 · 10:00 AM")).toBeTruthy();
-    expect(year.getByTestId("heatmap-readout").textContent).toBe("In direct sun");
+    const yearCard = within(card("Through the year"));
+    expect(yearCard.getByText("Mon, Jun 15 · 10:00 AM")).toBeTruthy();
+    expect(yearCard.getByTestId("heatmap-readout").textContent).toBe("In direct sun");
     // The selected day's total is the day analysis's own figure, as on every other card.
-    expect(year.getByTestId("heatmap-day-total").textContent).toBe(
+    expect(yearCard.getByTestId("heatmap-day-total").textContent).toBe(
       "5 h 10 m of direct sun that day",
     );
   });
@@ -553,10 +557,12 @@ describe("year heat map", () => {
     const point = cellPoint(100, 15 * 60 + 15);
     fireEvent.pointerMove(hit, point);
     // The value line is the reading…
-    const year = within(card("Through the year"));
-    expect(year.getAllByText("Sat, Apr 11 · 3:00 PM")[0].tagName).toBe("P");
-    expect(year.getByTestId("heatmap-readout").textContent).toBe("Shaded by a building");
-    expect(year.getByTestId("heatmap-day-total").textContent).toBe("9 h of direct sun that day");
+    const yearCard = within(card("Through the year"));
+    expect(at(yearCard.getAllByText("Sat, Apr 11 · 3:00 PM"), 0).tagName).toBe("P");
+    expect(yearCard.getByTestId("heatmap-readout").textContent).toBe("Shaded by a building");
+    expect(yearCard.getByTestId("heatmap-day-total").textContent).toBe(
+      "9 h of direct sun that day",
+    );
     // …and with a mouse it also floats beside the pointer.
     const tooltip = screen.getByTestId("chart-tooltip");
     expect(tooltip.textContent).toMatch(/Sat, Apr 11 · 3:00 PM/);
@@ -568,7 +574,7 @@ describe("year heat map", () => {
     expect(onSelectDateTime).toHaveBeenCalledWith("2026-04-11", 900, "heatmap");
     fireEvent.pointerLeave(hit);
     expect(screen.queryByTestId("chart-tooltip")).toBeNull();
-    expect(year.getByText("Mon, Jun 15 · 10:00 AM")).toBeTruthy();
+    expect(yearCard.getByText("Mon, Jun 15 · 10:00 AM")).toBeTruthy();
   });
 
   it("offers the monthly numbers as a table", () => {
@@ -581,10 +587,10 @@ describe("year heat map", () => {
     const table = screen.getByRole("table", { name: /direct sun by month in 2026/i });
     const rows = within(table).getAllByRole("row");
     expect(rows).toHaveLength(13);
-    expect(within(rows[0]).getAllByRole("columnheader")).toHaveLength(6);
-    expect(within(rows[1]).getByRole("rowheader", { name: "January" })).toBeTruthy();
+    expect(within(at(rows, 0)).getAllByRole("columnheader")).toHaveLength(6);
+    expect(within(at(rows, 1)).getByRole("rowheader", { name: "January" })).toBeTruthy();
     expect(
-      within(rows[1])
+      within(at(rows, 1))
         .getAllByRole("cell")
         .map((td) => td.textContent),
     ).toEqual(["9.0", "12.0", "75%", "6:00 AM", "3:00 PM"]);
@@ -741,7 +747,7 @@ describe("touch: reading is not choosing", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Days" }));
     const sunHours = within(card("Sun hours"));
     const hit = screen.getByTestId("daily-hit");
-    hit.getBoundingClientRect = () => ({ left: 0, top: 0, width: 365, height: 100 }) as DOMRect;
+    hit.getBoundingClientRect = () => rectAt(0, 0, 365, 100);
     // Scroll: nothing.
     fireEvent.pointerDown(hit, { clientX: 10.5, clientY: 10, ...finger });
     fireEvent.pointerMove(hit, { clientX: 11, clientY: 60, ...finger });
@@ -796,7 +802,7 @@ describe("sun hours", () => {
 
   it("opens on the months, with the selected month on the value line", () => {
     render(<SunReport {...props()} />);
-    expect((screen.getByRole("radio", { name: "Months" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("radio", { name: "Months" })).toBeChecked();
     expect(sunHours().getAllByRole("button", { name: /hours of direct sun per day/ })).toHaveLength(
       12,
     );
@@ -880,14 +886,14 @@ describe("what blocks the sun", () => {
     const table = screen.getByRole("table", {
       name: /highest obstruction in each compass direction/i,
     });
-    const west = within(table).getByRole("rowheader", { name: "W" }).closest("tr")!;
+    const west = present(within(table).getByRole("rowheader", { name: "W" }).closest("tr"));
     expect(
       within(west)
         .getAllByRole("cell")
         .map((td) => td.textContent),
     ).toEqual(["85°", "40 m"]);
-    const east = within(table).getByRole("rowheader", { name: "E" }).closest("tr")!;
-    expect(within(east).getAllByRole("cell")[0].textContent).toBe("Open");
+    const east = present(within(table).getByRole("rowheader", { name: "E" }).closest("tr"));
+    expect(within(east).getAllByRole("cell")[0]?.textContent).toBe("Open");
   });
 
   it("pans on a narrow card and reads the direction under a tap", () => {
@@ -899,7 +905,7 @@ describe("what blocks the sun", () => {
     expect(skyline().getByText(/Drag sideways to look around/)).toBeTruthy();
 
     const hit = screen.getByTestId("skyline-hit");
-    hit.getBoundingClientRect = () => ({ left: 0, top: 0, width: 680, height: 200 }) as DOMRect;
+    hit.getBoundingClientRect = () => rectAt(0, 0, 680, 200);
     // 3/4 of the way across a south-centred panorama is due west.
     fireEvent.pointerDown(hit, { clientX: 510, clientY: 50, pointerType: "touch", pointerId: 1 });
     // Nothing yet: the finger might be about to pan or scroll.
@@ -957,7 +963,7 @@ describe("about these numbers", () => {
     ).toBeTruthy();
     const toggle = about().getByRole("button", { name: "How it is worked out" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    const region = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    const region = present(document.getElementById(present(toggle.getAttribute("aria-controls"))));
     expect(region.hidden).toBe(true);
     fireEvent.click(toggle);
     expect(region.hidden).toBe(false);

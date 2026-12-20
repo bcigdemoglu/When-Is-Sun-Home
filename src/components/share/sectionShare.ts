@@ -13,7 +13,7 @@ import { normalizePlaceName, shareText } from "@/state";
 /** Title and text for a link to the Trees section. `label` "" is an unnamed pin. */
 export function treesShareText(label: string): { title: string; text: string } {
   const name = typeof label === "string" ? normalizePlaceName(label) : null;
-  return name
+  return name !== null && name !== ""
     ? {
         title: `Trees at ${name}`,
         text: `Street trees, backyard canopy and the trees around ${name}:`,
@@ -27,7 +27,7 @@ export function treesShareText(label: string): { title: string; text: string } {
 /** Title and text for a link to the Property section. `label` "" is an unnamed pin. */
 export function propertyShareText(label: string): { title: string; text: string } {
   const name = typeof label === "string" ? normalizePlaceName(label) : null;
-  return name
+  return name !== null && name !== ""
     ? {
         title: `Property records for ${name}`,
         text: `The sale, county values, permits and code cases on file for ${name}:`,

@@ -69,7 +69,7 @@ test("a pinned place gets real building data and an answer", async ({ page }) =>
   const estimate = page.getByText(/includes shade from [0-9,]+ nearby buildings/).first();
   await expect(estimate).toBeAttached({ timeout: 60_000 });
   const count = Number(
-    ((await estimate.textContent()) ?? "").match(/([0-9,]+) nearby/)?.[1].replace(/,/g, "") ?? 0,
+    /([0-9,]+) nearby/.exec((await estimate.textContent()) ?? "")?.[1]?.replace(/,/g, "") ?? 0,
   );
   expect(count).toBeGreaterThan(500);
 
@@ -104,7 +104,8 @@ test("moving the map away from the pin loads the buildings there", async ({ page
 
   // Drag east, most of a screen at a time: a finger on the phone, a mouse on
   // the desktop, along a line near the top of the map (clear of the pin).
-  const box = (await canvas.boundingBox())!;
+  const box = await canvas.boundingBox();
+  if (box === null) throw new Error("The map is not on screen");
   const x = box.x + box.width - 16;
   const y = box.y + Math.min(260, box.height * 0.3);
   const dx = Math.round(box.width * 0.85);
@@ -256,10 +257,12 @@ test("in Portland the Trees tab shows the street trees recorded in front of a ho
   // no key. When it does not answer, the tab says so quietly and this check
   // skips — only what the APP does is judged then.
   const CITY =
-    /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_Environment\/MapServer\/1415\/query\?/;
+    "https://www.portlandmaps.com/od/rest/services/COP_OpenData_Environment/MapServer/1415/query?";
   const errors = collectPageErrors(page);
   const cityAnswer = page
-    .waitForResponse((response) => CITY.test(response.url()) && response.ok(), { timeout: 45_000 })
+    .waitForResponse((response) => response.url().startsWith(CITY) && response.ok(), {
+      timeout: 45_000,
+    })
     .catch(() => null);
 
   // 2124 NE 36th Ave, Portland.
@@ -273,7 +276,8 @@ test("in Portland the Trees tab shows the street trees recorded in front of a ho
     // Raise the sheet so the report can be read, then jump.
     const expand = page.getByRole("button", { name: "Expand the sheet" });
     await expand.tap();
-    await expand.tap({ timeout: 3_000 }).catch(() => {});
+    // The first tap may already have raised it all the way: a second that misses is fine.
+    await expand.tap({ timeout: 3_000 }).catch(() => undefined);
   }
   await tab.click();
   await expect(trees.getByRole("heading", { level: 2, name: "Trees" })).toBeVisible();
@@ -337,7 +341,9 @@ test.describe("going to a place from the start screen", () => {
     // apart), THEN judge: the pin must sit near the middle of the visible map.
     const offCentre = () =>
       marker.evaluate((pin) => {
-        const map = document.querySelector(".maplibregl-map")!.getBoundingClientRect();
+        const mapElement = document.querySelector(".maplibregl-map");
+        if (mapElement === null) throw new Error("No map on the page");
+        const map = mapElement.getBoundingClientRect();
         const box = pin.getBoundingClientRect();
         return {
           dx: (box.x + box.width / 2 - (map.x + map.width / 2)) / map.width,

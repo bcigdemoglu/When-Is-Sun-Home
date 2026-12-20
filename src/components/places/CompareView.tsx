@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { useRef, type CSSProperties, type JSX, type ReactNode } from "react";
+import type { PlaceSummary } from "@/lib/types";
 import type { PlaceEntry } from "@/state/places";
 import { entryLabel } from "@/state/places";
 import { MonthBars } from "./MonthBars";
@@ -73,6 +74,18 @@ interface TextRow {
   cells: (ReactNode | null)[];
 }
 
+/**
+ * The summary behind a row's value. A row only formats a value it has, and it
+ * has one only where the place has a summary, so a miss is a broken invariant.
+ */
+function summaryAt(summaries: readonly (PlaceSummary | null)[], index: number): PlaceSummary {
+  const summary = summaries[index];
+  if (summary === undefined || summary === null) {
+    throw new RangeError(`No summary for place ${String(index)}`);
+  }
+  return summary;
+}
+
 const EMPTY = (
   <span className="text-ink-3" aria-label="Not known yet">
     —
@@ -85,7 +98,12 @@ const EMPTY = (
  * the row labels in a first column. One DOM for both — the layout follows
  * the width of the container, not of the window.
  */
-export function CompareView({ entries, currentMonth, onBack, onOpen }: CompareViewProps) {
+export function CompareView({
+  entries,
+  currentMonth,
+  onBack,
+  onOpen,
+}: CompareViewProps): JSX.Element {
   const headRef = useRef<HTMLDivElement>(null);
   const count = entries.length;
   const summaries = entries.map((entry) => entry.summary);
@@ -118,13 +136,13 @@ export function CompareView({ entries, currentMonth, onBack, onOpen }: CompareVi
       kind: "number",
       label: "Sunniest month",
       values: summaries.map((summary) => (summary ? monthHours(summary, "best") : null)),
-      format: (_, index) => monthValue(summaries[index]!, "best"),
+      format: (_, index) => monthValue(summaryAt(summaries, index), "best"),
     },
     {
       kind: "number",
       label: "Least sun",
       values: summaries.map((summary) => (summary ? monthHours(summary, "least") : null)),
-      format: (_, index) => monthValue(summaries[index]!, "least"),
+      format: (_, index) => monthValue(summaryAt(summaries, index), "least"),
     },
     {
       kind: "number",
@@ -181,7 +199,7 @@ export function CompareView({ entries, currentMonth, onBack, onOpen }: CompareVi
     },
   ];
 
-  const gridStyle = { "--n": count } as CSSProperties;
+  const gridStyle: CSSProperties = { "--n": count };
   const gridClass = `${GRID} ${COLUMN_WIDTH[count] ?? COLUMN_WIDTH[4]}`;
 
   return (
@@ -249,7 +267,8 @@ export function CompareView({ entries, currentMonth, onBack, onOpen }: CompareVi
                   {entries.map((entry, index) => {
                     let content: ReactNode;
                     if (row.kind === "number") {
-                      const value = row.values[index];
+                      // One value per entry; a missing one is "not known yet", like null.
+                      const value = row.values[index] ?? null;
                       const caption = row.caption?.(index) ?? null;
                       content =
                         value === null ? (
@@ -258,14 +277,14 @@ export function CompareView({ entries, currentMonth, onBack, onOpen }: CompareVi
                           <>
                             <span className="inline-flex items-center gap-1 text-[17px] leading-[22px] font-semibold whitespace-nowrap tabular-nums">
                               {row.format(value, index)}
-                              {best?.has(index) && (
+                              {best?.has(index) === true && (
                                 <>
                                   <StarIcon width={14} height={14} className="text-accent" />
                                   <span className="sr-only">(best)</span>
                                 </>
                               )}
                             </span>
-                            {caption && (
+                            {caption !== null && caption !== "" && (
                               <span className="block text-[11px] leading-[14px] text-ink-3">
                                 {caption}
                               </span>
@@ -290,7 +309,7 @@ export function CompareView({ entries, currentMonth, onBack, onOpen }: CompareVi
                         key={entry.id}
                         role="cell"
                         className={`min-w-0 snap-start px-3 pt-1 pb-3 @2xl:py-3 ${
-                          divider ? "@2xl:border-t @2xl:border-line" : ""
+                          divider !== "" ? "@2xl:border-t @2xl:border-line" : ""
                         }`}
                       >
                         {content}
@@ -314,7 +333,9 @@ export function CompareView({ entries, currentMonth, onBack, onOpen }: CompareVi
                     type="button"
                     aria-label={`Open ${entryLabel(entry)}`}
                     className="h-11 w-full rounded-full border border-line text-[14px] leading-[18px] font-medium text-ink hover:bg-surface-2"
-                    onClick={() => onOpen(entry)}
+                    onClick={() => {
+                      onOpen(entry);
+                    }}
                   >
                     Open
                   </button>

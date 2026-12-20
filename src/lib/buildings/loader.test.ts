@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { at, defined, instanceOf } from "@/lib/geo/testing";
 import { BuildingsApiError } from "./api";
 import { clearBuildingCache, getCachedBuildingsEntry, setCachedBuildings } from "./cache";
 import {
@@ -11,7 +12,7 @@ import {
   loadBuildings,
 } from "./loader";
 import { OVERPASS_ENDPOINTS, OverpassError, isAbortError, parseOverpassResponse } from "./overpass";
-import { tileWithBuildings } from "./testing";
+import { requestUrl, tileWithBuildings } from "./testing";
 import {
   AREA_CELL_REACH_M,
   TILE_COVER_RADIUS_M,
@@ -64,9 +65,9 @@ const offline: Reply = () => {
 };
 const hang: Reply = (_url, init) =>
   new Promise<Response>((_, reject) => {
-    init?.signal?.addEventListener("abort", () =>
-      reject(new DOMException("The operation was aborted.", "AbortError")),
-    );
+    init?.signal?.addEventListener("abort", () => {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    });
   });
 
 /** The four kinds of request the loader can make; each test scripts their answers. */
@@ -83,7 +84,14 @@ function kindOf(url: string): Kind {
   if (url.startsWith("/api/buildings")) return "api";
   return "overpass";
 }
-const calls = (kind: Kind) => fetchMock.mock.calls.filter(([url]) => kindOf(String(url)) === kind);
+const calls = (kind: Kind) =>
+  fetchMock.mock.calls.filter(([url]) => kindOf(requestUrl(url)) === kind);
+
+/** The fixture file for a z14 tile URL. */
+function fixtureTileUrl(url: string): URL {
+  const match = defined(/\/14\/(\d+)\/(\d+)\.pbf$/.exec(url), "tile URL");
+  return new URL(`openfreemap/14/${at(match, 1)}/${at(match, 2)}.pbf`, FIXTURES);
+}
 
 /** Tiles that hold `heights.length` buildings next to the area's centre. */
 function tilesWith(heights: number[]): Reply {
@@ -108,7 +116,7 @@ async function cached() {
   return vi.waitFor(async () => {
     const entry = await getCachedBuildingsEntry(AREA.key);
     expect(entry).not.toBeNull();
-    return entry!;
+    return defined(entry);
   });
 }
 
@@ -120,7 +128,7 @@ beforeEach(async () => {
   api = respond(apiBody(2));
   overpass = respond(overpassBody(4));
   fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-    const url = String(input);
+    const url = requestUrl(input);
     return { tilejson: tileJson, tile: tiles, api, overpass }[kindOf(url)](url, init);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -164,10 +172,7 @@ describe("loadBuildings: the usual path", () => {
 
   test("the real fixture tiles end to end", async () => {
     tiles = (url) => {
-      const [, x, y] = /\/14\/(\d+)\/(\d+)\.pbf$/.exec(url)!;
-      return new Response(
-        new Uint8Array(readFileSync(new URL(`openfreemap/14/${x}/${y}.pbf`, FIXTURES))),
-      );
+      return new Response(new Uint8Array(readFileSync(fixtureTileUrl(url))));
     };
     const loaded = await loadBuildings(AREA);
     expect(loaded.source).toBe("tiles");
@@ -187,10 +192,7 @@ describe("loadBuildings: the usual path", () => {
 
   test("every pin of the cell has all buildings within 600 m, in every direction", async () => {
     tiles = (url) => {
-      const [, x, y] = /\/14\/(\d+)\/(\d+)\.pbf$/.exec(url)!;
-      return new Response(
-        new Uint8Array(readFileSync(new URL(`openfreemap/14/${x}/${y}.pbf`, FIXTURES))),
-      );
+      return new Response(new Uint8Array(readFileSync(fixtureTileUrl(url))));
     };
     const { buildings } = await loadBuildings(AREA);
     // Everything the area's tiles contain, without any distance filter.
@@ -210,12 +212,13 @@ describe("loadBuildings: the usual path", () => {
     const reach = TILE_MIN_MARGIN_M + AREA_CELL_REACH_M;
     let near = 0;
     for (const feature of everything.features) {
-      const ring = (
+      const ring = at(
         feature.geometry.type === "Polygon"
           ? feature.geometry.coordinates
-          : feature.geometry.coordinates[0]
-      )[0];
-      if (!ring.some(([lng, lat]) => metres(lng, lat) <= reach)) continue;
+          : at(feature.geometry.coordinates, 0),
+        0,
+      );
+      if (!ring.some((position) => metres(at(position, 0), at(position, 1)) <= reach)) continue;
       near++;
       expect(loadedShapes.has(JSON.stringify(feature.geometry)), feature.properties.id).toBe(true);
     }
@@ -237,7 +240,7 @@ describe("loadBuildings: fallbacks", () => {
     expect(loaded.origin).toBe("api");
     expect(loaded.buildings.features).toHaveLength(2);
     expect(calls("api")).toHaveLength(1);
-    expect(calls("api")[0][0]).toBe(`/api/buildings?area=${AREA.key}`);
+    expect(at(calls("api"), 0)[0]).toBe(`/api/buildings?area=${AREA.key}`);
     expect(calls("overpass")).toHaveLength(0);
     expect((await cached()).source).toBe("api");
   });
@@ -255,7 +258,7 @@ describe("loadBuildings: fallbacks", () => {
     expect(loaded.buildings.features).toHaveLength(4);
     expect(calls("api")).toHaveLength(1);
     expect(calls("overpass")).toHaveLength(1);
-    expect(calls("overpass")[0][0]).toBe(OVERPASS_ENDPOINTS[0]);
+    expect(at(calls("overpass"), 0)[0]).toBe(OVERPASS_ENDPOINTS[0]);
     expect((await cached()).source).toBe("overpass");
   });
 
@@ -263,7 +266,7 @@ describe("loadBuildings: fallbacks", () => {
     tileJson = respond("down", 503);
     const loaded = await loadBuildings(AREA);
     expect(loaded.source).toBe("tiles");
-    expect(String(calls("tile")[0][0])).toContain("/planet/latest/14/");
+    expect(requestUrl(at(calls("tile"), 0)[0])).toContain("/planet/latest/14/");
     expect(calls("api")).toHaveLength(0);
   });
 
@@ -274,17 +277,17 @@ describe("loadBuildings: fallbacks", () => {
 
     const error = await failure(loadBuildings(AREA));
     expect(error).toBeInstanceOf(BuildingsUnavailableError);
-    const { attempts, message, cause } = error as BuildingsUnavailableError;
+    const { attempts, message, cause } = instanceOf(error, BuildingsUnavailableError);
     expect(attempts.map((attempt) => attempt.source)).toEqual(["tiles", "api", "overpass"]);
-    expect(attempts[0].error).toBeInstanceOf(BuildingTilesError);
-    expect(attempts[0].error).toMatchObject({ kind: "http", status: 500 });
-    expect(attempts[1].error).toBeInstanceOf(BuildingsApiError);
-    expect(attempts[1].error).toMatchObject({ kind: "http", status: 504 });
-    expect(attempts[2].error).toBeInstanceOf(OverpassError);
-    expect(attempts[2].error).toMatchObject({ kind: "rate-limited" });
+    expect(at(attempts, 0).error).toBeInstanceOf(BuildingTilesError);
+    expect(at(attempts, 0).error).toMatchObject({ kind: "http", status: 500 });
+    expect(at(attempts, 1).error).toBeInstanceOf(BuildingsApiError);
+    expect(at(attempts, 1).error).toMatchObject({ kind: "http", status: 504 });
+    expect(at(attempts, 2).error).toBeInstanceOf(OverpassError);
+    expect(at(attempts, 2).error).toMatchObject({ kind: "rate-limited" });
     for (const attempt of attempts) expect(attempt.ms).toBeGreaterThanOrEqual(0);
     // The primary source's failure is the cause.
-    expect(cause).toBe(attempts[0].error);
+    expect(cause).toBe(at(attempts, 0).error);
     expect(message).toMatch(/^Building data could not be loaded \(tiles: .*; api: .*; overpass: /);
 
     // Each source was asked once (Overpass: each of its endpoints once).
@@ -316,7 +319,9 @@ describe("loadBuildings: aborting", () => {
       const waitingOn = arrange();
       const controller = new AbortController();
       const pending = failure(loadBuildings(AREA, { signal: controller.signal }));
-      await vi.waitFor(() => expect(calls(waitingOn).length).toBeGreaterThan(0));
+      await vi.waitFor(() => {
+        expect(calls(waitingOn).length).toBeGreaterThan(0);
+      });
       controller.abort();
 
       const error = await pending;
@@ -343,9 +348,9 @@ describe("loadBuildings: refreshing", () => {
     expect(calls("tilejson")).toHaveLength(2);
     expect(calls("api")).toHaveLength(0);
     expect(calls("overpass")).toHaveLength(0);
-    await vi.waitFor(async () =>
-      expect((await getCachedBuildingsEntry(AREA.key))?.data.features).toHaveLength(4),
-    );
+    await vi.waitFor(async () => {
+      expect((await getCachedBuildingsEntry(AREA.key))?.data.features).toHaveLength(4);
+    });
   });
 
   test("a failed refresh leaves the saved copy alone", async () => {
@@ -375,8 +380,10 @@ describe("loadBuildings: refreshing", () => {
  */
 function fakePage(initial: "visible" | "hidden" = "visible") {
   const events = new EventTarget();
+  // Any state the test moves the page to, not only the first one.
+  const initialState: string = initial;
   const page = {
-    visibilityState: initial as string,
+    visibilityState: initialState,
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
   };
@@ -384,11 +391,14 @@ function fakePage(initial: "visible" | "hidden" = "visible") {
   const listeners = { added: 0, removed: 0 };
   const add = page.addEventListener;
   const remove = page.removeEventListener;
-  page.addEventListener = (...args: Parameters<typeof add>) => (listeners.added++, add(...args));
-  page.removeEventListener = (...args: Parameters<typeof remove>) => (
-    listeners.removed++,
-    remove(...args)
-  );
+  page.addEventListener = (...args: Parameters<typeof add>) => {
+    listeners.added++;
+    add(...args);
+  };
+  page.removeEventListener = (...args: Parameters<typeof remove>) => {
+    listeners.removed++;
+    remove(...args);
+  };
   return {
     listeners,
     show(state: "visible" | "hidden") {
@@ -435,7 +445,9 @@ describe("loadBuildings: a page in the background", () => {
     const pending = loadBuildings(AREA, { resumeDelayMs: 0 });
     const isSettled = settled(pending);
     // Every source failed, yet there is no error: the load waits for the page.
-    await vi.waitFor(() => expect(calls("overpass")).toHaveLength(OVERPASS_ENDPOINTS.length));
+    await vi.waitFor(() => {
+      expect(calls("overpass")).toHaveLength(OVERPASS_ENDPOINTS.length);
+    });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(isSettled()).toBe(false);
     const before = fetchMock.mock.calls.length;
@@ -446,7 +458,7 @@ describe("loadBuildings: a page in the background", () => {
     expect(loaded.source).toBe("tiles");
     expect(loaded.buildings.features.map((f) => f.properties.heightM)).toEqual([10, 20, 30]);
     // The second round asked the tiles only.
-    expect(fetchMock.mock.calls.slice(before).map(([url]) => kindOf(String(url)))).toEqual([
+    expect(fetchMock.mock.calls.slice(before).map(([url]) => kindOf(requestUrl(url)))).toEqual([
       "tile",
       "tile",
       "tile",
@@ -460,7 +472,9 @@ describe("loadBuildings: a page in the background", () => {
     const page = fakePage("hidden");
     everythingCutOff();
     const pending = loadBuildings(AREA, { resumeDelayMs: 0 });
-    await vi.waitFor(() => expect(calls("overpass")).toHaveLength(OVERPASS_ENDPOINTS.length));
+    await vi.waitFor(() => {
+      expect(calls("overpass")).toHaveLength(OVERPASS_ENDPOINTS.length);
+    });
 
     everythingBack();
     page.show("visible");
@@ -475,13 +489,15 @@ describe("loadBuildings: a page in the background", () => {
       throw new TypeError("Load failed");
     };
     const pending = failure(loadBuildings(AREA, { resumeDelayMs: 0 }));
-    await vi.waitFor(() => expect(calls("overpass")).toHaveLength(OVERPASS_ENDPOINTS.length));
+    await vi.waitFor(() => {
+      expect(calls("overpass")).toHaveLength(OVERPASS_ENDPOINTS.length);
+    });
 
     tiles = cutOff; // still no network after coming back
     page.show("visible");
     const error = await pending;
     expect(error).toBeInstanceOf(BuildingsUnavailableError);
-    expect((error as BuildingsUnavailableError).attempts.map((a) => a.source)).toEqual([
+    expect(instanceOf(error, BuildingsUnavailableError).attempts.map((a) => a.source)).toEqual([
       "tiles",
       "api",
       "overpass",
@@ -517,7 +533,9 @@ describe("loadBuildings: a page in the background", () => {
     everythingCutOff();
     const controller = new AbortController();
     const pending = failure(loadBuildings(AREA, { signal: controller.signal, resumeDelayMs: 0 }));
-    await vi.waitFor(() => expect(calls("overpass")).toHaveLength(OVERPASS_ENDPOINTS.length));
+    await vi.waitFor(() => {
+      expect(calls("overpass")).toHaveLength(OVERPASS_ENDPOINTS.length);
+    });
     const before = fetchMock.mock.calls.length;
 
     controller.abort();
@@ -620,7 +638,9 @@ describe("loadBuildings: time budget", () => {
 
     let error: unknown;
     // (`fresh` only to keep IndexedDB out of a fake-timer test.)
-    void loadBuildings(AREA, { fresh: true }).catch((e) => (error = e));
+    void loadBuildings(AREA, { fresh: true }).catch((e: unknown) => {
+      error = e;
+    });
 
     // 0–4 s: the tile index. 4–16 s: the tiles.
     await vi.advanceTimersByTimeAsync(3_999);
@@ -642,11 +662,11 @@ describe("loadBuildings: time budget", () => {
     await vi.advanceTimersByTimeAsync(1);
 
     expect(error).toBeInstanceOf(BuildingsUnavailableError);
-    const { attempts } = error as BuildingsUnavailableError;
-    expect(attempts.map(({ source, error: e }) => [source, (e as { kind: string }).kind])).toEqual([
-      ["tiles", "timeout"],
-      ["api", "timeout"],
-      ["overpass", "timeout"],
+    const { attempts } = instanceOf(error, BuildingsUnavailableError);
+    expect(attempts.map(({ source, error: e }) => [source, e])).toMatchObject([
+      ["tiles", { kind: "timeout" }],
+      ["api", { kind: "timeout" }],
+      ["overpass", { kind: "timeout" }],
     ]);
     expect(attempts.map((attempt) => attempt.ms)).toEqual([16_000, 8_000, 4_000]);
     expect(calls("overpass")).toHaveLength(1);
@@ -659,7 +679,9 @@ describe("loadBuildings: time budget", () => {
     api = hang;
     overpass = hang;
     let error: unknown;
-    void loadBuildings(AREA, { fresh: true }).catch((e) => (error = e));
+    void loadBuildings(AREA, { fresh: true }).catch((e: unknown) => {
+      error = e;
+    });
 
     await vi.advanceTimersByTimeAsync(8_000);
     // Overpass: its first endpoint's usual 12 s, then the next one with the rest.
@@ -676,7 +698,9 @@ describe("loadBuildings: time budget", () => {
     tiles = respond("x", 500);
     const error = await failure(loadBuildings(AREA, { fresh: true, budgetMs: 1_000 }));
     expect(error).toBeInstanceOf(BuildingsUnavailableError);
-    expect((error as BuildingsUnavailableError).attempts.map((a) => a.source)).toEqual(["tiles"]);
+    expect(instanceOf(error, BuildingsUnavailableError).attempts.map((a) => a.source)).toEqual([
+      "tiles",
+    ]);
     expect(calls("api")).toHaveLength(0);
     expect(calls("overpass")).toHaveLength(0);
   });

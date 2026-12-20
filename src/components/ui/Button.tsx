@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import type { ButtonHTMLAttributes, JSX, ReactNode, Ref } from "react";
 
 /**
  * - "primary": the one main action — an ink pill.
@@ -46,7 +46,7 @@ export function Button({
   type = "button",
   children,
   ...props
-}: ButtonProps) {
+}: ButtonProps): JSX.Element {
   const s = SIZES[size];
   return (
     <button

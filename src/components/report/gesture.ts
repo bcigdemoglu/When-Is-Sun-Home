@@ -133,6 +133,14 @@ export function gestureInput(
     x: event.clientX,
     y: event.clientY,
     time: event.timeStamp,
-    pointerType: event.pointerType,
+    ...(event.pointerType !== undefined ? { pointerType: event.pointerType } : {}),
   };
+}
+
+/**
+ * Capture the pointer where the platform can (jsdom and some older browsers
+ * have no pointer capture; the drag then simply ends at the element's edge).
+ */
+export function capturePointer(element: Element, pointerId: number): void {
+  if ("setPointerCapture" in element) element.setPointerCapture(pointerId);
 }

@@ -2,12 +2,24 @@
  * Small building blocks shared by the report's sections: context, skeletons,
  * the tooltip, the state legend and state-coloured SVG fills.
  */
-import { createContext, useContext, useId, type CSSProperties, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  type CSSProperties,
+  type JSX,
+  type ReactNode,
+} from "react";
 
 import { SunState, type SunStateCode } from "@/lib/types";
 
 import { REPORT_SECTIONS, type ReportSection } from "./sections";
 import { stateMeta } from "./states";
+
+/** Whether a slot was given something to show (React renders nothing for these values). */
+export function isShown(node: ReactNode): boolean {
+  return node !== undefined && node !== null && node !== false && node !== "";
+}
 
 // ─── Context ───────────────────────────────────────────────────────────────
 
@@ -17,7 +29,7 @@ export interface ReportContextValue {
   /** `id` of the shared SVG hatch pattern (out-of-view texture). */
   hatchId: string;
   /** The shell's control to share one section (see `SunReportProps.renderSectionShare`). */
-  renderSectionShare?: (section: ReportSection) => ReactNode;
+  renderSectionShare?: ((section: ReportSection) => ReactNode) | undefined;
 }
 
 export const ReportContext = createContext<ReportContextValue>({
@@ -30,7 +42,7 @@ export function useReport(): ReportContextValue {
 }
 
 /** The shared `<pattern>`; rendered once per report in a zero-size SVG. */
-export function HatchDefs({ id }: { id: string }) {
+export function HatchDefs({ id }: { id: string }): JSX.Element {
   return (
     <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
       <defs>
@@ -51,7 +63,7 @@ export function HatchDefs({ id }: { id: string }) {
 // ─── Skeletons ─────────────────────────────────────────────────────────────
 
 /** A block placeholder; give it the exact size of what it stands in for. */
-export function SkeletonBlock({ className = "" }: { className?: string }) {
+export function SkeletonBlock({ className = "" }: { className?: string }): JSX.Element {
   return (
     <div
       aria-hidden="true"
@@ -62,7 +74,13 @@ export function SkeletonBlock({ className = "" }: { className?: string }) {
 }
 
 /** An inline placeholder that occupies exactly one line of the surrounding text. */
-export function SkeletonText({ width, className = "" }: { width: string; className?: string }) {
+export function SkeletonText({
+  width,
+  className = "",
+}: {
+  width: string;
+  className?: string;
+}): JSX.Element {
   return (
     <span
       aria-hidden="true"
@@ -101,7 +119,7 @@ export function ChartTooltip({
   containerWidth,
   containerHeight,
   children,
-}: ChartTooltipProps) {
+}: ChartTooltipProps): JSX.Element {
   const width = Math.min(TOOLTIP_WIDTH, Math.max(120, containerWidth));
   const left = Math.min(Math.max(0, x - width / 2), Math.max(0, containerWidth - width));
   const style: CSSProperties = { left, width, bottom: containerHeight - y + 14 };
@@ -123,9 +141,10 @@ export function StateSwatch({
   state,
   className = "",
 }: {
-  state: SunStateCode;
+  /** A SunStateCode, as the analysis stores it (an unknown code is drawn as night). */
+  state: number;
   className?: string;
-}) {
+}): JSX.Element {
   const meta = stateMeta(state);
   return (
     <span
@@ -147,7 +166,7 @@ export function StateLegend({
   /** Override the default label of a state. */
   labels?: Partial<Record<SunStateCode, string>>;
   className?: string;
-}) {
+}): JSX.Element {
   return (
     <ul className={`flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-ink-2 ${className}`}>
       {states.map((state) => (
@@ -173,7 +192,7 @@ export function StateRect({
   y: number;
   width: number;
   height: number;
-}) {
+}): JSX.Element | null {
   const { hatchId } = useReport();
   if (!(width > 0 && height > 0)) return null;
   return (
@@ -187,7 +206,7 @@ export function StateRect({
 }
 
 /** A short line sample for legends of line charts. */
-export function LineKey({ color, width = 2 }: { color: string; width?: number }) {
+export function LineKey({ color, width = 2 }: { color: string; width?: number }): JSX.Element {
   return (
     <svg width="16" height="8" aria-hidden="true" className="shrink-0">
       <line x1="1" y1="4" x2="15" y2="4" stroke={color} strokeWidth={width} strokeLinecap="round" />
@@ -202,9 +221,10 @@ export function LineKey({ color, width = 2 }: { color: string; width?: number })
  * right after the section's title; nothing for an id that is not one of
  * `REPORT_SECTIONS`, or when the shell offers no such control.
  */
-export function SectionShare({ id }: { id: string | undefined }) {
+export function SectionShare({ id }: { id: string | undefined }): JSX.Element | null {
   const { renderSectionShare } = useReport();
-  const section = id ? REPORT_SECTIONS.find((candidate) => candidate.id === id) : undefined;
+  const section =
+    id !== undefined ? REPORT_SECTIONS.find((candidate) => candidate.id === id) : undefined;
   if (!section || !renderSectionShare) return null;
   return <>{renderSectionShare(section)}</>;
 }
@@ -220,11 +240,11 @@ export function SectionTitle({
   aside,
 }: {
   /** The section element's id (see `REPORT_SECTIONS`). */
-  id?: string;
+  id?: string | undefined;
   headingId: string;
   title: ReactNode;
   aside?: ReactNode;
-}) {
+}): JSX.Element {
   return (
     <header className="flex min-h-[22px] items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-1">
@@ -233,13 +253,19 @@ export function SectionTitle({
         </h2>
         <SectionShare id={id} />
       </div>
-      {aside && <div className="shrink-0 text-xs font-medium text-ink-2">{aside}</div>}
+      {isShown(aside) && <div className="shrink-0 text-xs font-medium text-ink-2">{aside}</div>}
     </header>
   );
 }
 
 /** Small caps label above a figure. */
-export function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function Eyebrow({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}): JSX.Element {
   return (
     <p
       className={`text-[11px]/[14px] font-semibold tracking-[0.08em] text-ink-2 uppercase ${className}`}
@@ -287,7 +313,7 @@ export function ReportCard({
   footnoteLines = 1,
   busy = false,
   children,
-}: ReportCardProps) {
+}: ReportCardProps): JSX.Element {
   const headingId = useId();
   return (
     <section
@@ -312,7 +338,7 @@ export function ReportCard({
         </p>
       )}
       {children}
-      {footnote && (
+      {isShown(footnote) && (
         <p className="mt-3 text-xs/4 text-ink-3" style={{ minHeight: footnoteLines * 16 }}>
           {footnote}
         </p>
@@ -322,7 +348,7 @@ export function ReportCard({
 }
 
 /** A suffix inside a value line, set smaller and quieter than the figure. */
-export function ValueUnit({ children }: { children: ReactNode }) {
+export function ValueUnit({ children }: { children: ReactNode }): JSX.Element {
   return (
     <span className="text-[15px] leading-none font-normal tracking-normal text-ink-2">
       {" "}
@@ -337,7 +363,13 @@ export type GlyphName =
   "sun" | "shade" | "hill" | "night" | "out" | "loading" | "warning" | "chevron";
 
 /** 20 px line icons, 1.5 px stroke, drawn in the current text colour. */
-export function Glyph({ name, className = "" }: { name: GlyphName; className?: string }) {
+export function Glyph({
+  name,
+  className = "",
+}: {
+  name: GlyphName;
+  className?: string;
+}): JSX.Element {
   return (
     <svg
       viewBox="0 0 24 24"

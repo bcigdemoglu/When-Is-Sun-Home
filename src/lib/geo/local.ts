@@ -87,6 +87,16 @@ export function bearingDeg(x: number, y: number): number {
 export type Ring = ArrayLike<ArrayLike<number>>;
 
 /**
+ * Element `i` of an array. `i` must be in bounds, and a broken invariant
+ * throws rather than turning into NaN arithmetic. Allocates nothing.
+ */
+function at<T>(items: ArrayLike<T>, i: number): T {
+  const item = items[i];
+  if (item === undefined) throw new RangeError(`No element ${i} in an array of ${items.length}`);
+  return item;
+}
+
+/**
  * Even-odd (ray casting) test: is the point strictly inside the ring?
  * The ring may be open or closed (first vertex repeated at the end); its
  * winding order does not matter. Points exactly on the boundary may land on
@@ -96,10 +106,12 @@ export function pointInRing(x: number, y: number, ring: Ring): boolean {
   let inside = false;
   const n = ring.length;
   for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xi = ring[i][0];
-    const yi = ring[i][1];
-    const xj = ring[j][0];
-    const yj = ring[j][1];
+    const pi = at(ring, i);
+    const pj = at(ring, j);
+    const xi = at(pi, 0);
+    const yi = at(pi, 1);
+    const xj = at(pj, 0);
+    const yj = at(pj, 1);
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
@@ -119,10 +131,10 @@ export function pointInFlatRing(
 ): boolean {
   let inside = false;
   for (let i = start, j = end - 1; i < end; j = i++) {
-    const xi = coords[2 * i];
-    const yi = coords[2 * i + 1];
-    const xj = coords[2 * j];
-    const yj = coords[2 * j + 1];
+    const xi = at(coords, 2 * i);
+    const yi = at(coords, 2 * i + 1);
+    const xj = at(coords, 2 * j);
+    const yj = at(coords, 2 * j + 1);
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
@@ -133,9 +145,9 @@ export function pointInFlatRing(
  * rings are holes. A point inside a hole is NOT inside the polygon.
  */
 export function pointInPolygon(x: number, y: number, rings: ArrayLike<Ring>): boolean {
-  if (rings.length === 0 || !pointInRing(x, y, rings[0])) return false;
+  if (rings.length === 0 || !pointInRing(x, y, at(rings, 0))) return false;
   for (let r = 1; r < rings.length; r++) {
-    if (pointInRing(x, y, rings[r])) return false;
+    if (pointInRing(x, y, at(rings, r))) return false;
   }
   return true;
 }
@@ -147,7 +159,7 @@ export function pointInMultiPolygon(
   polygons: ArrayLike<ArrayLike<Ring>>,
 ): boolean {
   for (let p = 0; p < polygons.length; p++) {
-    if (pointInPolygon(x, y, polygons[p])) return true;
+    if (pointInPolygon(x, y, at(polygons, p))) return true;
   }
   return false;
 }

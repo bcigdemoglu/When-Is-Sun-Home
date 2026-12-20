@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type JSX } from "react";
 import { SavedPlaces } from "@/components/places/SavedPlaces";
 import {
   canReadClipboard,
@@ -29,7 +29,10 @@ const currentSpot = () => {
 };
 
 /** Whether the clipboard can be read does not change while the page is open. */
-const subscribeToNothing = () => () => {};
+function stopListeningToNothing(): void {
+  // Nothing was subscribed to.
+}
+const subscribeToNothing = () => stopListeningToNothing;
 const cannotPasteOnServer = () => false;
 
 /**
@@ -45,7 +48,7 @@ function pasteListingLink(): void {
 
 interface StartIntroProps {
   /** "Enter an address": hand over to the search experience. */
-  onEnterAddress(): void;
+  onEnterAddress: () => void;
 }
 
 /**
@@ -54,8 +57,8 @@ interface StartIntroProps {
  * Location is asked for only when the button is tapped, and every way it can
  * fail is explained right here, next to the way round it.
  */
-export function StartIntro({ onEnterAddress }: StartIntroProps) {
-  const { state, locate } = useGeolocation(
+export function StartIntro({ onEnterAddress }: StartIntroProps): JSX.Element {
+  const geolocation = useGeolocation(
     (spot, accuracyM) => {
       pinSpot(spot);
       if (accuracyM !== null && accuracyM > IMPRECISE_ACCURACY_M) {
@@ -65,6 +68,7 @@ export function StartIntro({ onEnterAddress }: StartIntroProps) {
     // A fix that arrives after the person picked a place some other way is not wanted.
     { getContext: currentSpot },
   );
+  const { state } = geolocation;
   const locating = state.status === "locating";
   const canPaste = useSyncExternalStore(subscribeToNothing, canReadClipboard, cannotPasteOnServer);
 
@@ -84,7 +88,9 @@ export function StartIntro({ onEnterAddress }: StartIntroProps) {
           variant="primary"
           size="lg"
           className="w-full"
-          onClick={locate}
+          onClick={() => {
+            geolocation.locate();
+          }}
           disabled={locating}
           aria-busy={locating}
         >
@@ -125,11 +131,11 @@ export function StartIntro({ onEnterAddress }: StartIntroProps) {
 
 interface StartExtrasProps {
   /** Open a saved or recent place. */
-  onOpen(entry: PlaceEntry): void;
+  onOpen: (entry: PlaceEntry) => void;
 }
 
 /** Below the two buttons: places looked at before, and a quiet way to just see what this does. */
-export function StartExtras({ onOpen }: StartExtrasProps) {
+export function StartExtras({ onOpen }: StartExtrasProps): JSX.Element {
   return (
     <div>
       <SavedPlaces activeId={null} onOpen={onOpen} />
@@ -138,7 +144,9 @@ export function StartExtras({ onOpen }: StartExtrasProps) {
         <button
           type="button"
           className="font-medium text-accent underline decoration-1 underline-offset-4 hover:decoration-2"
-          onClick={() => pinNamedPlace(EXAMPLE_PLACE)}
+          onClick={() => {
+            pinNamedPlace(EXAMPLE_PLACE);
+          }}
         >
           See an example
         </button>

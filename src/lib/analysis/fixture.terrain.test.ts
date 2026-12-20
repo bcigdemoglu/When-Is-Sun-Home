@@ -9,8 +9,15 @@ import { describe, expect, test } from "vitest";
 import { toLocalMeters } from "@/lib/geo/local";
 import { loadPacificHeights, PACIFIC_HEIGHTS } from "@/lib/horizon/testing";
 import { elevationAt } from "@/lib/terrain/elevation";
-import { loadPacificHeightsTerrain } from "@/lib/terrain/testing";
-import { SunState, TERRAIN_BLOCKER, type Observer, type YearAnalysis } from "@/lib/types";
+import { at } from "@/lib/arrays";
+import { defined, loadPacificHeightsTerrain } from "@/lib/terrain/testing";
+import {
+  SunState,
+  TERRAIN_BLOCKER,
+  type DaySummary,
+  type Observer,
+  type YearAnalysis,
+} from "@/lib/types";
 
 import {
   analyzeDay,
@@ -23,6 +30,11 @@ import {
 } from "./index";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Minutes of a day lost to the ground; `analyzeYear` always fills it in. */
+function terrainBlockedOf(day: DaySummary): number {
+  return defined(day.terrainBlockedMinutes, `terrainBlockedMinutes of ${day.date}`);
+}
 
 function timeIt<T>(run: () => T, repeats = 7): { result: T; firstMs: number; bestMs: number } {
   let start = performance.now();
@@ -69,22 +81,27 @@ describe("Pacific Heights fixture with terrain, end to end", () => {
         expect(day.sunMinutes + day.blockedMinutes + day.outOfViewMinutes).toBe(
           day.daylightMinutes,
         );
-        expect(day.terrainBlockedMinutes!).toBeGreaterThanOrEqual(0);
-        expect(day.terrainBlockedMinutes!).toBeLessThanOrEqual(day.blockedMinutes);
-        expect(day.sunMinutes).toBeLessThanOrEqual(open.days[day.dayIndex].sunMinutes);
+        expect(day.terrainBlockedMinutes).toBeGreaterThanOrEqual(0);
+        expect(day.terrainBlockedMinutes).toBeLessThanOrEqual(day.blockedMinutes);
+        expect(day.sunMinutes).toBeLessThanOrEqual(at(open.days, day.dayIndex).sunMinutes);
       }
     }
     expect(flat.days.every((day) => day.terrainBlockedMinutes === 0)).toBe(true);
     expect(hillyHorizon.observerHeightM).toBe(1);
     // Cell by cell: analyzeYear is exactly classifySun over the grid.
     for (let i = 0; i < hilly.state.length; i++) {
-      const expected = classifySun(grid.azimuthDeg[i], grid.altitudeDeg[i], hillyHorizon, observer);
+      const expected = classifySun(
+        at(grid.azimuthDeg, i),
+        at(grid.altitudeDeg, i),
+        hillyHorizon,
+        observer,
+      );
       if (hilly.state[i] !== expected)
         throw new Error(`cell ${i}: ${hilly.state[i]} vs ${expected}`);
     }
   });
 
-  test("monthly sun hours with and without terrain (printed)", () => {
+  test("monthly sun hours with and without terrain (printed)", async ({ annotate }) => {
     const pin = toLocalMeters(terrain.near.origin, place);
     const ground = elevationAt(terrain.near, pin.x, pin.y);
     const terrainBins = Array.from(hillyHorizon.blockerIndex).filter(
@@ -94,55 +111,64 @@ describe("Pacific Heights fixture with terrain, end to end", () => {
     const terrainHours = (year: YearAnalysis, month: number) =>
       year.days
         .filter((day) => Number(day.date.slice(5, 7)) === month + 1)
-        .reduce((sum, day) => sum + day.terrainBlockedMinutes!, 0) / 60;
+        .reduce((sum, day) => sum + terrainBlockedOf(day), 0) / 60;
     const lines = [
       `Pacific Heights (${place.lat}, ${place.lng}), yard observer at ${observer.heightM} m, 2026, 5-minute steps`,
       `ground at the pin: ${ground.toFixed(1)} m above sea level; skyline mean ${mean(flatHorizon.elevationDeg).toFixed(1)}° flat → ` +
         `${mean(hillyHorizon.elevationDeg).toFixed(1)}° with terrain; ground is the skyline in ${terrainBins}/720 directions`,
       "month  daylight h/day | flat ground: sun h/day  share | with terrain: sun h/day  share  lost to hills h/day | change",
       ...MONTHS.map((name, m) => {
-        const a = flat.months[m];
-        const b = hilly.months[m];
+        const a = at(flat.months, m);
+        const b = at(hilly.months, m);
         return (
           `${name}    ${a.avgDaylightHours.toFixed(2).padStart(14)} | ${a.avgSunHours.toFixed(2).padStart(22)}  ` +
           `${((100 * a.avgSunHours) / a.avgDaylightHours).toFixed(0).padStart(4)}% | ${b.avgSunHours.toFixed(2).padStart(23)}  ` +
-          `${((100 * b.avgSunHours) / b.avgDaylightHours).toFixed(0).padStart(4)}%  ${(terrainHours(hilly, m) / b.dayCount).toFixed(2).padStart(19)} | ` +
-          `${(b.avgSunHours - a.avgSunHours >= 0 ? "+" : "") + (b.avgSunHours - a.avgSunHours).toFixed(2)}`
+          `${((100 * b.avgSunHours) / b.avgDaylightHours).toFixed(0).padStart(4)}%  ${(terrainHours(hilly, m) / b.dayCount).toFixed(2).padStart(19)} | ${
+            (b.avgSunHours - a.avgSunHours >= 0 ? "+" : "") +
+            (b.avgSunHours - a.avgSunHours).toFixed(2)
+          }`
         );
       }),
       `year   ${(flat.annual.totalDaylightHours / 365).toFixed(2).padStart(14)} | ${flat.annual.avgSunHoursPerDay.toFixed(2).padStart(22)}  ` +
         `${(100 * flat.annual.sunFraction).toFixed(0).padStart(4)}% | ${hilly.annual.avgSunHoursPerDay.toFixed(2).padStart(23)}  ` +
         `${(100 * hilly.annual.sunFraction).toFixed(0).padStart(4)}%  ` +
-        `${(hilly.days.reduce((s, d) => s + d.terrainBlockedMinutes!, 0) / 60 / 365).toFixed(2).padStart(19)} | ` +
-        `${(hilly.annual.avgSunHoursPerDay - flat.annual.avgSunHoursPerDay >= 0 ? "+" : "") + (hilly.annual.avgSunHoursPerDay - flat.annual.avgSunHoursPerDay).toFixed(2)}`,
+        `${(hilly.days.reduce((s, d) => s + terrainBlockedOf(d), 0) / 60 / 365).toFixed(2).padStart(19)} | ${
+          (hilly.annual.avgSunHoursPerDay - flat.annual.avgSunHoursPerDay >= 0 ? "+" : "") +
+          (hilly.annual.avgSunHoursPerDay - flat.annual.avgSunHoursPerDay).toFixed(2)
+        }`,
       `totals: ${flat.annual.totalSunHours.toFixed(0)} h (flat) vs ${hilly.annual.totalSunHours.toFixed(0)} h (terrain) of ${flat.annual.totalDaylightHours.toFixed(0)} h daylight`,
     ];
-    console.log(lines.join("\n"));
+    await annotate(lines.join("\n"));
 
     // The pin is on a ridge: the ground is plausible, and terrain makes a real
     // difference to the answer in at least some months.
     expect(ground).toBeGreaterThan(80);
     expect(ground).toBeLessThan(110);
     const largestMonthlyChange = Math.max(
-      ...MONTHS.map((_, m) => Math.abs(hilly.months[m].avgSunHours - flat.months[m].avgSunHours)),
+      ...MONTHS.map((_, m) =>
+        Math.abs(at(hilly.months, m).avgSunHours - at(flat.months, m).avgSunHours),
+      ),
     );
     expect(largestMonthlyChange).toBeGreaterThan(0.1);
   });
 
   test("the day view and instant lookups agree with the terrain year", () => {
     for (const dayIndex of [14, 171, 354]) {
-      const date = hilly.days[dayIndex].date;
+      const date = at(hilly.days, dayIndex).date;
       const fine = analyzeDay(place, date, timeZone, hillyHorizon, observer);
       const edges = 2 * Math.max(fine.windows.length, 1);
-      expect(Math.abs(fine.sunMinutes - hilly.days[dayIndex].sunMinutes), date).toBeLessThanOrEqual(
-        5 * edges,
-      );
+      expect(
+        Math.abs(fine.sunMinutes - at(hilly.days, dayIndex).sunMinutes),
+        date,
+      ).toBeLessThanOrEqual(5 * edges);
       // Sunrise / sunset markers line up with the daylight samples (same 0° definition).
       const daylight = fine.samples.filter((s) => s.state !== SunState.Night);
-      expect(Math.abs(daylight[0].minute - fine.sunriseMinute!)).toBeLessThanOrEqual(0.5);
-      expect(
-        Math.abs(daylight[daylight.length - 1].minute + 1 - fine.sunsetMinute!),
-      ).toBeLessThanOrEqual(0.5);
+      const sunrise = defined(fine.sunriseMinute, "sunrise");
+      const sunset = defined(fine.sunsetMinute, "sunset");
+      expect(Math.abs(at(daylight, 0).minute - sunrise)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(at(daylight, daylight.length - 1).minute + 1 - sunset)).toBeLessThanOrEqual(
+        0.5,
+      );
     }
     // Wherever the terrain year says Blocked, an instant lookup names a blocker of the right kind.
     let checked = 0;
@@ -151,24 +177,23 @@ describe("Pacific Heights fixture with terrain, end to end", () => {
       if (hilly.state[i] !== SunState.Blocked) continue;
       const instant = sunInstantAt(
         place,
-        hilly.days[354].date,
+        at(hilly.days, 354).date,
         (slot + 0.5) * 5,
         timeZone,
         hillyHorizon,
         observer,
       );
       if (instant.state !== SunState.Blocked) continue; // float32 knife edge
-      expect(instant.blocker!.kind).toBe(
-        instant.blocker!.buildingIndex === TERRAIN_BLOCKER ? "terrain" : "building",
-      );
-      expect(instant.blocker!.elevationDeg).toBeGreaterThan(instant.altitudeDeg);
+      const blocker = defined(instant.blocker, "the blocker");
+      expect(blocker.kind).toBe(blocker.buildingIndex === TERRAIN_BLOCKER ? "terrain" : "building");
+      expect(blocker.elevationDeg).toBeGreaterThan(instant.altitudeDeg);
       checked++;
     }
     expect(checked).toBeGreaterThan(5);
   });
 
-  test("performance budgets with terrain", () => {
-    console.log(
+  test("performance budgets with terrain", async ({ annotate }) => {
+    await annotate(
       [
         "timings (ms): first call / best repeat",
         `  computeSunYearGrid (${grid.azimuthDeg.length} samples): ${gridRun.firstMs.toFixed(1)} / ${gridRun.bestMs.toFixed(1)}`,

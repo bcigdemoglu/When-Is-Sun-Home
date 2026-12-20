@@ -36,11 +36,11 @@ function focused(page: Page): Promise<string> {
   return page.evaluate(() => {
     const element = document.activeElement;
     if (!element || element === document.body) return "(nothing)";
-    const label =
-      element.getAttribute("aria-label") ??
-      (element.id ? document.querySelector(`label[for="${element.id}"]`)?.textContent : null) ??
-      element.textContent ??
-      "";
+    const labelText =
+      element.id !== ""
+        ? document.querySelector(`label[for="${element.id}"]`)?.textContent
+        : undefined;
+    const label = element.getAttribute("aria-label") ?? labelText ?? element.textContent;
     return label.replace(/\s+/g, " ").trim().slice(0, 60);
   });
 }
@@ -52,7 +52,11 @@ function focused(page: Page): Promise<string> {
  */
 async function expectFocusTrappedIn(page: Page, dialog: Locator, presses = 10): Promise<void> {
   const visited = new Set<string>();
-  for (const key of [...Array(presses).fill("Tab"), ...Array(presses).fill("Shift+Tab")]) {
+  const keys = [
+    ...Array.from({ length: presses }, () => "Tab"),
+    ...Array.from({ length: presses }, () => "Shift+Tab"),
+  ];
+  for (const key of keys) {
     await page.keyboard.press(key);
     const where = await dialog.evaluate((element) => {
       const active = document.activeElement;
@@ -279,7 +283,8 @@ test.describe("Accessibility basics", () => {
       stops.push(await focused(page));
       // Whatever has the focus can be seen: on screen, and not underneath something else.
       const visible = await page.evaluate(() => {
-        const element = document.activeElement as HTMLElement;
+        const element = document.activeElement;
+        if (!(element instanceof HTMLElement)) return false;
         const box = element.getBoundingClientRect();
         const x = box.left + box.width / 2;
         const y = box.top + box.height / 2;
@@ -375,7 +380,8 @@ test.describe("Accessibility basics", () => {
     // The grabber looks slim but its hit area reaches above the sheet's edge: 44 px in all.
     const hitArea = await app.sheetHandle.evaluate((button) => {
       const own = button.getBoundingClientRect().height;
-      const extra = Number.parseFloat(getComputedStyle(button, "::before").height) || 0;
+      const before = Number.parseFloat(getComputedStyle(button, "::before").height);
+      const extra = Number.isNaN(before) ? 0 : before;
       return own + extra;
     });
     expect(hitArea).toBeGreaterThanOrEqual(44);
@@ -469,7 +475,7 @@ test.describe("Accessibility basics", () => {
       await search.type("pacific");
       await expect(search.option(/^2140 Pacific Avenue, San Francisco/)).toBeVisible();
       await page.keyboard.press("Escape");
-      if (!(await search.list.count())) await page.keyboard.press("Escape");
+      if ((await search.list.count()) === 0) await page.keyboard.press("Escape");
       await places.open();
       await expect(places.saved.getByText("No saved places yet.")).toBeVisible();
     });

@@ -13,6 +13,11 @@ export const REVERSE_GEOCODE_DELAY_MS = 400;
 let pendingLookup: { controller: AbortController; timer: ReturnType<typeof setTimeout> } | null =
   null;
 
+/** True if the place carries a label worth keeping (an empty one counts as none). */
+function hasName(place: Place): place is Place & { name: string } {
+  return place.name !== undefined && place.name !== "";
+}
+
 function cancelLookup(): void {
   if (!pendingLookup) return;
   clearTimeout(pendingLookup.timer);
@@ -30,8 +35,7 @@ function cancelLookup(): void {
  */
 export function pinSpot(spot: LatLng): void {
   cancelLookup();
-  const { setPlace } = useSettings.getState();
-  setPlace({ lat: spot.lat, lng: spot.lng });
+  useSettings.getState().setPlace({ lat: spot.lat, lng: spot.lng });
   const pinned = useSettings.getState().place;
   if (pinned) lookUpName(pinned);
 }
@@ -52,10 +56,10 @@ function lookUpName(pinned: Place): void {
   const timer = setTimeout(() => {
     reverseGeocode(pinned, { signal: controller.signal })
       .then((name) => {
-        if (!name || controller.signal.aborted) return;
+        if (name === null || name === "" || controller.signal.aborted) return;
         const current = useSettings.getState().place;
         if (
-          current &&
+          current !== null &&
           current.lat === pinned.lat &&
           current.lng === pinned.lng &&
           current.name === undefined
@@ -81,13 +85,13 @@ export function pinNamedPlace(place: Place, observer?: Observer): void {
   cancelLookup();
   const settings = useSettings.getState();
   if (observer) settings.setObserver(observer);
-  settings.setPlace(place.name ? { lat: place.lat, lng: place.lng, name: place.name } : place);
+  settings.setPlace(hasName(place) ? { lat: place.lat, lng: place.lng, name: place.name } : place);
 }
 
 /** Whatever the search experience hands over: named places as they are, bare spots looked up. */
 export function openSelection(selection: PlaceSelection): void {
   const { place, observer } = selection;
-  if (place.name) {
+  if (hasName(place)) {
     pinNamedPlace(place, observer);
     return;
   }

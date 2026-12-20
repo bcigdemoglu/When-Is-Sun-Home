@@ -40,11 +40,16 @@ function subscribeToOnline(onChange: () => void): () => void {
     window.removeEventListener("offline", onChange);
   };
 }
-const getOnline = () => (typeof navigator === "undefined" ? true : navigator.onLine !== false);
+// No navigator, or an engine without `onLine`: assume online, never block the search.
+const getOnline = () =>
+  typeof navigator === "undefined" || !("onLine" in navigator) || navigator.onLine;
 const getServerOnline = () => true;
 
 /** Whether the clipboard can be read does not change while the page is open. */
-const subscribeToNothing = () => () => {};
+function stopListeningToNothing(): void {
+  // Nothing was subscribed to.
+}
+const subscribeToNothing = () => stopListeningToNothing;
 const getServerCanPaste = () => false;
 
 export interface SearchControllerOptions {
@@ -102,8 +107,6 @@ export function useSearchController({
   // Only the two lists: nothing else in the store re-renders the search.
   const saved = usePlaces((state) => state.saved);
   const recent = usePlaces((state) => state.recent);
-  const removeRecent = usePlaces((state) => state.removeRecent);
-  const clearRecents = usePlaces((state) => state.clearRecents);
 
   const online = useSyncExternalStore(subscribeToOnline, getOnline, getServerOnline);
 
@@ -160,21 +163,22 @@ export function useSearchController({
   // house, open it — once per pasted link; otherwise the list is there to
   // choose from.
   useEffect(() => {
-    if (!thorough || !listed || lookup.status !== "ready") return;
+    if (!thorough || lookup.status !== "ready") return;
     if (!settleListingLink(listed.key)) return;
     const match = lookup.match;
     if (!match) return;
     const { lat, lng, name } = match;
-    onPick({ place: name ? { lat, lng, name } : { lat, lng }, source: "search" });
-    if (match.approximate) showToast(approximateMessage(match.label));
+    onPick({
+      place: name !== undefined && name !== "" ? { lat, lng, name } : { lat, lng },
+      source: "search",
+    });
+    if (match.approximate === true) showToast(approximateMessage(match.label));
   });
 
   // The highlight belongs to the query it was made for.
   const [highlight, setHighlight] = useState<{ key: string; query: string } | null>(null);
   const active =
-    highlight && highlight.query === q
-      ? (rows.find((row) => row.key === highlight.key) ?? null)
-      : null;
+    highlight?.query === q ? (rows.find((row) => row.key === highlight.key) ?? null) : null;
 
   const activate = (row: SearchRow) => {
     switch (row.kind) {
@@ -207,7 +211,12 @@ export function useSearchController({
       case "suggestion": {
         const { lat, lng, name } = row.suggestion;
         if (row.coordinates) onPick({ place: { lat, lng }, source: "coordinates" });
-        else onPick({ place: name ? { lat, lng, name } : { lat, lng }, source: "search" });
+        else {
+          onPick({
+            place: name !== undefined && name !== "" ? { lat, lng, name } : { lat, lng },
+            source: "search",
+          });
+        }
         break;
       }
     }
@@ -218,7 +227,10 @@ export function useSearchController({
     const index = active ? rows.indexOf(active) : -1;
     const next =
       index < 0 ? (delta > 0 ? 0 : rows.length - 1) : (index + delta + rows.length) % rows.length;
-    const key = rows[next].key;
+    const row = rows[next];
+    // Unreachable: `next` is an index into the non-empty `rows`.
+    if (row === undefined) return;
+    const { key } = row;
     setHighlight({ key, query: q });
     const element = document.getElementById(optionId(key));
     if (element && typeof element.scrollIntoView === "function") {
@@ -226,7 +238,9 @@ export function useSearchController({
     }
   };
 
-  const remove = (entry: PlaceEntry) => removeRecent(entry.id);
+  const remove = (entry: PlaceEntry) => {
+    usePlaces.getState().removeRecent(entry.id);
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): boolean => {
     // Leave keys alone while an IME is composing text.
@@ -310,13 +324,17 @@ export function useSearchController({
         if (active?.key !== key) setHighlight({ key, query: q });
       },
       onRemoveRecent: remove,
-      onClearRecents: clearRecents,
+      onClearRecents: () => {
+        usePlaces.getState().clearRecents();
+      },
       onRetry: thorough ? lookup.retry : search.retry,
     },
     activeOptionId: active ? optionId(active.key) : undefined,
     announcement,
     onKeyDown,
-    resetActive: () => setHighlight(null),
+    resetActive: () => {
+      setHighlight(null);
+    },
     noteInput: (previous, next) => {
       if (arrivedWhole(previous, next)) armListingLink(next);
     },

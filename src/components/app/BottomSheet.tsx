@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type JSX,
   type ReactNode,
   type Ref,
 } from "react";
@@ -58,9 +59,9 @@ interface BottomSheetProps {
   /** Space to keep free above the sheet at full, px (the search pill). */
   topInset: number;
   /** The sheet came to rest: how much of it is showing, and at which detent. */
-  onSettle?(visibleHeight: number, detent: Detent): void;
+  onSettle?: (visibleHeight: number, detent: Detent) => void;
   /** The peek height changed (the header was measured again). */
-  onPeekChange?(peek: number): void;
+  onPeekChange?: (peek: number) => void;
 }
 
 /** Scrolling has stopped once no scroll event arrived for this long, ms. */
@@ -91,7 +92,7 @@ export function BottomSheet({
   topInset,
   onSettle,
   onPeekChange,
-}: BottomSheetProps) {
+}: BottomSheetProps): JSX.Element {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -131,24 +132,32 @@ export function BottomSheet({
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
-    const measure = () => setViewport(scroller.clientHeight);
+    const measure = () => {
+      setViewport(scroller.clientHeight);
+    };
     measure();
     if (typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, []);
   // … and the header that defines the peek.
   useEffect(() => {
     const handle = handleRef.current;
     const headerElement = headerRef.current;
     if (!handle || !headerElement) return;
-    const measure = () => setHeaderHeight(handle.offsetHeight + headerElement.offsetHeight);
+    const measure = () => {
+      setHeaderHeight(handle.offsetHeight + headerElement.offsetHeight);
+    };
     measure();
     if (typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(measure);
     observer.observe(headerElement);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, [sheetKey]);
 
   const peek = metrics.peek;
@@ -257,12 +266,12 @@ export function BottomSheet({
   };
   useImperativeHandle(ref, () => ({ snapTo, isMeasured: () => latest.current.measured }));
 
-  const style = sheet
-    ? ({
+  const style: CSSProperties | undefined = sheet
+    ? {
         "--sheet-peek": `${metrics.peek}px`,
         "--sheet-half": `${metrics.half}px`,
         "--sheet-gap": `${metrics.gap}px`,
-      } as CSSProperties)
+      }
     : undefined;
 
   const atFull = detent === "full";
@@ -293,7 +302,7 @@ export function BottomSheet({
             // Until the first measurement the sheet would sit where the CSS defaults put it.
             style={{ visibility: measured ? "visible" : "hidden" }}
           >
-            {sheet.fabs && (
+            {sheet.fabs !== undefined && sheet.fabs !== null && (
               <div className={`sheet-fabs ${atFull ? "sheet-fabs-away" : ""}`} inert={atFull}>
                 {sheet.fabs}
               </div>
@@ -308,7 +317,9 @@ export function BottomSheet({
                   next === "peek" ? "Collapse the sheet to show the map" : "Expand the sheet"
                 }
                 aria-expanded={detent !== "peek"}
-                onClick={() => snapTo(next)}
+                onClick={() => {
+                  snapTo(next);
+                }}
               >
                 <span aria-hidden="true" className="h-[5px] w-9 rounded-full bg-line" />
               </button>

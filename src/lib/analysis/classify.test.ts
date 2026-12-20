@@ -7,6 +7,7 @@ import { computeHorizonProfile, horizonElevationAt } from "@/lib/horizon/profile
 import { buildingFromLocal, collectionOf, rect } from "@/lib/horizon/testing";
 import { sunPositionAt } from "@/lib/solar/position";
 import { elevationGridFrom } from "@/lib/terrain/elevation";
+import { defined } from "@/lib/terrain/testing";
 import { SunState, TERRAIN_BLOCKER, type LatLng, type Observer } from "@/lib/types";
 
 import { classifySun, isInViewCone, sunInstantAt } from "./classify";
@@ -184,10 +185,11 @@ describe("sunInstantAt", () => {
     expect(instant.state).toBe(SunState.Blocked);
     expect(instant.altitudeDeg).toBeCloseTo(28.8, 0);
     expect(instant.blocker).toBeDefined();
-    expect(instant.blocker!.buildingIndex).toBe(0);
-    expect(instant.blocker!.distanceM).toBeCloseTo(10, 1);
-    expect(instant.blocker!.elevationDeg).toBeCloseTo(71.565, 1);
-    expect(instant.blocker!.elevationDeg).toBeGreaterThan(instant.altitudeDeg);
+    const blocker = defined(instant.blocker, "the blocker");
+    expect(blocker.buildingIndex).toBe(0);
+    expect(blocker.distanceM).toBeCloseTo(10, 1);
+    expect(blocker.elevationDeg).toBeCloseTo(71.565, 1);
+    expect(blocker.elevationDeg).toBeGreaterThan(instant.altitudeDeg);
 
     // Without building data the same moment is sunny.
     expect(sunInstantAt(SF, "2026-12-21", 12 * 60 + 8, ZONE, null, yard()).state).toBe(
@@ -222,18 +224,20 @@ describe("sunInstantAt", () => {
     expect(morning.altitudeDeg).toBeLessThan(5);
     expect(morning.state).toBe(SunState.Blocked);
     expect(morning.blocker).toBeDefined();
-    expect(morning.blocker!.kind).toBe("terrain");
-    expect(morning.blocker!.buildingIndex).toBe(TERRAIN_BLOCKER);
-    expect(morning.blocker!.distanceM).toBeGreaterThan(500);
-    expect(morning.blocker!.elevationDeg).toBeGreaterThan(morning.altitudeDeg);
+    const ridge = defined(morning.blocker, "the morning blocker");
+    expect(ridge.kind).toBe("terrain");
+    expect(ridge.buildingIndex).toBe(TERRAIN_BLOCKER);
+    expect(ridge.distanceM).toBeGreaterThan(500);
+    expect(ridge.elevationDeg).toBeGreaterThan(morning.altitudeDeg);
 
     // 10:00: the sun (azimuth ≈ 148°, 22° up) is behind the tower (27° there):
     // a building blocker.
     const behindTower = sunInstantAt(SF, "2026-12-21", 10 * 60, ZONE, horizon, yard());
     expect(Math.abs(behindTower.azimuthDeg - 148)).toBeLessThan(2);
     expect(behindTower.state).toBe(SunState.Blocked);
-    expect(behindTower.blocker!.kind).toBe("building");
-    expect(behindTower.blocker!.buildingIndex).toBe(1);
+    const tower = defined(behindTower.blocker, "the 10:00 blocker");
+    expect(tower.kind).toBe("building");
+    expect(tower.buildingIndex).toBe(1);
 
     // classifySun itself needs nothing new: terrain is just part of the skyline.
     expect(classifySun(morning.azimuthDeg, morning.altitudeDeg, horizon, yard())).toBe(
@@ -243,7 +247,7 @@ describe("sunInstantAt", () => {
 
   test("building blockers are labelled as such", () => {
     const instant = sunInstantAt(SF, "2026-12-21", 12 * 60 + 8, ZONE, wallHorizon, yard());
-    expect(instant.blocker!.kind).toBe("building");
+    expect(defined(instant.blocker, "the blocker").kind).toBe("building");
   });
 
   test("out of view for a window facing away", () => {

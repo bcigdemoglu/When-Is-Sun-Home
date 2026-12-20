@@ -26,11 +26,11 @@ export interface Playback {
   playing: boolean;
   mode: PlayMode;
   /** Start (or resume) the animation. Leaves "live" mode. */
-  play(): void;
+  play: () => void;
   /** Stop the animation. Safe to call when it is not running. */
-  pause(): void;
-  toggle(): void;
-  setMode(mode: PlayMode): void;
+  pause: () => void;
+  toggle: () => void;
+  setMode: (mode: PlayMode) => void;
 }
 
 /**
@@ -123,9 +123,15 @@ export function usePlayback(input: PlaybackInput): Playback {
   return {
     playing,
     mode,
-    play: () => setPlaying(true),
-    pause: () => setPlaying(false),
-    toggle: () => setPlaying((value) => !value),
+    play: () => {
+      setPlaying(true);
+    },
+    pause: () => {
+      setPlaying(false);
+    },
+    toggle: () => {
+      setPlaying((value) => !value);
+    },
     setMode,
   };
 }

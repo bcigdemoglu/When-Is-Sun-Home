@@ -352,16 +352,25 @@ test.describe("Search", () => {
     page,
     isPhone,
   }) => {
-    interface SlowGeolocation {
-      __answerLocation?: (latitude: number, longitude: number) => void;
-    }
     await page.addInitScript(() => {
       navigator.geolocation.getCurrentPosition = (onSuccess) => {
-        (window as unknown as SlowGeolocation).__answerLocation = (latitude, longitude) =>
+        window.__answerLocation = (latitude, longitude) => {
           onSuccess({
-            coords: { latitude, longitude, accuracy: 10 },
+            // The whole shape the app may read; this callback runs in the page, so it is written out here.
+            coords: {
+              latitude,
+              longitude,
+              accuracy: 10,
+              altitude: null,
+              altitudeAccuracy: null,
+              heading: null,
+              speed: null,
+              toJSON: () => ({ latitude, longitude }),
+            },
             timestamp: Date.now(),
-          } as GeolocationPosition);
+            toJSON: () => ({ latitude, longitude }),
+          });
+        };
       };
     });
     await app.open();
@@ -377,7 +386,7 @@ test.describe("Search", () => {
     }
     await search.expectClosed();
 
-    await page.evaluate(() => (window as unknown as SlowGeolocation).__answerLocation?.(40.7, -74));
+    await page.evaluate(() => window.__answerLocation?.(40.7, -74));
     await app.expectStartScreen();
     await expect(page).not.toHaveURL(/lat=/);
     await expect(app.pin).toHaveCount(0);

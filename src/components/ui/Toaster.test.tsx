@@ -64,13 +64,17 @@ describe("Toaster", () => {
     act(() => {
       dialog.setAttribute("open", "");
     });
-    await waitFor(() => expect(dialog.querySelector("[data-toaster]")).not.toBeNull());
+    await waitFor(() => {
+      expect(dialog.querySelector("[data-toaster]")).not.toBeNull();
+    });
     expect(dialog.querySelector("[data-toaster]")).toHaveAttribute("data-in-modal");
 
     act(() => {
       dialog.removeAttribute("open");
     });
-    await waitFor(() => expect(dialog.querySelector("[data-toaster]")).toBeNull());
+    await waitFor(() => {
+      expect(dialog.querySelector("[data-toaster]")).toBeNull();
+    });
     expect(screen.getByRole("status")).not.toHaveAttribute("data-in-modal");
     dialog.remove();
   });
@@ -80,7 +84,8 @@ describe("Toaster", () => {
     act(() => {
       showToast("Link copied");
     });
-    const pill = screen.getByText("Link copied").parentElement!;
+    const pill = screen.getByText("Link copied").parentElement;
+    if (pill === null) throw new Error("The toast's text has no pill around it");
     expect(pill.className).toContain("bg-ink");
     expect(pill.className).toContain("opacity-100");
     expect(pill.className).not.toMatch(/bg-ink\/|backdrop-blur/);

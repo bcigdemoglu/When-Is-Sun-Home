@@ -105,7 +105,9 @@ test.describe("Satellite view", () => {
     page,
   }) => {
     // Satellite was chosen on an earlier visit.
-    await page.addInitScript((key) => localStorage.setItem(key, "1"), STORAGE_KEY);
+    await page.addInitScript((key) => {
+      localStorage.setItem(key, "1");
+    }, STORAGE_KEY);
     const seen = watchRequests(page);
     await app.openPlace(PLACE);
     const satellite = satelliteButton(page);
@@ -236,7 +238,9 @@ test.describe("Satellite view", () => {
     await expect(tiltButton(page)).toHaveAttribute("aria-pressed", "true");
 
     // Remembered as on from a place that has photos: here the normal map is drawn.
-    await page.evaluate((key) => localStorage.setItem(key, "1"), STORAGE_KEY);
+    await page.evaluate((key) => {
+      localStorage.setItem(key, "1");
+    }, STORAGE_KEY);
     await page.reload();
     await app.waitForAnswer();
     await expect(satelliteButton(page)).toBeEnabled({ timeout: 15_000 });

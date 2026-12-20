@@ -65,7 +65,7 @@ function subscribe(listener: () => void): () => void {
 
 const getTopModal = (): HTMLDialogElement | null => {
   const top = stack[stack.length - 1];
-  return top && top.isConnected ? top : null;
+  return top?.isConnected === true ? top : null;
 };
 const getServerTopModal = (): HTMLDialogElement | null => null;
 

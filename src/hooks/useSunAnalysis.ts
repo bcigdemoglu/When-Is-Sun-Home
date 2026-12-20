@@ -115,8 +115,12 @@ function useTerrainHold(terrainKey: string | null, waiting: boolean): boolean {
   const holding = waiting && terrainKey !== null && releasedKey !== terrainKey;
   useEffect(() => {
     if (!holding) return;
-    const timer = setTimeout(() => setReleasedKey(terrainKey), TERRAIN_HOLD_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+      setReleasedKey(terrainKey);
+    }, TERRAIN_HOLD_MS);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [holding, terrainKey]);
   return holding;
 }
@@ -193,7 +197,7 @@ export function useSunAnalysis(): SunAnalysis | null {
   }, [lat, lng, date, minuteOfDay, timeZone, horizon, observer]);
 
   const containingIndex = horizon ? horizon.containingBuildingIndex : -1;
-  const blockerIndex = instant && instant.blocker ? instant.blocker.buildingIndex : -1;
+  const blockerIndex = instant?.blocker ? instant.blocker.buildingIndex : -1;
   const pinBuildingId = buildingIdAt(measured, containingIndex);
   const blockerBuildingId = buildingIdAt(measured, blockerIndex);
 

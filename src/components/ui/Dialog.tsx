@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, type JSX, type ReactNode, type RefObject } from "react";
 import { CloseIcon } from "./icons";
 
 interface DialogProps {
   open: boolean;
   /** Asked to close: Escape, a tap on the backdrop, or the close button. */
-  onClose(): void;
+  onClose: () => void;
   title: string;
   /**
    * - "sheet": a bottom sheet on phones, a centred card on desktop.
@@ -30,7 +30,7 @@ export function Dialog({
   variant = "sheet",
   anchorRef,
   children,
-}: DialogProps) {
+}: DialogProps): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 

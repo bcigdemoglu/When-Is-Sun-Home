@@ -2,10 +2,13 @@
 import { renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
+import type { PlaceSummary } from "@/lib/types";
 import type { Settings } from "../schema";
+import type * as storeModule from "../store";
+import type * as syncModule from "../urlSync";
 
-type StoreModule = typeof import("../store");
-type SyncModule = typeof import("../urlSync");
+type StoreModule = typeof storeModule;
+type SyncModule = typeof syncModule;
 
 const KEY = "sun-home:v2";
 const SAFARI_LIMIT = 100;
@@ -27,7 +30,9 @@ let replaceState: MockInstance<History["replaceState"]>;
 let callTimes: number[];
 
 /** Sets the address bar behind the spy's back (test setup is not app behaviour). */
-const setUrl = (url: string) => History.prototype.replaceState.call(window.history, null, "", url);
+const setUrl = (url: string) => {
+  History.prototype.replaceState.call(window.history, null, "", url);
+};
 const href = () => location.pathname + location.search + location.hash;
 const setVisibility = (state: DocumentVisibilityState) =>
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
@@ -36,11 +41,36 @@ const setVisibility = (state: DocumentVisibilityState) =>
 function maxCallsInAnyWindow(times: number[], windowMs: number): number {
   let worst = 0;
   let start = 0;
-  for (let end = 0; end < times.length; end++) {
-    while (times[end] - times[start] >= windowMs) start++;
+  for (const [end, time] of times.entries()) {
+    // Never passes `end`: a call is always inside a window that ends with it.
+    while (time - at(times, start) >= windowMs) start++;
     worst = Math.max(worst, end - start + 1);
   }
   return worst;
+}
+
+/** `list[index]`, failing the test at once when it is not there. */
+function at<T>(list: readonly T[], index: number): T {
+  const value = list[index];
+  if (value === undefined) throw new RangeError(`no element ${String(index)} in the list`);
+  return value;
+}
+
+/** A summary that must have decoded; fails the test otherwise. */
+function decoded(summary: PlaceSummary | null): PlaceSummary {
+  if (summary === null) throw new Error("the summary did not decode");
+  return summary;
+}
+
+/** The time between each call and the one before it. */
+function gaps(times: readonly number[]): number[] {
+  const result: number[] = [];
+  let previous: number | null = null;
+  for (const time of times) {
+    if (previous !== null) result.push(time - previous);
+    previous = time;
+  }
+  return result;
 }
 
 beforeEach(async () => {
@@ -164,7 +194,7 @@ describe("startUrlSync", () => {
   test("settled numbers are written to the address bar, and removed when they no longer apply", async () => {
     const { decodeSummaryParam, encodeSummaryParam } = await import("../urlCodec");
     const s = "1.1t1i401u9.00011p3a3j3h3i3f2e0d0000.2p2z3a3n3x423z3q3f322s2m";
-    const summary = decodeSummaryParam(s, 2026)!;
+    const summary = decoded(decodeSummaryParam(s, 2026));
     expect(encodeSummaryParam(summary)).toBe(s);
 
     setUrl(`/${STORED_QUERY}`);
@@ -192,10 +222,9 @@ describe("startUrlSync", () => {
 
   test("no summary is written when there is no place", async () => {
     const { decodeSummaryParam } = await import("../urlCodec");
-    const summary = decodeSummaryParam(
-      "1.1t1i401u9.00011p3a3j3h3i3f2e0d0000.2p2z3a3n3x423z3q3f322s2m",
-      2026,
-    )!;
+    const summary = decoded(
+      decodeSummaryParam("1.1t1i401u9.00011p3a3j3h3i3f2e0d0000.2p2z3a3n3x423z3q3f322s2m", 2026),
+    );
     setUrl("/");
     store.hydrateSettings();
     sync.startUrlSync();
@@ -274,9 +303,8 @@ describe("startUrlSync", () => {
     const worst = maxCallsInAnyWindow(callTimes, SAFARI_WINDOW_MS);
     expect(worst).toBeLessThanOrEqual(sync.URL_SYNC_MAX_CALLS_PER_WINDOW);
     expect(worst).toBeLessThan(SAFARI_LIMIT / 3);
-    for (let i = 1; i < callTimes.length; i++) {
-      expect(callTimes[i] - callTimes[i - 1]).toBeGreaterThanOrEqual(sync.URL_SYNC_MIN_INTERVAL_MS);
-    }
+    for (const gap of gaps(callTimes))
+      expect(gap).toBeGreaterThanOrEqual(sync.URL_SYNC_MIN_INTERVAL_MS);
     // nothing was lost: the address bar ends on the final state
     expect(href()).toBe("/?t=0059");
   });
@@ -324,9 +352,7 @@ describe("startUrlSync", () => {
 
     expect(callTimes.length).toBeGreaterThan(10);
     expect(maxCallsInAnyWindow(callTimes, SAFARI_WINDOW_MS)).toBeLessThanOrEqual(30);
-    for (let i = 1; i < callTimes.length; i++) {
-      expect(callTimes[i] - callTimes[i - 1]).toBeGreaterThanOrEqual(400);
-    }
+    for (const gap of gaps(callTimes)) expect(gap).toBeGreaterThanOrEqual(400);
     expect(location.search).toBe(
       `?t=${String(Math.floor(minute / 60)).padStart(2, "0")}${String(minute % 60).padStart(2, "0")}`,
     );
@@ -342,9 +368,7 @@ describe("startUrlSync", () => {
     vi.advanceTimersByTime(60_000);
     // 10 s of updates at ≥ 400 ms spacing
     expect(callTimes.length).toBeLessThanOrEqual(27);
-    for (let i = 1; i < callTimes.length; i++) {
-      expect(callTimes[i] - callTimes[i - 1]).toBeGreaterThanOrEqual(400);
-    }
+    for (const gap of gaps(callTimes)) expect(gap).toBeGreaterThanOrEqual(400);
     expect(href()).toBe("/?t=1639");
   });
 
@@ -515,7 +539,12 @@ describe("startUrlSync", () => {
 describe("useUrlSync", () => {
   test("works under StrictMode (double-invoked effects) without doubling the calls", () => {
     store.hydrateSettings();
-    const { unmount } = renderHook(() => sync.useUrlSync(), { wrapper: StrictMode });
+    const { unmount } = renderHook(
+      () => {
+        sync.useUrlSync();
+      },
+      { wrapper: StrictMode },
+    );
 
     store.useSettings.getState().setMinuteOfDay(600);
     vi.advanceTimersByTime(400);
@@ -549,8 +578,12 @@ describe("useUrlSync", () => {
 
   test("two mounted instances do not double the writes", () => {
     store.hydrateSettings();
-    renderHook(() => sync.useUrlSync());
-    renderHook(() => sync.useUrlSync());
+    renderHook(() => {
+      sync.useUrlSync();
+    });
+    renderHook(() => {
+      sync.useUrlSync();
+    });
     store.useSettings.getState().setMinuteOfDay(600);
     vi.advanceTimersByTime(5000);
     expect(replaceState).toHaveBeenCalledTimes(1);

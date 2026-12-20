@@ -133,7 +133,9 @@ export class ErrorGuard {
     const report = (text: string) => {
       if (!this.expected.some((pattern) => pattern.test(text))) this.problems.push(text);
     };
-    page.on("pageerror", (error) => report(`pageerror: ${error.message}`));
+    page.on("pageerror", (error) => {
+      report(`pageerror: ${error.message}`);
+    });
     page.on("console", (message) => {
       if (message.type() !== "error") return;
       report(`console.error: ${message.text()} (${message.location().url})`);
@@ -283,7 +285,7 @@ export class NominatimMock {
  * and the map's own (the buildings it draws in view).
  */
 export class BuildingDataMock {
-  private held: (() => void)[] = [];
+  private readonly held: (() => void)[] = [];
   private holding = false;
   private failing = false;
 
@@ -329,7 +331,7 @@ export class BuildingDataMock {
  * once (see `mockFlatTerrain`), so reports read "… and the hills around".
  */
 export class TerrainMock {
-  private held: (() => void)[] = [];
+  private readonly held: (() => void)[] = [];
   private holding = false;
   private failing = false;
 
@@ -589,14 +591,15 @@ export const test = base.extend<Options & Fixtures>({
   ) => {
     const contexts: BrowserContext[] = [];
     await use(async () => {
+      // An option the project leaves unset is left out, as the default context does.
       const context = await browser.newContext({
-        baseURL,
         viewport,
-        userAgent,
-        deviceScaleFactor,
         isMobile,
         hasTouch,
-        locale,
+        ...(baseURL === undefined ? {} : { baseURL }),
+        ...(userAgent === undefined ? {} : { userAgent }),
+        ...(deviceScaleFactor === undefined ? {} : { deviceScaleFactor }),
+        ...(locale === undefined ? {} : { locale }),
       });
       contexts.push(context);
       const page = await context.newPage();

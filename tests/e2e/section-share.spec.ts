@@ -8,6 +8,7 @@ import type { Page } from "@playwright/test";
 import { FIXTURE_QUERY, expect, test } from "./fixtures";
 import { mockTreesHouseBuildings } from "./helpers/mockMapData";
 import { stubNativeShare } from "./pages/share";
+import { nth } from "./helpers/present";
 
 /**
  * 2124 NE 36th Ave, Portland (the Trees tab's mocked house): there the Trees
@@ -22,10 +23,13 @@ const GAP_BELOW_TABS = 12;
 /** The section's top and the jump tabs' bottom edge, px from the top of the screen. */
 async function sectionUnderTabs(page: Page, id: string) {
   return page.evaluate((sectionId) => {
-    const section = document.getElementById(sectionId)!.getBoundingClientRect();
-    const tabs = document
-      .querySelector('nav[aria-label="Report sections"]')!
-      .getBoundingClientRect();
+    const sectionElement = document.getElementById(sectionId);
+    const tabsElement = document.querySelector('nav[aria-label="Report sections"]');
+    if (sectionElement === null || tabsElement === null) {
+      throw new Error(`No section ${sectionId} or no jump tabs on the page`);
+    }
+    const section = sectionElement.getBoundingClientRect();
+    const tabs = tabsElement.getBoundingClientRect();
     return { top: Math.round(section.top), tabsBottom: Math.round(tabs.bottom) };
   }, id);
 }
@@ -94,7 +98,7 @@ test.describe("Section share", () => {
     await report.show(button);
     await button.tap();
     await expect.poll(() => share.shared()).toHaveLength(1);
-    const [shared] = await share.shared();
+    const shared = nth(await share.shared(), 0);
     expect(shared.title).toBe("Trees at Elm St backyard");
     expect(shared.text).toBe("Street trees, backyard canopy and the trees around Elm St backyard:");
     const link = new URL(shared.url ?? "");
@@ -107,7 +111,7 @@ test.describe("Section share", () => {
     await report.show(sunHours);
     await sunHours.tap();
     await expect.poll(() => share.shared()).toHaveLength(2);
-    const second = (await share.shared())[1];
+    const second = nth(await share.shared(), 1);
     expect(second.title).toBe("Elm St backyard: 6.4 h of direct sun a day");
     expect(new URL(second.url ?? "").hash).toBe("#sun-hours");
   });

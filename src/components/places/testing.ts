@@ -18,18 +18,29 @@ export function summaryOf(monthlySunHours: number[]): PlaceSummary {
   let total = 0;
   let best = 0;
   let worst = 0;
-  monthlySunHours.forEach((hours, month) => {
-    total += hours * DAYS[month];
-    if (hours > monthlySunHours[best]) best = month;
-    if (hours < monthlySunHours[worst]) worst = month;
-  });
+  let bestHours = -Infinity;
+  let worstHours = Infinity;
+  for (const [month, hours] of monthlySunHours.entries()) {
+    const days = DAYS[month];
+    if (days === undefined) throw new RangeError(`No month ${String(month)}`);
+    total += hours * days;
+    // Strict comparisons: the first month wins a tie, as before.
+    if (hours > bestHours) {
+      best = month;
+      bestHours = hours;
+    }
+    if (hours < worstHours) {
+      worst = month;
+      worstHours = hours;
+    }
+  }
   return {
     year: 2026,
     avgSunHoursPerDay: Math.round((total / 365) * 10) / 10,
     sunFraction: Math.round((total / (12 * 365)) * 100) / 100,
     totalSunHours: Math.round(total),
     monthlySunHours,
-    monthlyDaylightHours: Array(12).fill(12),
+    monthlyDaylightHours: Array.from({ length: 12 }, () => 12),
     bestMonth: best,
     worstMonth: worst,
   };

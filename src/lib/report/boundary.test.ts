@@ -26,22 +26,25 @@ function runtimeImports(file: string): string[] {
   const source = fs.readFileSync(file, "utf8");
   const found: string[] = [];
   const pattern = /(?:^|\n)\s*(import|export)\s+(type\s+)?([^;]*?)\s+from\s+["']([^"']+)["']/g;
-  for (const match of source.matchAll(pattern)) {
-    if (match[2]) continue;
+  for (const [, , typeOnly, clause, specifier] of source.matchAll(pattern)) {
+    if (typeOnly !== undefined) continue;
+    // Both groups are required by the pattern; the check only tells TypeScript so.
+    if (clause === undefined || specifier === undefined) continue;
     // `import { type A, type B }` only: erased as well.
-    const names = match[3].replace(/[{}\s]/g, "");
+    const names = clause.replace(/[{}\s]/g, "");
     if (
-      match[3].includes("{") &&
+      clause.includes("{") &&
       names
         .split(",")
         .filter(Boolean)
         .every((name) => name.startsWith("type"))
     )
       continue;
-    found.push(match[4]);
+    found.push(specifier);
   }
-  for (const match of source.matchAll(/(?:^|\n)\s*import\s+["']([^"']+)["']/g))
-    found.push(match[1]);
+  for (const [, specifier] of source.matchAll(/(?:^|\n)\s*import\s+["']([^"']+)["']/g)) {
+    if (specifier !== undefined) found.push(specifier);
+  }
   return found;
 }
 
@@ -50,15 +53,14 @@ describe("the server report's imports", () => {
     const seen = new Set<string>();
     const queue = ENTRIES.map((entry) => path.join(SRC, entry));
     const client: string[] = [];
-    while (queue.length) {
-      const file = queue.pop() as string;
+    for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
       if (seen.has(file)) continue;
       seen.add(file);
       if (/^\s*["']use client["']/.test(fs.readFileSync(file, "utf8")))
         client.push(path.relative(SRC, file));
       for (const specifier of runtimeImports(file)) {
         const target = resolveImport(file, specifier);
-        if (target) queue.push(target);
+        if (target !== null) queue.push(target);
       }
     }
     expect(seen.size).toBeGreaterThan(20);

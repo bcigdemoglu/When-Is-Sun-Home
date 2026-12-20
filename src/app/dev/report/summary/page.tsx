@@ -5,7 +5,7 @@
  * frame as wide as the phone sheet's content (358 px). Real engine output.
  */
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, type JSX } from "react";
 
 import { SunSummaryHeader } from "@/components/report/SummaryHeader";
 import type { SunSummaryHeaderProps } from "@/components/report/types";
@@ -87,7 +87,7 @@ const CASES: Case[] = [
   },
 ];
 
-export default function SummaryStatesPage() {
+export default function SummaryStatesPage(): JSX.Element {
   const fixture = useFixtureBuildings(true);
   return (
     <div className="min-h-screen bg-page text-ink">
@@ -121,7 +121,7 @@ function StateCase({ item, collection }: { item: Case; collection: BuildingColle
     if (!buildings) return null;
     return analyzeScenarioDay(scenario, unshaded ? null : skylineFor(scenario, buildings));
   }, [scenario, buildings, unshaded]);
-  const waiting = item.skeleton || !result;
+  const waiting = item.skeleton === true || result === null;
   return (
     <SunSummaryHeader
       date={scenario.date}

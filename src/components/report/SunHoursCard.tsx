@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from "react";
 
 import { Segmented } from "@/components/ui/Segmented";
 import type { DayAnalysis, YearAnalysis } from "@/lib/types";
@@ -20,6 +20,7 @@ import {
   reduceGesture,
   type GestureInput,
 } from "./gesture";
+import { at } from "./guards";
 import { dayIndexInYear, moveSelection, type MonthSpan } from "./heatmap";
 import { useElementSize, type ElementSize } from "./hooks";
 import type { ReportModel } from "./model";
@@ -70,15 +71,21 @@ export function hoursAxisMax(maxHours: number): number {
  * averages (bars against that month's daylight) or every single day (a line
  * against the daylight curve). One axis either way: hours.
  */
-export function SunHoursCard({ year, model, day, date, onSelectDateTime }: SunHoursCardProps) {
+export function SunHoursCard({
+  year,
+  model,
+  day,
+  date,
+  onSelectDateTime,
+}: SunHoursCardProps): JSX.Element {
   const { hour12 } = useReport();
   const [view, setView] = useState<View>("months");
-  const [sizeRef, size] = useElementSize<HTMLDivElement>();
+  const [sizeRef, size] = useElementSize();
   const [activeMonth, setActiveMonth] = useState<number | null>(null);
   const [hoverDay, setHoverDay] = useState<{ day: number; floating: boolean } | null>(null);
 
   const parts = parseIsoDate(date);
-  const selectedMonth = year && parts && parts.year === year.year ? parts.month : null;
+  const selectedMonth = year && parts?.year === year.year ? parts.month : null;
   const selectedDay = year ? dayIndexInYear(year, date) : null;
   const ready = year !== null && model !== null;
 
@@ -88,7 +95,7 @@ export function SunHoursCard({ year, model, day, date, onSelectDateTime }: SunHo
     value = <SkeletonText width="9rem" />;
     detail = <SkeletonText width="13rem" />;
   } else if (view === "months") {
-    const month = model.details[activeMonth ?? selectedMonth ?? model.best?.month ?? 0];
+    const month = at(model.details, activeMonth ?? selectedMonth ?? model.best?.month ?? 0);
     value = (
       <>
         {formatHours(month.avgSunHours)} h<ValueUnit>a day in {month.longLabel}</ValueUnit>
@@ -98,11 +105,11 @@ export function SunHoursCard({ year, model, day, date, onSelectDateTime }: SunHo
   } else {
     // The selected day reads like every other card; a previewed day reads from the grid.
     const shownIndex = hoverDay?.day ?? selectedDay ?? 0;
-    const totals = dayTotals(year, day, date, shownIndex) ?? year.days[shownIndex];
+    const totals = dayTotals(year, day, date, shownIndex) ?? at(year.days, shownIndex);
     value = (
       <>
         {formatDuration(totals.sunMinutes)}
-        <ValueUnit>on {formatDate(year.days[shownIndex].date, { weekday: true })}</ValueUnit>
+        <ValueUnit>on {formatDate(at(year.days, shownIndex).date, { weekday: true })}</ValueUnit>
       </>
     );
     detail =
@@ -180,7 +187,7 @@ export function SunHoursCard({ year, model, day, date, onSelectDateTime }: SunHo
               />
               Shaded
             </li>
-            {model?.details.some((month) => month.avgOutOfViewHours > 0.05) && (
+            {model?.details.some((month) => month.avgOutOfViewHours > 0.05) === true && (
               <li className="flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
@@ -245,7 +252,9 @@ function MonthBars({
   const [floating, setFloating] = useState(false);
   const max = Math.max(1, ...details.map((month) => month.avgDaylightHours));
   const activeMonth = active !== null ? (details[active] ?? null) : null;
-  const leave = (month: number) => () => onActive(active === month ? null : active);
+  const leave = (month: number) => () => {
+    onActive(active === month ? null : active);
+  };
 
   return (
     <>
@@ -268,9 +277,9 @@ function MonthBars({
               className="group flex min-w-0 flex-1 cursor-pointer flex-col items-center rounded-md px-px focus-visible:outline-2 focus-visible:outline-accent"
               aria-pressed={selected}
               aria-label={`${month.longLabel}: ${formatHours(month.avgSunHours)} hours of direct sun per day, out of ${formatHours(month.avgDaylightHours)} hours of daylight; ${formatHours(month.avgShadedHours)} hours in shade`}
-              onClick={() =>
-                onSelectDateTime(dateInMonth(date, year.year, month.month), undefined, "months")
-              }
+              onClick={() => {
+                onSelectDateTime(dateInMonth(date, year.year, month.month), undefined, "months");
+              }}
               onPointerEnter={(event) => {
                 // Only a mouse hovers; a finger passing over (scrolling) must not change the reading.
                 if (isFingerPointer(event)) return;
@@ -406,7 +415,8 @@ function DayLine({
 
   const chart = useMemo(() => {
     let maxDaylight = 0;
-    for (const day of year.days) maxDaylight = Math.max(maxDaylight, day.daylightMinutes / 60);
+    for (const summary of year.days)
+      maxDaylight = Math.max(maxDaylight, summary.daylightMinutes / 60);
     const max = hoursAxisMax(maxDaylight);
     const xOf = (dayIndex: number) => plotX + ((dayIndex + 0.5) / year.dayCount) * plotWidth;
     const yOf = (hours: number) => plotY + plotHeight * (1 - hours / max);
@@ -415,12 +425,12 @@ function DayLine({
     let daylight = "";
     let shadeTop = "";
     let shadeBottom = "";
-    year.days.forEach((day, i) => {
+    year.days.forEach((summary, i) => {
       const x = xOf(i).toFixed(1);
-      const sunY = yOf(day.sunMinutes / 60).toFixed(1);
+      const sunY = yOf(summary.sunMinutes / 60).toFixed(1);
       sun += `${i === 0 ? "M" : "L"}${x} ${sunY}`;
-      daylight += `${i === 0 ? "M" : "L"}${x} ${yOf(day.daylightMinutes / 60).toFixed(1)}`;
-      shadeTop += `${i === 0 ? "M" : "L"}${x} ${yOf((day.sunMinutes + day.blockedMinutes) / 60).toFixed(1)}`;
+      daylight += `${i === 0 ? "M" : "L"}${x} ${yOf(summary.daylightMinutes / 60).toFixed(1)}`;
+      shadeTop += `${i === 0 ? "M" : "L"}${x} ${yOf((summary.sunMinutes + summary.blockedMinutes) / 60).toFixed(1)}`;
       shadeBottom = `L${x} ${sunY}${shadeBottom}`;
     });
     const last = year.dayCount - 1;
@@ -440,11 +450,12 @@ function DayLine({
     const fraction = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0;
     return Math.min(year.dayCount - 1, Math.max(0, Math.floor(fraction * year.dayCount)));
   };
-  const preview = (event: PointerEvent<SVGRectElement>) =>
+  const preview = (event: PointerEvent<SVGRectElement>) => {
     onHover({
       day: dayFromEvent(event),
       floating: !isFingerPointer(event),
     });
+  };
 
   // Reading vs choosing, as on the heat map: a moving finger previews, a tap
   // (or a mouse click) selects the day, a vertical move is the page scrolling.
@@ -468,7 +479,7 @@ function DayLine({
   };
   const onPointerUp = (event: PointerEvent<SVGRectElement>) => {
     if (step("up", event) === "tap") {
-      onSelectDateTime(year.days[dayFromEvent(event)].date, undefined, "days");
+      onSelectDateTime(at(year.days, dayFromEvent(event)).date, undefined, "days");
     }
     if (isFingerPointer(event)) onHover(null);
   };
@@ -493,7 +504,8 @@ function DayLine({
 
   const hovered = hover ? year.days[hover.day] : null;
   // In the tooltip the selected day reads like every other card.
-  const hoveredTotals = (hover && dayTotals(year, day, date, hover.day)) || hovered || year.days[0];
+  const hoveredTotals =
+    (hover ? dayTotals(year, day, date, hover.day) : null) ?? hovered ?? at(year.days, 0);
   const selected = selectedDay !== null ? year.days[selectedDay] : null;
 
   return (

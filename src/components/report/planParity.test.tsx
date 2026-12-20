@@ -35,17 +35,15 @@ describe("the Property fetch plan", () => {
     const { result } = renderHook(() => useProperty(HOUSE, true), { wrapper });
     await waitFor(
       () => {
-        const states = Object.entries(result.current).filter(
-          ([key]) => key !== "retry" && key !== "inCity",
-        );
-        expect(states.every(([, value]) => (value as { state: string }).state !== "loading")).toBe(
-          true,
-        );
+        // Every part's state (the flag and the retry function are not parts).
+        const { retry: _retry, inCity: _inCity, ...parts } = result.current;
+        const states: Record<string, { state: string }> = parts;
+        expect(Object.values(states).every((part) => part.state !== "loading")).toBe(true);
       },
       { timeout: 10_000 },
     );
-    const { retry: _retry, ...browser } = result.current;
-    void _retry;
+    const { retry, ...browser } = result.current;
+    expect(retry).toBeTypeOf("function");
     expect(browser).toEqual(server);
     expect(server.lot.state).toBe("ready");
     expect(server.permits.state).toBe("ready");

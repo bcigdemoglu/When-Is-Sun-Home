@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { showToast } from "@/components/ui/toast";
 import { useMinuteClock } from "@/hooks/useNow";
 import {
@@ -105,7 +105,9 @@ function NoteEditor({ label, initial, onSave, onCancel }: NoteEditorProps) {
         placeholder="Lovely garden, noisy road…"
         className="block w-full resize-none rounded-xl border border-line bg-page px-3 py-2.5 text-[16px] leading-[22px] text-ink placeholder:text-ink-3 focus:border-ink-2"
         value={text}
-        onChange={(event) => setText(event.currentTarget.value)}
+        onChange={(event) => {
+          setText(event.currentTarget.value);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
@@ -163,8 +165,8 @@ function SavedRow({
   onTick,
   onEditNote,
 }: SavedRowProps) {
-  const setNote = usePlaces((state) => state.setNote);
   const label = entryLabel(entry);
+  const hasNote = entry.note !== undefined && entry.note !== "";
 
   return (
     <li
@@ -178,7 +180,9 @@ function SavedRow({
             className="peer absolute inset-0 size-full cursor-pointer opacity-0"
             aria-label={`Compare ${label}`}
             checked={ticked}
-            onChange={(event) => onTick(event.currentTarget.checked)}
+            onChange={(event) => {
+              onTick(event.currentTarget.checked);
+            }}
           />
           <span
             aria-hidden="true"
@@ -234,21 +238,23 @@ function SavedRow({
           label={label}
           initial={entry.note ?? ""}
           onSave={(note) => {
-            setNote(entry.id, note);
+            usePlaces.getState().setNote(entry.id, note);
             onEditNote(false);
           }}
-          onCancel={() => onEditNote(false)}
+          onCancel={() => {
+            onEditNote(false);
+          }}
         />
       ) : (
         <button
           type="button"
-          aria-label={
-            entry.note ? `Edit note for ${label}: ${entry.note}` : `Add a note to ${label}`
-          }
+          aria-label={hasNote ? `Edit note for ${label}: ${entry.note}` : `Add a note to ${label}`}
           className="-mt-1.5 flex min-h-11 w-full items-center gap-2 rounded-b-card pr-4 pb-2 pl-12 text-left text-[13px] leading-[18px]"
-          onClick={() => onEditNote(true)}
+          onClick={() => {
+            onEditNote(true);
+          }}
         >
-          {entry.note ? (
+          {hasNote ? (
             <span className="line-clamp-2 text-ink-2">“{entry.note}”</span>
           ) : (
             <>
@@ -287,7 +293,9 @@ function EditRow({ entry, index, count, onMove }: EditRowProps) {
         aria-label={`Move ${label} up`}
         aria-disabled={first}
         className={`${arrow} ${first ? "opacity-30" : "hover:bg-surface-2"}`}
-        onClick={() => !first && onMove(-1)}
+        onClick={() => {
+          if (!first) onMove(-1);
+        }}
       >
         <ChevronUpIcon />
       </button>
@@ -296,7 +304,9 @@ function EditRow({ entry, index, count, onMove }: EditRowProps) {
         aria-label={`Move ${label} down`}
         aria-disabled={last}
         className={`${arrow} ${last ? "opacity-30" : "hover:bg-surface-2"}`}
-        onClick={() => !last && onMove(1)}
+        onClick={() => {
+          if (!last) onMove(1);
+        }}
       >
         <ChevronDownIcon />
       </button>
@@ -311,7 +321,9 @@ function EditRow({ entry, index, count, onMove }: EditRowProps) {
         type="button"
         aria-label={`Rename ${label}`}
         className="grid size-11 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink"
-        onClick={() => openRenameDialog(entry.id, { returnFocus: renameRef.current })}
+        onClick={() => {
+          openRenameDialog(entry.id, { returnFocus: renameRef.current });
+        }}
       >
         <PencilIcon />
       </button>
@@ -319,7 +331,9 @@ function EditRow({ entry, index, count, onMove }: EditRowProps) {
         type="button"
         aria-label={`Remove ${label} from saved places`}
         className="grid size-11 shrink-0 place-items-center rounded-full text-danger hover:bg-surface-2"
-        onClick={() => unsaveWithUndo(entry)}
+        onClick={() => {
+          unsaveWithUndo(entry);
+        }}
       >
         <TrashIcon />
       </button>
@@ -336,7 +350,6 @@ function RecentRow({
   active: boolean;
   onOpen: () => void;
 }) {
-  const removeRecent = usePlaces((state) => state.removeRecent);
   const label = entryLabel(entry);
   return (
     <li data-entry-id={entry.id} className="flex items-stretch">
@@ -366,7 +379,9 @@ function RecentRow({
         type="button"
         aria-label={`Remove ${label} from recent places`}
         className="mr-1 grid w-11 shrink-0 place-items-center rounded-full text-ink-3 hover:text-ink"
-        onClick={() => removeRecent(entry.id)}
+        onClick={() => {
+          usePlaces.getState().removeRecent(entry.id);
+        }}
       >
         <CloseIcon width={18} height={18} />
       </button>
@@ -378,12 +393,10 @@ function RecentRow({
  * The shortlist: saved places with one comparable number each, the places
  * looked at recently, and — tick two or more — a side-by-side comparison.
  */
-export function SavedPlaces({ activeId, onOpen, className = "" }: SavedPlacesProps) {
+export function SavedPlaces({ activeId, onOpen, className = "" }: SavedPlacesProps): JSX.Element {
   const hydrated = useHydratePlaces();
   const saved = usePlaces((state) => state.saved);
   const recent = usePlaces((state) => state.recent);
-  const reorder = usePlaces((state) => state.reorder);
-  const clearRecents = usePlaces((state) => state.clearRecents);
 
   const [editing, setEditing] = useState(false);
   const [ticked, setTicked] = useState<readonly string[]>([]);
@@ -412,7 +425,9 @@ export function SavedPlaces({ activeId, onOpen, className = "" }: SavedPlacesPro
         <CompareView
           entries={compared}
           currentMonth={currentMonth}
-          onBack={() => setComparing(false)}
+          onBack={() => {
+            setComparing(false);
+          }}
           onOpen={onOpen}
         />
       </div>
@@ -434,13 +449,14 @@ export function SavedPlaces({ activeId, onOpen, className = "" }: SavedPlacesPro
 
   const move = (index: number, delta: -1 | 1) => {
     const target = index + delta;
-    if (target < 0 || target >= saved.length) return;
+    const moving = saved[index];
+    const other = saved[target];
+    if (moving === undefined || other === undefined) return;
     const ids = saved.map((entry) => entry.id);
-    [ids[index], ids[target]] = [ids[target], ids[index]];
-    reorder(ids);
-    setAnnouncement(
-      `${entryLabel(saved[index])} moved to position ${target + 1} of ${saved.length}`,
-    );
+    ids[index] = other.id;
+    ids[target] = moving.id;
+    usePlaces.getState().reorder(ids);
+    setAnnouncement(`${entryLabel(moving)} moved to position ${target + 1} of ${saved.length}`);
   };
 
   return (
@@ -497,7 +513,9 @@ export function SavedPlaces({ activeId, onOpen, className = "" }: SavedPlacesPro
                 entry={entry}
                 index={index}
                 count={saved.length}
-                onMove={(delta) => move(index, delta)}
+                onMove={(delta) => {
+                  move(index, delta);
+                }}
               />
             ))}
           </ul>
@@ -518,9 +536,15 @@ export function SavedPlaces({ activeId, onOpen, className = "" }: SavedPlacesPro
                   max={max}
                   currentMonth={currentMonth}
                   editingNote={noteFor === entry.id}
-                  onOpen={() => onOpen(entry)}
-                  onTick={(on) => tick(entry, on)}
-                  onEditNote={(on) => setNoteFor(on ? entry.id : null)}
+                  onOpen={() => {
+                    onOpen(entry);
+                  }}
+                  onTick={(on) => {
+                    tick(entry, on);
+                  }}
+                  onEditNote={(on) => {
+                    setNoteFor(on ? entry.id : null);
+                  }}
                 />
               ))}
             </ul>
@@ -541,7 +565,9 @@ export function SavedPlaces({ activeId, onOpen, className = "" }: SavedPlacesPro
               type="button"
               aria-label="Clear recent places"
               className={`${TEXT_BUTTON} -mr-3`}
-              onClick={clearRecents}
+              onClick={() => {
+                usePlaces.getState().clearRecents();
+              }}
             >
               Clear
             </button>
@@ -552,7 +578,9 @@ export function SavedPlaces({ activeId, onOpen, className = "" }: SavedPlacesPro
                 key={entry.id}
                 entry={entry}
                 active={entry.id === activeId}
-                onOpen={() => onOpen(entry)}
+                onOpen={() => {
+                  onOpen(entry);
+                }}
               />
             ))}
           </ul>
@@ -565,7 +593,9 @@ export function SavedPlaces({ activeId, onOpen, className = "" }: SavedPlacesPro
             <button
               type="button"
               className="pointer-events-auto inline-flex h-12 items-center gap-2 rounded-full bg-ink pr-5 pl-4 text-[15px] leading-[22px] font-medium text-surface shadow-float"
-              onClick={() => setComparing(true)}
+              onClick={() => {
+                setComparing(true);
+              }}
             >
               <CompareIcon />
               Compare {compared.length} places

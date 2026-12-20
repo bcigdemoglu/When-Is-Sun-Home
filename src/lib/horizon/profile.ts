@@ -22,6 +22,7 @@ import {
   toLocalMeters,
   wrapLngDelta,
 } from "@/lib/geo/local";
+import { float32At, float64At, int32At } from "@/lib/arrays";
 import { terrainElevationAt } from "@/lib/terrain/elevation";
 import { computeTerrainSkyline } from "@/lib/terrain/skyline";
 import {
@@ -77,8 +78,7 @@ function projectBuildings(place: LatLng, buildings: BuildingCollection): Project
   let vertexCount = 0;
   let ringCount = 0;
   let partCount = 0;
-  for (let b = 0; b < features.length; b++) {
-    const geometry = features[b].geometry;
+  for (const { geometry } of features) {
     if (geometry.type === "Polygon") {
       partCount++;
       ringCount += geometry.coordinates.length;
@@ -104,20 +104,24 @@ function projectBuildings(place: LatLng, buildings: BuildingCollection): Project
 
   const addPolygon = (rings: number[][][]): void => {
     partRingStart[part++] = ring;
-    for (let r = 0; r < rings.length; r++) {
-      const positions = rings[r];
+    for (const positions of rings) {
       ringStart[ring++] = vertex;
-      for (let v = 0; v < positions.length; v++) {
-        xy[2 * vertex] = wrapLngDelta(positions[v][0] - place.lng) * scale.lng;
-        xy[2 * vertex + 1] = (positions[v][1] - place.lat) * scale.lat;
+      for (const position of positions) {
+        // Read inline rather than through `at`: it runs for every vertex.
+        const lng = position[0];
+        const lat = position[1];
+        if (lng === undefined || lat === undefined) {
+          throw new RangeError("computeHorizonProfile: a vertex has no longitude or latitude");
+        }
+        xy[2 * vertex] = wrapLngDelta(lng - place.lng) * scale.lng;
+        xy[2 * vertex + 1] = (lat - place.lat) * scale.lat;
         vertex++;
       }
     }
   };
 
-  for (let b = 0; b < features.length; b++) {
+  for (const [b, { geometry }] of features.entries()) {
     buildingPartStart[b] = part;
-    const geometry = features[b].geometry;
     if (geometry.type === "Polygon") {
       addPolygon(geometry.coordinates);
     } else {
@@ -131,17 +135,23 @@ function projectBuildings(place: LatLng, buildings: BuildingCollection): Project
   return { xy, ringStart, partRingStart, buildingPartStart };
 }
 
+function vertexOutOfBounds(): RangeError {
+  return new RangeError("computeHorizonProfile: vertex index out of bounds");
+}
+
 /** Is the observer (the local origin) inside the building's footprint, holes excluded? */
 function containsOrigin(geometry: ProjectedBuildings, building: number): boolean {
   const { xy, ringStart, partRingStart, buildingPartStart } = geometry;
-  for (let p = buildingPartStart[building]; p < buildingPartStart[building + 1]; p++) {
-    const firstRing = partRingStart[p];
-    const endRing = partRingStart[p + 1];
+  const endPart = int32At(buildingPartStart, building + 1);
+  for (let p = int32At(buildingPartStart, building); p < endPart; p++) {
+    const firstRing = int32At(partRingStart, p);
+    const endRing = int32At(partRingStart, p + 1);
     if (firstRing === endRing) continue;
-    if (!pointInFlatRing(0, 0, xy, ringStart[firstRing], ringStart[firstRing + 1])) continue;
+    const outerStart = int32At(ringStart, firstRing);
+    if (!pointInFlatRing(0, 0, xy, outerStart, int32At(ringStart, firstRing + 1))) continue;
     let inHole = false;
     for (let r = firstRing + 1; r < endRing && !inHole; r++) {
-      inHole = pointInFlatRing(0, 0, xy, ringStart[r], ringStart[r + 1]);
+      inHole = pointInFlatRing(0, 0, xy, int32At(ringStart, r), int32At(ringStart, r + 1));
     }
     if (!inHole) return true;
   }
@@ -214,7 +224,7 @@ export function computeHorizonProfile(
   let scaleX = 1;
   let scaleY = 1;
   let observerGround = 0;
-  if (terrain) {
+  if (terrain !== undefined) {
     const offset = toLocalMeters(terrain.near.origin, place);
     const here = metersPerDegree(place.lat);
     const there = metersPerDegree(terrain.near.origin.lat);
@@ -227,7 +237,7 @@ export function computeHorizonProfile(
 
   let containingBuildingIndex = -1;
 
-  for (let b = 0; b < features.length; b++) {
+  for (const [b, feature] of features.entries()) {
     if (containsOrigin(geometry, b)) {
       if (containingBuildingIndex === -1) containingBuildingIndex = b;
       continue;
@@ -238,29 +248,30 @@ export function computeHorizonProfile(
     // higher (or lower) the building's base is than the ground under the
     // observer. (Kept as a sum of two differences so that flat terrain of any
     // elevation reproduces the no-terrain result bit for bit.)
-    let rise = features[b].properties.heightM - observerHeightM;
-    if (terrain) {
+    const firstPart = int32At(buildingPartStart, b);
+    const endPart = int32At(buildingPartStart, b + 1);
+    let rise = feature.properties.heightM - observerHeightM;
+    if (terrain !== undefined) {
       let sum = 0;
       let count = 0;
-      for (let p = buildingPartStart[b]; p < buildingPartStart[b + 1]; p++) {
-        const outer = partRingStart[p];
-        if (outer === partRingStart[p + 1]) continue;
-        const first = ringStart[outer];
-        let end = ringStart[outer + 1];
+      for (let p = firstPart; p < endPart; p++) {
+        const outer = int32At(partRingStart, p);
+        if (outer === int32At(partRingStart, p + 1)) continue;
+        const first = int32At(ringStart, outer);
+        let end = int32At(ringStart, outer + 1);
         // Do not count a closed ring's repeated first vertex twice.
         if (
           end - first > 1 &&
-          xy[2 * first] === xy[2 * (end - 1)] &&
-          xy[2 * first + 1] === xy[2 * (end - 1) + 1]
+          float64At(xy, 2 * first) === float64At(xy, 2 * (end - 1)) &&
+          float64At(xy, 2 * first + 1) === float64At(xy, 2 * (end - 1) + 1)
         ) {
           end--;
         }
         for (let v = first; v < end; v++) {
-          sum += terrainElevationAt(
-            terrain,
-            offsetX + xy[2 * v] * scaleX,
-            offsetY + xy[2 * v + 1] * scaleY,
-          );
+          const x = xy[2 * v];
+          const y = xy[2 * v + 1];
+          if (x === undefined || y === undefined) throw vertexOutOfBounds();
+          sum += terrainElevationAt(terrain, offsetX + x * scaleX, offsetY + y * scaleY);
           count++;
         }
       }
@@ -268,7 +279,7 @@ export function computeHorizonProfile(
     }
     if (!(rise > 0) || !Number.isFinite(rise)) continue;
 
-    for (let p = buildingPartStart[b]; p < buildingPartStart[b + 1]; p++) {
+    for (let p = firstPart; p < endPart; p++) {
       // How many bin-centre rays hit this part, and its nearest point overall
       // (used only if no ray hits it).
       let hits = 0;
@@ -276,18 +287,24 @@ export function computeHorizonProfile(
       let nearestX = 0;
       let nearestY = 0;
 
-      for (let r = partRingStart[p]; r < partRingStart[p + 1]; r++) {
-        const start = ringStart[r];
-        const count = ringStart[r + 1] - start;
+      const endRing = int32At(partRingStart, p + 1);
+      for (let r = int32At(partRingStart, p); r < endRing; r++) {
+        const start = int32At(ringStart, r);
+        const count = int32At(ringStart, r + 1) - start;
         if (count < 2) continue;
 
         // Walk the ring as a closed loop. For a GeoJSON ring (first vertex
         // repeated at the end) the wrap-around edge is zero-length and skipped.
+        // The reads in this loop are checked inline rather than through
+        // `float64At`: it is the hottest loop of the engine, and the calls
+        // would exhaust the JIT's inlining budget for this function.
         let ax = xy[2 * (start + count - 1)];
         let ay = xy[2 * (start + count - 1) + 1];
+        if (ax === undefined || ay === undefined) throw vertexOutOfBounds();
         for (let v = 0; v < count; v++) {
           const bx = xy[2 * (start + v)];
           const by = xy[2 * (start + v) + 1];
+          if (bx === undefined || by === undefined) throw vertexOutOfBounds();
           const ex = bx - ax;
           const ey = by - ay;
           const lengthSq = ex * ex + ey * ey;
@@ -330,12 +347,18 @@ export function computeHorizonProfile(
               for (let k = firstBin; k <= lastBin; k++) {
                 const bin = k % binCount;
                 // Ray s·u meets the edge's line where s = (a × e) / (u × e).
-                const distance = aCrossE / (rayX[bin] * ey - rayY[bin] * ex);
+                const ux = rayX[bin];
+                const uy = rayY[bin];
+                const best = bestSlope[bin];
+                if (ux === undefined || uy === undefined || best === undefined) {
+                  throw new RangeError(`computeHorizonProfile: bin ${bin} out of range`);
+                }
+                const distance = aCrossE / (ux * ey - uy * ex);
                 if (!(distance > 0) || distance === Infinity) continue;
                 hits++;
                 const clamped = distance < MIN_DISTANCE_M ? MIN_DISTANCE_M : distance;
                 const slope = rise / clamped;
-                if (slope > bestSlope[bin]) {
+                if (slope > best) {
                   bestSlope[bin] = slope;
                   bestDistance[bin] = clamped;
                   blockerIndex[bin] = b;
@@ -356,7 +379,7 @@ export function computeHorizonProfile(
         const bin = Math.min(binCount - 1, Math.floor(azimuth / binWidthDeg));
         const clamped = Math.max(Math.sqrt(nearestSq), MIN_DISTANCE_M);
         const slope = rise / clamped;
-        if (slope > bestSlope[bin]) {
+        if (slope > float64At(bestSlope, bin)) {
           bestSlope[bin] = slope;
           bestDistance[bin] = clamped;
           blockerIndex[bin] = b;
@@ -367,21 +390,18 @@ export function computeHorizonProfile(
 
   // The ground itself. It wins a bin only where it is strictly steeper than
   // every building there.
-  if (terrain) {
+  if (terrain !== undefined) {
     const ground = computeTerrainSkyline(terrain, offsetX, offsetY, observerHeightM, binCount);
-    for (let bin = 0; bin < binCount; bin++) {
-      if (ground.slope[bin] > bestSlope[bin]) {
-        bestSlope[bin] = ground.slope[bin];
-        bestDistance[bin] = ground.distanceM[bin];
+    for (const [bin, groundSlope] of ground.slope.entries()) {
+      if (groundSlope > float64At(bestSlope, bin)) {
+        bestSlope[bin] = groundSlope;
+        bestDistance[bin] = float64At(ground.distanceM, bin);
         blockerIndex[bin] = TERRAIN_BLOCKER;
       }
     }
   }
 
-  const elevationDeg = new Float32Array(binCount);
-  for (let bin = 0; bin < binCount; bin++) {
-    elevationDeg[bin] = Math.atan(bestSlope[bin]) * RAD_TO_DEG;
-  }
+  const elevationDeg = Float32Array.from(bestSlope, (slope) => Math.atan(slope) * RAD_TO_DEG);
 
   return {
     binCount,
@@ -406,5 +426,5 @@ export function horizonBinFor(profile: HorizonProfile, azimuthDeg: number): numb
 /** Skyline elevation angle, degrees, in the direction `azimuthDeg` (0 = open sky). */
 export function horizonElevationAt(profile: HorizonProfile, azimuthDeg: number): number {
   const bin = horizonBinFor(profile, azimuthDeg);
-  return bin < 0 ? 0 : profile.elevationDeg[bin];
+  return bin < 0 ? 0 : float32At(profile.elevationDeg, bin);
 }

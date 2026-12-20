@@ -88,9 +88,9 @@ export interface ClickGate {
    * to be part of a double-click (which zooms the map and must not move the
    * pin) or is superseded by a newer click elsewhere.
    */
-  click(sample: ClickSample, commit: () => void): void;
+  click: (sample: ClickSample, commit: () => void) => void;
   /** Drop a pending click (a `dblclick` arrived, the map went away, …). */
-  cancel(): void;
+  cancel: () => void;
 }
 
 export function createClickGate(options: ClickGateOptions = {}): ClickGate {

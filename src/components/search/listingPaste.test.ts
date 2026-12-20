@@ -128,18 +128,18 @@ describe("the clipboard", () => {
   it("can be read only where the browser offers it", () => {
     stubClipboard(undefined);
     expect(canReadClipboard()).toBe(false);
-    stubClipboard(async () => "");
+    stubClipboard(() => Promise.resolve(""));
     expect(canReadClipboard()).toBe(true);
   });
 
   it("gives back the copied text when it holds a listing link, trimmed, without a toast", async () => {
-    stubClipboard(async () => `  ${ZILLOW}\n`);
+    stubClipboard(() => Promise.resolve(`  ${ZILLOW}\n`));
     await expect(readListingFromClipboard()).resolves.toBe(ZILLOW);
     expect(toasts()).toEqual([]);
   });
 
   it("accepts a link without an address too: the search explains that one in place", async () => {
-    stubClipboard(async () => ZPID_ONLY);
+    stubClipboard(() => Promise.resolve(ZPID_ONLY));
     await expect(readListingFromClipboard()).resolves.toBe(ZPID_ONLY);
   });
 
@@ -148,16 +148,16 @@ describe("the clipboard", () => {
     ["an address", "2220 Clay St, San Francisco"],
     ["some other link", "https://example.com/homes/1"],
   ])("says so when the clipboard holds %s", async (_what, copied) => {
-    stubClipboard(async () => copied);
+    stubClipboard(() => Promise.resolve(copied));
     await expect(readListingFromClipboard()).resolves.toBeNull();
     expect(toasts()).toEqual([NO_LINK_COPIED_MESSAGE]);
     expect(NO_LINK_COPIED_MESSAGE).toMatch(/Zillow, Redfin, Realtor\.com or Trulia/);
   });
 
   it("says how to go on when the browser refuses (permission denied, the Paste bubble dismissed)", async () => {
-    stubClipboard(async () => {
-      throw new DOMException("Read permission denied.", "NotAllowedError");
-    });
+    stubClipboard(() =>
+      Promise.reject(new DOMException("Read permission denied.", "NotAllowedError")),
+    );
     await expect(readListingFromClipboard()).resolves.toBeNull();
     expect(toasts()).toEqual([CLIPBOARD_REFUSED_MESSAGE]);
     expect(CLIPBOARD_REFUSED_MESSAGE).toMatch(/Paste the link into the search field/);

@@ -3,11 +3,13 @@ import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { StrictMode, createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
 import type { Observer, Place, PlaceSummary } from "@/lib/types";
 import { DEFAULT_OBSERVER } from "../schema";
+import type * as storeModule from "./index";
 import type { PlaceEntry } from "./types";
 
-type StoreModule = typeof import("./index");
+type StoreModule = typeof storeModule;
 
 const KEY = "sun-home:places:v1";
 const YARD: Observer = { ...DEFAULT_OBSERVER };
@@ -39,6 +41,13 @@ function storedEntry(place: Place, extra: Partial<PlaceEntry> = {}): PlaceEntry 
   };
 }
 
+/** `list[index]`, failing the test at once when it is not there. */
+function at<T>(list: readonly T[], index: number): T {
+  const value = list[index];
+  if (value === undefined) throw new RangeError(`no element ${String(index)} in the list`);
+  return value;
+}
+
 /** A fresh copy of the store module: new store, new hydration flags. */
 async function loadStore(): Promise<StoreModule> {
   vi.resetModules();
@@ -51,9 +60,15 @@ async function loadHydratedStore(): Promise<StoreModule> {
   return m;
 }
 
-const persist = (state: unknown, version: unknown = 1) =>
+const persist = (state: unknown, version: unknown = 1) => {
   localStorage.setItem(KEY, JSON.stringify({ state, version }));
-const readPersisted = () => JSON.parse(localStorage.getItem(KEY) ?? "null");
+};
+/** What is in storage, checked for the persisted shape (every other key is kept). */
+const persistedSchema = z.looseObject({
+  state: z.looseObject({ saved: z.array(z.unknown()), recent: z.array(z.unknown()) }),
+  version: z.unknown(),
+});
+const readPersisted = () => persistedSchema.parse(JSON.parse(localStorage.getItem(KEY) ?? "null"));
 const lists = (m: StoreModule) => {
   const { saved, recent } = m.usePlaces.getState();
   return { saved, recent };
@@ -145,7 +160,7 @@ describe("hydratePlaces", () => {
   test("is idempotent: the second call reads nothing and keeps later changes", async () => {
     persist({ saved: [storedEntry(ELM)], recent: [] });
     const m = await loadHydratedStore();
-    m.usePlaces.getState().unsave(lists(m).saved[0].id);
+    m.usePlaces.getState().unsave(at(lists(m).saved, 0).id);
     const getItem = vi.spyOn(Storage.prototype, "getItem");
     const addListener = vi.spyOn(window, "addEventListener");
     m.hydratePlaces();
@@ -178,7 +193,9 @@ describe("hydratePlaces", () => {
     const m = await loadStore();
     const hook = renderHook(() => m.usePlacesHydrated());
     expect(hook.result.current).toBe(false);
-    act(() => m.hydratePlaces());
+    act(() => {
+      m.hydratePlaces();
+    });
     expect(hook.result.current).toBe(true);
   });
 
@@ -205,7 +222,7 @@ describe("hydratePlaces", () => {
         storedEntry(ELM),
         { ...storedEntry(OAK), place: { lat: 999, lng: 0 } },
         "junk",
-        storedEntry(PIN, { summary: { ...SUMMARY, monthlySunHours: [1, 2] } as PlaceSummary }),
+        storedEntry(PIN, { summary: { ...SUMMARY, monthlySunHours: [1, 2] } }),
       ],
       recent: [null, storedEntry(OAK, { savedAt: null })],
     });
@@ -214,7 +231,7 @@ describe("hydratePlaces", () => {
       m.placeEntryId(ELM),
       m.placeEntryId(PIN),
     ]);
-    expect(lists(m).saved[1].summary).toBeNull();
+    expect(at(lists(m).saved, 1).summary).toBeNull();
     expect(lists(m).recent).toHaveLength(1);
   });
 
@@ -233,7 +250,8 @@ describe("hydratePlaces", () => {
   });
 
   test("a missing localStorage is survived", async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+    const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage");
+    if (descriptor === undefined) throw new Error("expected window.localStorage to exist");
     Object.defineProperty(window, "localStorage", {
       configurable: true,
       get() {
@@ -319,7 +337,7 @@ describe("writing", () => {
     vi.advanceTimersByTime(120_000);
     store.recordVisit(ELM, YARD, null);
     expect(setItem).toHaveBeenCalledTimes(1);
-    expect(lists(m).recent[0].visitedAt).toBe(1_125_000);
+    expect(at(lists(m).recent, 0).visitedAt).toBe(1_125_000);
   });
 
   test("actions that change nothing do not write either", async () => {
@@ -372,16 +390,16 @@ describe("selectors", () => {
     store.recordVisit(OAK, YARD, null);
     const state = m.usePlaces.getState();
     expect(m.selectSavedEntry(state, { lat: ELM.lat + 0.000001, lng: ELM.lng })).toBe(
-      state.saved[0],
+      at(state.saved, 0),
     );
     expect(m.selectSavedEntry(state, OAK)).toBeNull();
     expect(m.selectSavedEntry(state, null)).toBeNull();
     expect(m.selectIsSaved(state, ELM)).toBe(true);
-    expect(m.selectEntry(state, saved.id)).toBe(state.saved[0]);
-    expect(m.selectEntry(state, m.placeEntryId(OAK))).toBe(state.recent[0]);
+    expect(m.selectEntry(state, saved.id)).toBe(at(state.saved, 0));
+    expect(m.selectEntry(state, m.placeEntryId(OAK))).toBe(at(state.recent, 0));
     expect(m.selectEntry(state, "nope")).toBeNull();
     expect(m.selectEntry(state, null)).toBeNull();
-    expect(m.entryLabel(state.saved[0])).toBe("12 Elm St");
+    expect(m.entryLabel(at(state.saved, 0))).toBe("12 Elm St");
   });
 });
 
@@ -389,13 +407,13 @@ describe("two tabs", () => {
   test("a write in another tab shows up here", async () => {
     const m = await loadHydratedStore();
     m.usePlaces.getState().save(ELM, YARD, null);
-    const mine = lists(m).saved[0];
+    const mine = at(lists(m).saved, 0);
     const theirs = storedEntry(OAK, { summary: SUMMARY });
     otherTabWrote({ saved: [mine, theirs], recent: [storedEntry(PIN, { savedAt: null })] });
     expect(lists(m).saved.map((entry) => entry.id)).toEqual([mine.id, theirs.id]);
     expect(lists(m).recent).toHaveLength(1);
     // What did not change keeps its identity (no needless re-render).
-    expect(lists(m).saved[0]).toBe(mine);
+    expect(at(lists(m).saved, 0)).toBe(mine);
   });
 
   test("a place removed in another tab is removed here, not merged back", async () => {

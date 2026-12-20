@@ -1,9 +1,11 @@
 import fc from "fast-check";
+import type { Position } from "geojson";
 import { describe, expect, test } from "vitest";
 
 import { real } from "@/lib/geo/testing";
 
 import { toLocalMeters } from "@/lib/geo/local";
+import { at } from "@/lib/arrays";
 import { HORIZON_BINS, type BuildingFeature, type HorizonProfile, type LatLng } from "@/lib/types";
 
 import { computeHorizonProfile, horizonBinFor, horizonElevationAt } from "./profile";
@@ -21,7 +23,7 @@ import {
 const DEG = Math.PI / 180;
 const PLACE: LatLng = { lat: 37.7906, lng: -122.4294 };
 /** Multiply the property-test run counts, e.g. `FC_SCALE=50` for a deep soak. */
-const SCALE = Number(process.env.FC_SCALE ?? 1);
+const SCALE = Number(process.env["FC_SCALE"] ?? 1);
 const atanDeg = (rise: number, run: number) => Math.atan2(rise, run) / DEG;
 
 // ─── Independent brute-force reference ─────────────────────────────────────
@@ -39,9 +41,14 @@ interface RefBuilding {
 /** Edges of a ring as [p, q] pairs, closing the ring if it is not closed. */
 function edgesOf(ring: LocalRing): [[number, number], [number, number]][] {
   const edges: [[number, number], [number, number]][] = [];
-  for (let i = 0; i + 1 < ring.length; i++) edges.push([ring[i], ring[i + 1]]);
-  const first = ring[0];
-  const last = ring[ring.length - 1];
+  let previous: [number, number] | undefined;
+  for (const point of ring) {
+    if (previous !== undefined) edges.push([previous, point]);
+    previous = point;
+  }
+  const [first] = ring;
+  const last = previous;
+  if (first === undefined || last === undefined) return edges;
   if (first[0] !== last[0] || first[1] !== last[1]) edges.push([last, first]);
   return edges;
 }
@@ -56,7 +63,7 @@ function windingNumber(ring: LocalRing): number {
 }
 
 function refPolygonContainsOrigin(polygon: LocalPolygon): boolean {
-  if (windingNumber(polygon[0]) === 0) return false;
+  if (windingNumber(at(polygon, 0)) === 0) return false;
   return polygon.slice(1).every((hole) => windingNumber(hole) === 0);
 }
 
@@ -166,7 +173,7 @@ function expectMatchesReference(
   const fallback = new Map<number, { elevationDeg: number; buildingIndex: number }[]>();
   let subBinParts = 0;
   buildings.forEach((building, buildingIndex) => {
-    if (!obstructing[buildingIndex]) return;
+    if (!at(obstructing, buildingIndex)) return;
     for (const polygon of building.polygons) {
       let hit = false;
       for (let bin = 0; bin < binCount && !hit; bin++) {
@@ -196,7 +203,9 @@ function expectMatchesReference(
   // Same as `refSkyline`, but with buildings that cannot obstruct (too low, or
   // containing the observer — neither depends on the azimuth) blanked out once
   // instead of being re-tested for every ray.
-  const candidates = buildings.map((b, i) => (obstructing[i] ? b : { polygons: [], heightM: -1 }));
+  const candidates = buildings.map((b, i) =>
+    at(obstructing, i) ? b : { polygons: [], heightM: -1 },
+  );
 
   let blockedBins = 0;
   for (let bin = 0; bin < binCount; bin++) {
@@ -210,7 +219,7 @@ function expectMatchesReference(
       }
     }
 
-    const actual = profile.elevationDeg[bin];
+    const actual = at(profile.elevationDeg, bin);
     const where = `bin ${bin} (azimuth ${(bin + 0.5) * binWidth}°)`;
     check(
       Math.abs(actual - expected) <= tolerance,
@@ -218,26 +227,27 @@ function expectMatchesReference(
     );
     check(actual >= 0, `${where}: negative elevation`);
 
-    const blocker = profile.blockerIndex[bin];
-    const distance = profile.blockerDistanceM[bin];
+    const blocker = at(profile.blockerIndex, bin);
+    const distance = at(profile.blockerDistanceM, bin);
     if (expected === 0) {
       check(blocker === -1, `${where}: open sky but blocker ${blocker}`);
       check(distance === 0, `${where}: open sky but distance ${distance}`);
       continue;
     }
     blockedBins++;
-    check(blocker >= 0 && obstructing[blocker], `${where}: impossible blocker ${blocker}`);
+    check(blocker >= 0 && at(obstructing, blocker), `${where}: impossible blocker ${blocker}`);
     if (!expectedFromFallback) {
       // The named blocker really is (one of) the steepest along this ray, and
       // the stored distance is the distance to it.
-      const alone = refSkyline([buildings[blocker]], (bin + 0.5) * binWidth, observerHeightM);
+      const blockerBuilding = at(buildings, blocker);
+      const alone = refSkyline([blockerBuilding], (bin + 0.5) * binWidth, observerHeightM);
       check(
         Math.abs(alone.elevationDeg - reference.elevationDeg) < tolerance,
         `${where}: blocker ${blocker} only reaches ${alone.elevationDeg}°`,
       );
       // Consistent with its own elevation…
       check(
-        Math.abs(atanDeg(buildings[blocker].heightM - observerHeightM, distance) - actual) < 1e-3,
+        Math.abs(atanDeg(blockerBuilding.heightM - observerHeightM, distance) - actual) < 1e-3,
         `${where}: distance ${distance} m does not give ${actual}°`,
       );
       // …and, unless two buildings tie, equal to the reference distance.
@@ -300,7 +310,8 @@ const starBuilding = fc
       const angle = ((i + jitter) / s.spokes.length) * 2 * Math.PI;
       return [s.cx + radius * Math.cos(angle), s.cy + radius * Math.sin(angle)];
     });
-    ring.push([ring[0][0], ring[0][1]]);
+    const [x0, y0] = at(ring, 0);
+    ring.push([x0, y0]);
     return { polygons: [[ring]], heightM: s.heightM };
   });
 
@@ -326,7 +337,7 @@ const courtyardBuilding = fc
           c.halfWidth * c.holeFraction,
           c.halfHeight * c.holeFraction,
           c.rotation,
-        ).reverse() as LocalRing,
+        ).reverse(),
       ],
     ],
     heightM: c.heightM,
@@ -443,7 +454,7 @@ describe("computeHorizonProfile: hand-computed cases", () => {
     const profile = profileOf([southWall, { polygons: [[rect(-5, 20, 5, 22)]], heightM: 10 }]);
     for (let bin = 0; bin < 360; bin++) {
       // Mirror east ↔ west: bin centre a ↔ 360 − a.
-      expect(profile.elevationDeg[bin]).toBeCloseTo(profile.elevationDeg[719 - bin], 4);
+      expect(at(profile.elevationDeg, bin)).toBeCloseTo(at(profile.elevationDeg, 719 - bin), 4);
     }
   });
 
@@ -554,12 +565,13 @@ describe("computeHorizonProfile: hand-computed cases", () => {
         .filter(({ e }) => e > 0);
       expect(lit.length, `bearing ${bearing}`).toBe(1);
       // On the bin the tower actually stands in (on a boundary: either neighbour).
-      const centre = (lit[0].bin + 0.5) * 0.5;
+      const only = at(lit, 0);
+      const centre = (only.bin + 0.5) * 0.5;
       const offset = Math.min(Math.abs(centre - bearing), 360 - Math.abs(centre - bearing));
       expect(offset, `bearing ${bearing}`).toBeLessThanOrEqual(0.25 + 1e-9);
-      expect(lit[0].e).toBeCloseTo(atanDeg(100, 499.5), 1);
-      expect(profile.blockerIndex[lit[0].bin]).toBe(0);
-      expect(profile.blockerDistanceM[lit[0].bin]).toBeCloseTo(499.5, 0);
+      expect(only.e).toBeCloseTo(atanDeg(100, 499.5), 1);
+      expect(at(profile.blockerIndex, only.bin)).toBe(0);
+      expect(at(profile.blockerDistanceM, only.bin)).toBeCloseTo(499.5, 0);
       // (Exactly on a boundary, which neighbour gets it is a rounding coin-flip
       // that the reference cannot predict.)
       if (!onBinBoundary(bearing)) expectMatchesReference(profile, [tower], 0);
@@ -846,7 +858,10 @@ describe("computeHorizonProfile: monotonicity", () => {
           const low = computeHorizonProfile(PLACE, collection, Math.min(a, b));
           const high = computeHorizonProfile(PLACE, collection, Math.max(a, b));
           for (let bin = 0; bin < low.binCount; bin++) {
-            check(high.elevationDeg[bin] <= low.elevationDeg[bin], `bin ${bin} got steeper`);
+            check(
+              at(high.elevationDeg, bin) <= at(low.elevationDeg, bin),
+              `bin ${bin} got steeper`,
+            );
           }
           expect(high.containingBuildingIndex).toBe(low.containingBuildingIndex);
         },
@@ -873,7 +888,10 @@ describe("computeHorizonProfile: monotonicity", () => {
             observerHeightM,
           );
           for (let bin = 0; bin < before.binCount; bin++) {
-            check(after.elevationDeg[bin] >= before.elevationDeg[bin], `bin ${bin} got lower`);
+            check(
+              at(after.elevationDeg, bin) >= at(before.elevationDeg, bin),
+              `bin ${bin} got lower`,
+            );
           }
         },
       ),
@@ -897,14 +915,21 @@ describe("computeHorizonProfile: monotonicity", () => {
   });
 });
 
+/** The rings of a fixture building, which is always a single Polygon. */
+function polygonOf(feature: BuildingFeature): Position[][] {
+  const { geometry } = feature;
+  if (geometry.type !== "Polygon") throw new TypeError(`${feature.properties.id} is not a Polygon`);
+  return geometry.coordinates;
+}
+
 describe("computeHorizonProfile: real buildings (Pacific Heights fixture)", () => {
   const fixture = loadPacificHeights();
   const asReference: RefBuilding[] = fixture.features.map((feature) => ({
     heightM: feature.properties.heightM,
     polygons: [
-      (feature.geometry.coordinates as number[][][]).map((ring) =>
-        ring.map(([lng, lat]): [number, number] => {
-          const p = toLocalMeters(PACIFIC_HEIGHTS, { lat, lng });
+      polygonOf(feature).map((ring) =>
+        ring.map((position): [number, number] => {
+          const p = toLocalMeters(PACIFIC_HEIGHTS, { lat: at(position, 1), lng: at(position, 0) });
           return [p.x, p.y];
         }),
       ),
@@ -921,12 +946,13 @@ describe("computeHorizonProfile: real buildings (Pacific Heights fixture)", () =
   });
 
   test("agrees with the reference from other spots in the neighbourhood", () => {
-    for (const [dx, dy] of [
+    const offsets: [number, number][] = [
       [40, 25],
       [-60, 10],
       [15, -80],
       [-120, -90],
-    ]) {
+    ];
+    for (const [dx, dy] of offsets) {
       const scale = { lat: 110992, lng: 88081 };
       const spot = {
         lat: PACIFIC_HEIGHTS.lat + dy / scale.lat,
@@ -935,9 +961,9 @@ describe("computeHorizonProfile: real buildings (Pacific Heights fixture)", () =
       const reference: RefBuilding[] = fixture.features.map((feature) => ({
         heightM: feature.properties.heightM,
         polygons: [
-          (feature.geometry.coordinates as number[][][]).map((ring) =>
-            ring.map(([lng, lat]): [number, number] => {
-              const p = toLocalMeters(spot, { lat, lng });
+          polygonOf(feature).map((ring) =>
+            ring.map((position): [number, number] => {
+              const p = toLocalMeters(spot, { lat: at(position, 1), lng: at(position, 0) });
               return [p.x, p.y];
             }),
           ),

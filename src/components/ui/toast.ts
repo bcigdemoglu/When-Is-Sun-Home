@@ -4,7 +4,7 @@ export interface Toast {
   id: number;
   message: string;
   /** Optional single action, e.g. "Undo" or "Rename". */
-  action?: { label: string; onAction: () => void };
+  action?: { label: string; onAction: () => void } | undefined;
 }
 
 interface ToastState {
@@ -19,7 +19,9 @@ let nextId = 1;
 
 export const useToasts = create<ToastState>((set) => ({
   toasts: [],
-  dismiss: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
+  dismiss: (id) => {
+    set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }));
+  },
 }));
 
 /**
@@ -30,7 +32,9 @@ export function showToast(message: string, action?: Toast["action"]): number {
   const id = nextId++;
   useToasts.setState((state) => ({ toasts: [...state.toasts.slice(-1), { id, message, action }] }));
   if (typeof window !== "undefined") {
-    window.setTimeout(() => useToasts.getState().dismiss(id), TOAST_DURATION_MS);
+    window.setTimeout(() => {
+      useToasts.getState().dismiss(id);
+    }, TOAST_DURATION_MS);
   }
   return id;
 }

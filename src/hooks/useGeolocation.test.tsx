@@ -15,12 +15,37 @@ type Success = (position: {
 type Failure = (error: { code: number }) => void;
 
 function stubGeolocation(run: (success: Success, failure: Failure) => void) {
-  const getCurrentPosition = vi.fn((success: Success, failure: Failure) => run(success, failure));
+  const getCurrentPosition = vi.fn((success: Success, failure: Failure) => {
+    run(success, failure);
+  });
   Object.defineProperty(navigator, "geolocation", {
     configurable: true,
     value: { getCurrentPosition },
   });
   return getCurrentPosition;
+}
+
+/** Answers nothing at first: keeps each request's callbacks to answer it later. */
+function captureRequests() {
+  const pending: { success: Success; failure: Failure }[] = [];
+  stubGeolocation((success, failure) => {
+    pending.push({ success, failure });
+  });
+  return {
+    /** The most recent request; fails the test if none was made. */
+    latest() {
+      const request = pending.at(-1);
+      if (request === undefined) throw new Error("no position was requested");
+      return request;
+    },
+  };
+}
+
+/** `list[index]`, failing the test at once when it is not there. */
+function at<T>(list: readonly T[], index: number): T {
+  const value = list[index];
+  if (value === undefined) throw new RangeError(`no element ${String(index)} in the list`);
+  return value;
 }
 
 afterEach(() => {
@@ -151,57 +176,73 @@ describe("detectLocationPlatform", () => {
 
 describe("useGeolocation", () => {
   it("does nothing until asked", () => {
-    const getCurrentPosition = stubGeolocation(() => {});
-    const { result } = renderHook(() => useGeolocation(() => {}));
+    const getCurrentPosition = stubGeolocation(vi.fn());
+    const { result } = renderHook(() => useGeolocation(vi.fn()));
     expect(result.current.state).toEqual({ status: "idle" });
     expect(getCurrentPosition).not.toHaveBeenCalled();
   });
 
   it("reports the spot and returns to idle for a good fix", () => {
-    let succeed: Success = () => {};
-    stubGeolocation((success) => (succeed = success));
+    const requests = captureRequests();
     const onLocated = vi.fn();
     const { result } = renderHook(() => useGeolocation(onLocated));
-    act(() => result.current.locate());
+    act(() => {
+      result.current.locate();
+    });
     expect(result.current.state).toEqual({ status: "locating" });
-    act(() => succeed({ coords: { latitude: 37.79, longitude: -122.43, accuracy: 9 } }));
+    act(() => {
+      requests.latest().success({ coords: { latitude: 37.79, longitude: -122.43, accuracy: 9 } });
+    });
     expect(onLocated).toHaveBeenCalledWith({ lat: 37.79, lng: -122.43 }, 9);
     expect(result.current.state).toEqual({ status: "idle" });
   });
 
   it("still drops the pin for a rough fix, with a warning that says how rough", () => {
-    stubGeolocation((success) => success({ coords: { latitude: 1, longitude: 2, accuracy: 347 } }));
+    stubGeolocation((success) => {
+      success({ coords: { latitude: 1, longitude: 2, accuracy: 347 } });
+    });
     const onLocated = vi.fn();
     const { result } = renderHook(() => useGeolocation(onLocated));
-    act(() => result.current.locate());
+    act(() => {
+      result.current.locate();
+    });
     expect(onLocated).toHaveBeenCalledWith({ lat: 1, lng: 2 }, 347);
     expect(result.current.state).toMatchObject({ status: "imprecise", accuracyM: 347 });
-    expect((result.current.state as { message: string }).message).toMatch(/350 m.*Drag the pin/);
-    act(() => result.current.clear());
+    const { state } = result.current;
+    expect(state.status === "imprecise" ? state.message : "").toMatch(/350 m.*Drag the pin/);
+    act(() => {
+      result.current.clear();
+    });
     expect(result.current.state).toEqual({ status: "idle" });
   });
 
   it("drops a late answer when something else was chosen in the meantime", () => {
-    let succeed: Success = () => {};
-    stubGeolocation((success) => (succeed = success));
+    const requests = captureRequests();
     const onLocated = vi.fn();
     let place: object | null = null;
     const { result } = renderHook(() => useGeolocation(onLocated, { getContext: () => place }));
-    act(() => result.current.locate());
+    act(() => {
+      result.current.locate();
+    });
     place = { lat: 1, lng: 2 }; // the person picked a search result while waiting
-    act(() => succeed({ coords: { latitude: 37.79, longitude: -122.43, accuracy: 9 } }));
+    act(() => {
+      requests.latest().success({ coords: { latitude: 37.79, longitude: -122.43, accuracy: 9 } });
+    });
     expect(onLocated).not.toHaveBeenCalled();
     expect(result.current.state).toEqual({ status: "idle" });
   });
 
   it("delivers the answer when nothing changed while waiting", () => {
-    let succeed: Success = () => {};
-    stubGeolocation((success) => (succeed = success));
+    const requests = captureRequests();
     const onLocated = vi.fn();
     const place = { lat: 1, lng: 2 };
     const { result } = renderHook(() => useGeolocation(onLocated, { getContext: () => place }));
-    act(() => result.current.locate());
-    act(() => succeed({ coords: { latitude: 37.79, longitude: -122.43, accuracy: 9 } }));
+    act(() => {
+      result.current.locate();
+    });
+    act(() => {
+      requests.latest().success({ coords: { latitude: 37.79, longitude: -122.43, accuracy: 9 } });
+    });
     expect(onLocated).toHaveBeenCalledTimes(1);
   });
 
@@ -210,60 +251,78 @@ describe("useGeolocation", () => {
     stubGeolocation((success) => pending.push(success));
     const onLocated = vi.fn();
     const { result } = renderHook(() => useGeolocation(onLocated));
-    act(() => result.current.locate());
-    act(() => result.current.locate());
-    act(() => pending[0]({ coords: { latitude: 1, longitude: 1, accuracy: 5 } }));
+    act(() => {
+      result.current.locate();
+    });
+    act(() => {
+      result.current.locate();
+    });
+    act(() => {
+      at(pending, 0)({ coords: { latitude: 1, longitude: 1, accuracy: 5 } });
+    });
     expect(onLocated).not.toHaveBeenCalled();
     expect(result.current.state).toEqual({ status: "locating" });
-    act(() => pending[1]({ coords: { latitude: 2, longitude: 2, accuracy: 5 } }));
+    act(() => {
+      at(pending, 1)({ coords: { latitude: 2, longitude: 2, accuracy: 5 } });
+    });
     expect(onLocated).toHaveBeenCalledWith({ lat: 2, lng: 2 }, 5);
   });
 
   it("ignores answers and errors that arrive after it is gone", () => {
-    let succeed: Success = () => {};
-    let failLater: Failure = () => {};
-    stubGeolocation((success, failure) => {
-      succeed = success;
-      failLater = failure;
-    });
+    const requests = captureRequests();
     const onLocated = vi.fn();
     const { result, unmount } = renderHook(() => useGeolocation(onLocated));
-    act(() => result.current.locate());
+    act(() => {
+      result.current.locate();
+    });
     unmount();
-    succeed({ coords: { latitude: 1, longitude: 1, accuracy: 5 } });
-    failLater({ code: 3 });
+    requests.latest().success({ coords: { latitude: 1, longitude: 1, accuracy: 5 } });
+    requests.latest().failure({ code: 3 });
     expect(onLocated).not.toHaveBeenCalled();
   });
 
   it("forgets a pending request when cleared", () => {
-    let succeed: Success = () => {};
-    stubGeolocation((success) => (succeed = success));
+    const requests = captureRequests();
     const onLocated = vi.fn();
     const { result } = renderHook(() => useGeolocation(onLocated));
-    act(() => result.current.locate());
-    act(() => result.current.clear());
-    act(() => succeed({ coords: { latitude: 1, longitude: 1, accuracy: 5 } }));
+    act(() => {
+      result.current.locate();
+    });
+    act(() => {
+      result.current.clear();
+    });
+    act(() => {
+      requests.latest().success({ coords: { latitude: 1, longitude: 1, accuracy: 5 } });
+    });
     expect(onLocated).not.toHaveBeenCalled();
   });
 
   it("explains a refusal without calling back", () => {
-    stubGeolocation((_success, failure) => failure({ code: 1 }));
+    stubGeolocation((_success, failure) => {
+      failure({ code: 1 });
+    });
     const onLocated = vi.fn();
     const { result } = renderHook(() => useGeolocation(onLocated));
-    act(() => result.current.locate());
+    act(() => {
+      result.current.locate();
+    });
     expect(onLocated).not.toHaveBeenCalled();
     expect(result.current.state).toMatchObject({ status: "error", problem: "denied" });
   });
 
   it("copes with a browser that has no geolocation, or one that throws", () => {
-    const { result } = renderHook(() => useGeolocation(() => {}));
-    act(() => result.current.locate());
+    const { result } = renderHook(() => useGeolocation(vi.fn()));
+    act(() => {
+      result.current.locate();
+    });
     expect(result.current.state).toMatchObject({ status: "error", problem: "unsupported" });
 
     stubGeolocation(() => {
       throw new Error("blocked by policy");
     });
-    act(() => result.current.locate());
+    act(() => {
+      result.current.locate();
+    });
     expect(result.current.state).toMatchObject({ status: "error", problem: "unsupported" });
   });
 });

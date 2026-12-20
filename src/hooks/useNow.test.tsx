@@ -109,7 +109,7 @@ describe("useNow", () => {
     function Probe() {
       const clock = useMinuteClock();
       const now = useNow("Etc/GMT");
-      return <span>{`${String(clock)}|${String(now)}`}</span>;
+      return <span>{`${String(clock)}|${JSON.stringify(now)}`}</span>;
     }
     expect(renderToString(<Probe />)).toContain("null|null");
   });

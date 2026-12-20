@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { includedText } from "./Hero";
 import type { BuildingDataStatus } from "./types";
@@ -6,7 +6,7 @@ import type { BuildingDataStatus } from "./types";
 const buildings = (total: number | null): BuildingDataStatus => ({
   status: "ready",
   stats: total === null ? null : { total, tagged: total, levels: 0, default: 0 },
-  onRetry: () => {},
+  onRetry: vi.fn(),
 });
 
 describe("includedText: what the estimate includes, in one line", () => {

@@ -60,7 +60,10 @@ export function sharedSettings(input: ShareLinkInput): Settings {
   const named = mergeSettings(settings, {
     // No `name` key at all for an unnamed pin (an explicit `undefined` would do too,
     // but this way the shared settings say what they mean).
-    place: name ? { lat: place.lat, lng: place.lng, name } : { lat: place.lat, lng: place.lng },
+    place:
+      name !== undefined && name !== ""
+        ? { lat: place.lat, lng: place.lng, name }
+        : { lat: place.lat, lng: place.lng },
   });
   if (!includeDateTime) return { ...named, date: null, minuteOfDay: null };
   return { ...named, ...viewedDateTime(settings, place, now) };

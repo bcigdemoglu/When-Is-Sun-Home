@@ -22,7 +22,7 @@
  * /dev/report/summary shows the summary header in every state side by side.
  */
 import Link from "next/link";
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useState, type JSX } from "react";
 
 import { SunSummaryHeader } from "@/components/report/SummaryHeader";
 import { REPORT_SECTIONS, SunReport } from "@/components/report/SunReport";
@@ -81,26 +81,35 @@ function numberParam(value: string | string[] | undefined, fallback: number): nu
 }
 
 function parseQuery(query: Query): HarnessParams {
-  const mode: ObserverMode = first(query.mode) === "window" ? "window" : "yard";
-  const date = first(query.date);
-  const state = first(query.state);
+  const mode: ObserverMode = first(query["mode"]) === "window" ? "window" : "yard";
+  const date = first(query["date"]);
+  const state = first(query["state"]);
   return {
-    width: Math.min(1200, Math.max(320, Math.round(numberParam(query.w, 390)))),
-    lat: numberParam(query.lat, DEFAULT_PIN.lat),
-    lng: numberParam(query.lng, DEFAULT_PIN.lng),
+    width: Math.min(1200, Math.max(320, Math.round(numberParam(query["w"], 390)))),
+    lat: numberParam(query["lat"], DEFAULT_PIN.lat),
+    lng: numberParam(query["lng"], DEFAULT_PIN.lng),
     observer: {
       mode,
-      heightM: Math.max(0, numberParam(query.h, 1.5)),
-      facingDeg: numberParam(query.dir, 180),
-      fovDeg: Math.min(360, Math.max(10, numberParam(query.fov, mode === "window" ? 120 : 360))),
+      heightM: Math.max(0, numberParam(query["h"], 1.5)),
+      facingDeg: numberParam(query["dir"], 180),
+      fovDeg: Math.min(360, Math.max(10, numberParam(query["fov"], mode === "window" ? 120 : 360))),
     },
-    date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : DEFAULTS.date,
-    minute: Math.min(1439, Math.max(0, Math.round(numberParam(query.t, DEFAULTS.minute)))),
-    live: first(query.live) !== "0",
-    buildings: first(query.buildings) === "none" ? "none" : "fixture",
+    date: date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : DEFAULTS.date,
+    minute: Math.min(1439, Math.max(0, Math.round(numberParam(query["t"], DEFAULTS.minute)))),
+    live: first(query["live"]) !== "0",
+    buildings: first(query["buildings"]) === "none" ? "none" : "fixture",
     state: state === "loading" || state === "error" || state === "skeleton" ? state : "ready",
-    ridgeDeg: first(query.terrain) === "demo" ? 16 : 0,
+    ridgeDeg: first(query["terrain"]) === "demo" ? 16 : 0,
   };
+}
+
+declare global {
+  interface Window {
+    /** The harness's log of selections (browser tests and the console read it). */
+    __selectCalls?: SelectionCall[];
+    /** What the harness drew, for a console or Playwright session to compare. */
+    __sunReport?: unknown;
+  }
 }
 
 interface SelectionCall {
@@ -111,11 +120,14 @@ interface SelectionCall {
 
 /** Keep a log of selections on `window` for browser tests and the console. */
 function recordSelection(call: SelectionCall): void {
-  const target = window as unknown as { __selectCalls?: SelectionCall[] };
-  (target.__selectCalls ??= []).push(call);
+  (window.__selectCalls ??= []).push(call);
 }
 
-export default function ReportHarnessPage({ searchParams }: { searchParams: Promise<Query> }) {
+export default function ReportHarnessPage({
+  searchParams,
+}: {
+  searchParams: Promise<Query>;
+}): JSX.Element {
   const query = use(searchParams);
   const params = parseQuery(query);
   // Remount on navigation so the locally held date / time start from the URL again.
@@ -178,12 +190,12 @@ function Harness({ params }: { params: HarnessParams }) {
   // Lets a console / Playwright session compare what is drawn with the data.
   useEffect(() => {
     const debug = { year: yearAnalysis, grid, day, horizon, instant, date, minute };
-    (window as unknown as { __sunReport?: typeof debug }).__sunReport = debug;
+    window.__sunReport = debug;
   }, [yearAnalysis, grid, day, horizon, instant, date, minute]);
 
   const link = (query: string, width = params.width) => {
     const all = [query, width === 390 ? "" : `w=${width}`].filter(Boolean).join("&");
-    return all ? `/dev/report?${all}` : "/dev/report";
+    return all !== "" ? `/dev/report?${all}` : "/dev/report";
   };
 
   return (

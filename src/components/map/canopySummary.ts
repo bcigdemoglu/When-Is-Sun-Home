@@ -31,7 +31,31 @@ export const HOUSE_LOT_MAX_BUILDINGS = 4;
 /** A building smaller than this on the lot is not counted (a corner of the neighbour's). */
 const BUILDING_MIN_M2 = 10;
 /** Height classes of the canopy, feet: where each begins (a coarser grouping of the legend's). */
-export const CANOPY_HEIGHT_GROUPS_FT: readonly number[] = [10, 35, 70];
+export const CANOPY_HEIGHT_GROUPS_FT: readonly [number, number, number] = [10, 35, 70];
+
+// Reads from the window's pixel arrays, where the loop bounds already keep the
+// index inside the array: a broken bound is a bug, never a missing pixel, so
+// these throw rather than stand in a value. One function per kind of array,
+// kept in this module, so that each stays a single fast typed read in the
+// pixel loops (see the same in `treeRaster.ts`).
+
+/** A mask's pixel, or a `ground` or `feet` pixel of a grid. */
+function byteAt(values: Uint8Array, i: number): number {
+  const value = values[i];
+  if (value === undefined) {
+    throw new RangeError(`Pixel index ${i} is outside 0..${values.length - 1}`);
+  }
+  return value;
+}
+
+/** A pixel's building label (see `CanopyGrid.labels`). */
+function labelAt(values: Int32Array, i: number): number {
+  const value = values[i];
+  if (value === undefined) {
+    throw new RangeError(`Pixel index ${i} is outside 0..${values.length - 1}`);
+  }
+  return value;
+}
 
 // ─── Masks ─────────────────────────────────────────────────────────────────
 
@@ -99,7 +123,8 @@ function polygonInto(
   const part = rasterizeFootprints([flat], side, { scale: 1, offsetX: box.x0, offsetY: box.y0 });
   for (let row = 0; row < height; row++) {
     for (let column = 0; column < width; column++) {
-      if (part[row * side + column]) mask[(box.y0 + row) * size + box.x0 + column] = 1;
+      if (byteAt(part, row * side + column) !== 0)
+        mask[(box.y0 + row) * size + box.x0 + column] = 1;
     }
   }
   return box;
@@ -193,24 +218,28 @@ export function canopyCover(grid: CanopyGrid, mask: Uint8Array, box?: Box | null
   let measured = 0;
   let canopy = 0;
   let tallest = 0;
-  const groups = [0, 0, 0];
+  // Canopy pixels in each height group (`CANOPY_HEIGHT_GROUPS_FT`), lowest first.
+  let low = 0;
+  let middle = 0;
+  let high = 0;
+  const [, middleFt, highFt] = CANOPY_HEIGHT_GROUPS_FT;
   if (area) {
     for (let row = area.y0; row <= area.y1; row++) {
       for (let i = row * size + area.x0, end = row * size + area.x1; i <= end; i++) {
-        if (!mask[i]) continue;
+        if (byteAt(mask, i) === 0) continue;
         inside++;
-        const kind = ground[i];
+        const kind = byteAt(ground, i);
         if (kind === GROUND_NO_DATA) continue;
         surveyed++;
         if (kind === GROUND_BUILDING) continue;
         measured++;
         if (kind !== GROUND_TREE) continue;
         canopy++;
-        const height = feet[i];
+        const height = byteAt(feet, i);
         if (height > tallest) tallest = height;
-        groups[
-          height >= CANOPY_HEIGHT_GROUPS_FT[2] ? 2 : height >= CANOPY_HEIGHT_GROUPS_FT[1] ? 1 : 0
-        ]++;
+        if (height >= highFt) high++;
+        else if (height >= middleFt) middle++;
+        else low++;
       }
     }
   }
@@ -220,7 +249,7 @@ export function canopyCover(grid: CanopyGrid, mask: Uint8Array, box?: Box | null
     canopyM2: canopy * pixelM2,
     cover: measured > 0 ? canopy / measured : null,
     tallestFt: canopy > 0 ? tallest : null,
-    heightShares: canopy > 0 ? [groups[0] / canopy, groups[1] / canopy, groups[2] / canopy] : null,
+    heightShares: canopy > 0 ? [low / canopy, middle / canopy, high / canopy] : null,
     surveyed: inside > 0 ? surveyed / inside : 0,
   };
 }
@@ -249,9 +278,11 @@ export function heightNear(grid: CanopyGrid, spot: LatLng, radiusM: number): num
     ) {
       if (Math.hypot(column + 0.5 - x, row + 0.5 - y) > radius) continue;
       const i = row * size + column;
-      if (ground[i] === GROUND_NO_DATA) continue;
+      const kind = byteAt(ground, i);
+      if (kind === GROUND_NO_DATA) continue;
       surveyed = true;
-      if (ground[i] === GROUND_TREE && feet[i] > tallest) tallest = feet[i];
+      const height = byteAt(feet, i);
+      if (kind === GROUND_TREE && height > tallest) tallest = height;
     }
   }
   return surveyed ? tallest : null;
@@ -292,14 +323,16 @@ export function countCrowns(grid: CanopyGrid, mask: Uint8Array, box?: Box | null
   for (let row = area.y0; row <= area.y1; row++) {
     for (let column = area.x0; column <= area.x1; column++) {
       const i = row * size + column;
-      if (!mask[i] || ground[i] !== GROUND_TREE || feet[i] < CROWN_MIN_FT) continue;
-      const height = feet[i];
+      if (byteAt(mask, i) === 0 || byteAt(ground, i) !== GROUND_TREE) continue;
+      const height = byteAt(feet, i);
+      if (height < CROWN_MIN_FT) continue;
       let top = true;
       for (let r = Math.max(0, row - radius); top && r <= Math.min(size - 1, row + radius); r++) {
         for (let c = Math.max(0, column - radius); c <= Math.min(size - 1, column + radius); c++) {
           const j = r * size + c;
-          if (j === i || ground[j] !== GROUND_TREE) continue;
-          if (feet[j] > height || (feet[j] === height && j < i)) {
+          if (j === i || byteAt(ground, j) !== GROUND_TREE) continue;
+          const other = byteAt(feet, j);
+          if (other > height || (other === height && j < i)) {
             top = false;
             break;
           }
@@ -333,7 +366,7 @@ export function canopySides(
   let sy = 0;
   let n = 0;
   forBox(size, area, (i, column, row) => {
-    if (!mask[i]) return;
+    if (byteAt(mask, i) === 0) return;
     sx += column + 0.5;
     sy += row + 0.5;
     n++;
@@ -341,17 +374,30 @@ export function canopySides(
   if (n === 0) return [];
   const cx = sx / n;
   const cy = sy / n;
-  const counts = [0, 0, 0, 0];
+  // Canopy pixels in each quarter, clockwise from north.
+  const counts: Record<Side, number> = { north: 0, east: 0, south: 0, west: 0 };
   let trees = 0;
   forBox(size, area, (i, column, row) => {
-    if (!mask[i] || grid.ground[i] !== GROUND_TREE) return;
+    if (byteAt(mask, i) === 0 || byteAt(grid.ground, i) !== GROUND_TREE) return;
     const bearing = (Math.atan2(column + 0.5 - cx, cy - (row + 0.5)) * 180) / Math.PI;
-    counts[Math.round(((bearing + 360) % 360) / 90) % 4]++;
+    switch (Math.round(((bearing + 360) % 360) / 90) % 4) {
+      case 0:
+        counts.north++;
+        break;
+      case 1:
+        counts.east++;
+        break;
+      case 2:
+        counts.south++;
+        break;
+      default:
+        counts.west++;
+    }
     trees++;
   });
   if (trees === 0) return [];
-  return SIDES.map((side, i) => ({ side, share: counts[i] / trees })).sort(
-    (a, b) => b.share - a.share || SIDES.indexOf(a.side) - SIDES.indexOf(b.side),
+  return SIDES.map((side) => ({ side, share: counts[side] / trees })).sort((a, b) =>
+    b.share !== a.share ? b.share - a.share : SIDES.indexOf(a.side) - SIDES.indexOf(b.side),
   );
 }
 
@@ -402,7 +448,7 @@ export function lotCanopy(grid: CanopyGrid, lot: LotInput, front: LatLng | null)
   const { size } = window;
   const { mask: lotMask, box } = polygonArea(window, lot.rings);
   let lotPixels = 0;
-  if (box) forBox(size, box, (i) => (lotPixels += lotMask[i]));
+  if (box) forBox(size, box, (i) => (lotPixels += byteAt(lotMask, i)));
   if (!box || lotPixels === 0) {
     return { lot: null, backyard: { kind: "unavailable", reason: "outside" } };
   }
@@ -418,12 +464,15 @@ export function lotCanopy(grid: CanopyGrid, lot: LotInput, front: LatLng | null)
   const pixelM2 = metresPerPixel(window) ** 2;
   const onLot = new Map<number, number>();
   forBox(size, box, (i) => {
-    if (lotMask[i] && labels[i] > 0) onLot.set(labels[i], (onLot.get(labels[i]) ?? 0) + 1);
+    const label = labelAt(labels, i);
+    if (byteAt(lotMask, i) !== 0 && label > 0) onLot.set(label, (onLot.get(label) ?? 0) + 1);
   });
   const buildings = [...onLot].filter(([, pixels]) => pixels * pixelM2 >= BUILDING_MIN_M2);
   if (buildings.length === 0) return unavailable("no-house");
   if (buildings.length > HOUSE_LOT_MAX_BUILDINGS) return unavailable("many-buildings");
-  const house = buildings.sort((a, b) => b[1] - a[1])[0][0];
+  const [biggest] = buildings.sort((a, b) => b[1] - a[1]);
+  if (biggest === undefined) return unavailable("no-house");
+  const [house] = biggest;
 
   // The house's middle: its pixels on and around the lot (a house is on its own lot, mostly).
   const margin = Math.ceil(30 / metresPerPixel(window));
@@ -437,7 +486,7 @@ export function lotCanopy(grid: CanopyGrid, lot: LotInput, front: LatLng | null)
   let hy = 0;
   let hn = 0;
   forBox(size, around, (i, column, row) => {
-    if (labels[i] !== house) return;
+    if (labelAt(labels, i) !== house) return;
     hx += column + 0.5;
     hy += row + 0.5;
     hn++;
@@ -453,7 +502,8 @@ export function lotCanopy(grid: CanopyGrid, lot: LotInput, front: LatLng | null)
   const yard = new Uint8Array(size * size);
   let yardPixels = 0;
   forBox(size, box, (i, column, row) => {
-    if (!lotMask[i] || ground[i] === GROUND_BUILDING || ground[i] === GROUND_NO_DATA) return;
+    const kind = byteAt(ground, i);
+    if (byteAt(lotMask, i) === 0 || kind === GROUND_BUILDING || kind === GROUND_NO_DATA) return;
     if ((column + 0.5 - hx) * ux + (row + 0.5 - hy) * uy < 0) {
       yard[i] = 1;
       yardPixels++;

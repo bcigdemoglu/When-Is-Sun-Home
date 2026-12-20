@@ -6,7 +6,14 @@
  * The query is keyed by the pin's fetch area (see `tiles.ts`), not by the pin
  * itself, so moving the pin inside one grid cell costs nothing.
  */
-import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  queryOptions,
+  skipToken,
+  useQuery,
+  type QueryKeyWithDataTag,
+  type UndefinedInitialDataOptions,
+} from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import type { BuildingCollection, LatLng } from "@/lib/types";
 import { loadBuildings, type BuildingDataSource, type LoadedBuildings } from "./loader";
@@ -97,21 +104,31 @@ export function buildingSourceLabel(
   origin: BuildingDataSource | null,
 ): string {
   if (source !== "cache") return SOURCE_NAMES[source];
-  return origin ? `${SOURCE_NAMES[origin]} (saved copy)` : "Saved copy";
+  return origin !== null ? `${SOURCE_NAMES[origin]} (saved copy)` : "Saved copy";
 }
 
-export function buildingsQueryKey(area: FetchArea | null) {
+export type BuildingsQueryKey = readonly ["buildings", string];
+type BuildingsQueryError = OverpassError | Error;
+export type BuildingsQueryOptions = UndefinedInitialDataOptions<
+  BuildingCollection,
+  BuildingsQueryError,
+  BuildingCollection,
+  BuildingsQueryKey
+> &
+  QueryKeyWithDataTag<BuildingsQueryKey, BuildingCollection, BuildingsQueryError>;
+
+export function buildingsQueryKey(area: FetchArea | null): BuildingsQueryKey {
   return ["buildings", area ? area.key : "none"] as const;
 }
 
-export function buildingsQueryOptions(place: LatLng | null) {
+export function buildingsQueryOptions(place: LatLng | null): BuildingsQueryOptions {
   const area = areaFor(place);
   const queryKey = buildingsQueryKey(area);
   return queryOptions<
     BuildingCollection,
-    OverpassError | Error,
+    BuildingsQueryError,
     BuildingCollection,
-    typeof queryKey
+    BuildingsQueryKey
   >({
     queryKey,
     queryFn: area ? ({ signal }) => queryBuildings(area, signal) : skipToken,
@@ -127,7 +144,7 @@ export function buildingsQueryOptions(place: LatLng | null) {
     // town (or the world) the old buildings would be plainly wrong.
     placeholderData: (previousData, previousQuery) => {
       const previousKey = previousQuery?.queryKey[1];
-      return area && previousKey && areAreasAdjacent(previousKey, area.key)
+      return area && previousKey !== undefined && areAreasAdjacent(previousKey, area.key)
         ? keepPreviousData(previousData)
         : undefined;
     },

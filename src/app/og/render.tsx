@@ -8,7 +8,9 @@ const RENDER_TIMEOUT_MS = 4000;
 async function render(card: OgCard): Promise<ArrayBuffer> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("og render timed out")), RENDER_TIMEOUT_MS);
+    timer = setTimeout(() => {
+      reject(new Error("og render timed out"));
+    }, RENDER_TIMEOUT_MS);
   });
   try {
     // Reading the body forces the rendering, so that a failure surfaces here

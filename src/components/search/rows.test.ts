@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseListingLink, type ListingLink } from "@/lib/geocode/listingLink";
+import { defined, nth } from "@/components/app/testing";
+import { parseListingLink } from "@/lib/geocode/listingLink";
 import type { PlaceSuggestion } from "@/lib/geocode/photon";
 import type { PlaceEntry } from "@/state/places";
 import {
@@ -73,7 +74,7 @@ describe("buildSections", () => {
       suggestions: SUGGESTIONS,
     });
     expect(sections.map((section) => section.id)).toEqual(["actions", "recent", "suggestions"]);
-    const addresses = sections[2].rows;
+    const addresses = nth(sections, 2).rows;
     expect(addresses).toHaveLength(1);
     expect(addresses[0]).toMatchObject({ kind: "suggestion", coordinates: false });
   });
@@ -85,7 +86,7 @@ describe("buildSections", () => {
       recent: RECENT,
       suggestions: SUGGESTIONS,
     });
-    const last = sections.at(-1)!;
+    const last = nth(sections, -1);
     expect(last.title).toBe("Coordinates");
     expect(last.rows).toHaveLength(1);
     expect(last.rows[0]).toMatchObject({
@@ -105,10 +106,10 @@ describe("buildSections", () => {
 
 describe("entryMatches", () => {
   it("matches the label or the address, ignoring case", () => {
-    expect(entryMatches(SAVED[0], "BACKYARD")).toBe(true);
-    expect(entryMatches(SAVED[0], "springfield")).toBe(true);
-    expect(entryMatches(SAVED[0], "oak")).toBe(false);
-    expect(entryMatches(SAVED[0], "  ")).toBe(true);
+    expect(entryMatches(nth(SAVED, 0), "BACKYARD")).toBe(true);
+    expect(entryMatches(nth(SAVED, 0), "springfield")).toBe(true);
+    expect(entryMatches(nth(SAVED, 0), "oak")).toBe(false);
+    expect(entryMatches(nth(SAVED, 0), "  ")).toBe(true);
   });
 });
 
@@ -175,7 +176,7 @@ describe("submit mode", () => {
   it("offers one “search for …” row, with the explanation, under the matching places", () => {
     const sections = build("  pacific ");
     expect(sections.map((section) => section.id)).toEqual(["actions", "recent", "submit"]);
-    const submit = sections.at(-1)!;
+    const submit = nth(sections, -1);
     expect(submit).toMatchObject({ title: "Addresses", note: SUBMIT_MODE_NOTE });
     expect(submit.rows).toEqual([{ kind: "submit", key: "submit", query: "pacific" }]);
     expect(SUBMIT_MODE_NOTE).toBe(
@@ -202,7 +203,7 @@ describe("a listing link in the field", () => {
   const ZILLOW =
     "https://www.zillow.com/homedetails/2220-Clay-St-San-Francisco-CA-94115/15075413_zpid/";
   const ADDRESS = "2220 Clay St San Francisco, CA 94115";
-  const listing = parseListingLink(ZILLOW) as ListingLink;
+  const listing = defined(parseListingLink(ZILLOW), "a listing link");
   const HOUSE: PlaceSuggestion = {
     id: "W9",
     lat: 37.79143,
@@ -228,9 +229,9 @@ describe("a listing link in the field", () => {
   it("puts the results under a heading that says where they are from, with the address", () => {
     const sections = sectionsFor({ suggestions: [HOUSE], listingSettled: true });
     expect(sections.map((section) => section.id)).toEqual(["actions", "suggestions"]);
-    expect(sections[1]).toMatchObject({ title: "From this Zillow link", note: ADDRESS });
+    expect(nth(sections, 1)).toMatchObject({ title: "From this Zillow link", note: ADDRESS });
     // The results, then the way to change the address as text.
-    expect(sections[1].rows).toEqual([
+    expect(nth(sections, 1).rows).toEqual([
       { kind: "suggestion", key: "suggestion:W9", suggestion: HOUSE, coordinates: false },
       { kind: "edit", key: "edit", address: ADDRESS },
     ]);
@@ -240,22 +241,25 @@ describe("a listing link in the field", () => {
     // Saved places are matched against the field's text — a link matches none,
     // so a result at a saved spot must not be dropped as “already listed”.
     const atSavedSpot: PlaceSuggestion = { ...HOUSE, id: "W10", lat: 10, lng: 1 };
-    const rows = sectionsFor({
-      suggestions: [atSavedSpot, HOUSE, HOUSE],
-      listingSettled: true,
-    })[1].rows;
+    const { rows } = nth(
+      sectionsFor({
+        suggestions: [atSavedSpot, HOUSE, HOUSE],
+        listingSettled: true,
+      }),
+      1,
+    );
     expect(rows.map((row) => row.key)).toEqual(["suggestion:W10", "suggestion:W9", "edit"]);
   });
 
   it("says so when nothing was found, with the address shown and one row to edit it", () => {
     const sections = sectionsFor({ listingSettled: true });
-    expect(sections[1]).toMatchObject({
+    expect(nth(sections, 1)).toMatchObject({
       id: "suggestions",
       title: "From this Zillow link",
       note: listingNotFoundNote(ADDRESS),
     });
-    expect(sections[1].note).toContain(`“${ADDRESS}”`);
-    expect(sections[1].rows).toEqual([{ kind: "edit", key: "edit", address: ADDRESS }]);
+    expect(nth(sections, 1).note).toContain(`“${ADDRESS}”`);
+    expect(nth(sections, 1).rows).toEqual([{ kind: "edit", key: "edit", address: ADDRESS }]);
     // Not a place: Enter and the result count skip it.
     expect(firstMatch(sections, ZILLOW)).toBeNull();
     expect(resultCountLabel(sections)).toBe("0 results");
@@ -270,7 +274,7 @@ describe("a listing link in the field", () => {
 
   it("offers to search for the address — not for the link — while suggestions cannot arrive live", () => {
     const sections = sectionsFor({ awaitingSubmit: true });
-    expect(sections[1]).toMatchObject({
+    expect(nth(sections, 1)).toMatchObject({
       id: "submit",
       title: "From this Zillow link",
       note: SUBMIT_MODE_NOTE,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type JSX, type ReactNode } from "react";
 
 import { useNow } from "@/hooks/useNow";
 
@@ -13,6 +13,7 @@ import {
 import { change, pricePerSqFt } from "@/lib/property/signals";
 import type { Place } from "@/lib/types";
 
+import { hasText } from "./guards";
 import { SectionTitle, SkeletonText } from "./parts";
 import {
   NOT_A_REPORT,
@@ -81,7 +82,7 @@ interface PropertyCardProps {
  * record, not the listing. With links out to the listing site and the
  * property's PortlandMaps page. Nothing here is part of the sun hours.
  */
-export function PropertyCard({ place }: PropertyCardProps) {
+export function PropertyCard({ place }: PropertyCardProps): JSX.Element {
   const headingId = useId();
   const placeKey = `${place.lat.toFixed(5)},${place.lng.toFixed(5)}`;
   const { ref, opened } = useOpened(placeKey);
@@ -157,24 +158,24 @@ function OutLinks({
   zillow: string | null;
   portlandMaps: string | null;
 }) {
-  if (!zillow && !portlandMaps) return null;
+  if (!hasText(zillow) && !hasText(portlandMaps)) return null;
   const button =
     "inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface-2 px-4 text-sm font-medium text-ink hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent";
   return (
     <div className="mt-3">
       <div className="flex flex-wrap gap-2">
-        {zillow && (
+        {hasText(zillow) && (
           <a href={zillow} target="_blank" rel="noopener noreferrer" className={button}>
             Open on Zillow <span aria-hidden="true">↗</span>
           </a>
         )}
-        {portlandMaps && (
+        {hasText(portlandMaps) && (
           <a href={portlandMaps} target="_blank" rel="noopener noreferrer" className={button}>
             Open on PortlandMaps <span aria-hidden="true">↗</span>
           </a>
         )}
       </div>
-      {zillow && (
+      {hasText(zillow) && (
         <p className="mt-1 text-xs/4 text-ink-3">
           Back from a listing on Zillow, Redfin or Realtor.com? Paste its link into the search to
           open the house here.
@@ -197,7 +198,7 @@ function AskPart({ data, today }: { data: PropertyData; today: string | null }) 
           ) : (
             <Loaded value={permits} what="the permits" onRetry={data.retry}>
               {({ permits: list }) => {
-                if (!today) return <Waiting />;
+                if (!hasText(today)) return <Waiting />;
                 const signals = signalsOf(data, found.record, list, today);
                 if (signals.length === 0) {
                   return <p className="text-[15px]/[22px] text-ink-2">{NOTHING_STANDS_OUT_TEXT}</p>;
@@ -324,7 +325,9 @@ function ValueTable({ lot }: { lot: PropertyLot }) {
 function AskingPrice({ lot }: { lot: PropertyLot }) {
   const id = useId();
   const [text, setText] = useState("");
-  const asking = Number(text.replace(/[^\d.]/g, "")) || null;
+  const typed = Number(text.replace(/[^\d.]/g, ""));
+  // Nothing typed, or no number in it: no asking price.
+  const asking = Number.isFinite(typed) && typed > 0 ? typed : null;
   const { record } = lot;
   const sale = record.lastSale?.priceUsd ?? null;
   const sinceSale = change(sale, asking);
@@ -340,14 +343,16 @@ function AskingPrice({ lot }: { lot: PropertyLot }) {
         autoComplete="off"
         placeholder="$"
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+        }}
         className="mt-1 block min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-[15px] text-ink tabular-nums placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
       />
       <p className="mt-1 min-h-5 text-[13px]/5 text-ink" aria-live="polite">
         {asking === null
           ? ""
-          : (sinceSale !== null && record.lastSale
-              ? `${formatChange(sinceSale)} on the ${formatMonthYear(record.lastSale.date)} sale (${formatUsd(sale as number)})`
+          : (sinceSale !== null && sale !== null && record.lastSale
+              ? `${formatChange(sinceSale)} on the ${formatMonthYear(record.lastSale.date)} sale (${formatUsd(sale)})`
               : "No sale price on file to compare with") +
             (perSqFt !== null
               ? ` · ${formatUsd(Math.round(perSqFt))}/sq ft on the county's area`
@@ -382,7 +387,7 @@ function ComparePart({ data }: { data: PropertyData }) {
                   <dt className="text-[13px]/5 text-ink-2">{label}</dt>
                   <dd className="min-w-0 text-[13px]/5 text-ink tabular-nums">
                     {value}
-                    {note && <span className="block text-xs/4 text-ink-3">{note}</span>}
+                    {note !== "" && <span className="block text-xs/4 text-ink-3">{note}</span>}
                   </dd>
                 </div>
               ))}
@@ -398,7 +403,7 @@ function ComparePart({ data }: { data: PropertyData }) {
 
 function StatusChip({ permit }: { permit: Permit }) {
   const label = statusLabel(permit.status);
-  if (!label) return null;
+  if (label === "") return null;
   const flagged = isFlagged(permit);
   return (
     <span
@@ -417,23 +422,25 @@ function PermitRow({ permit }: { permit: Permit }) {
     <li className="border-t border-line py-2 first:border-t-0">
       <div className="flex items-baseline justify-between gap-2">
         <p className="min-w-0 text-[13px]/5 text-ink">
-          <span className="font-semibold tabular-nums">{date ? date.slice(0, 4) : "—"}</span>{" "}
+          <span className="font-semibold tabular-nums">
+            {hasText(date) ? date.slice(0, 4) : "—"}
+          </span>{" "}
           {permitLabel(permit)}
         </p>
         <StatusChip permit={permit} />
       </div>
-      {permit.description && (
+      {permit.description !== "" && (
         <p className="line-clamp-3 text-[13px]/5 text-ink-2" title={cityText(permit.description)}>
           {cityText(permit.description)}
         </p>
       )}
       <p className="text-xs/4 text-ink-3">
         {permitMeta(permit)}
-        {permit.url && (
+        {hasText(permit.url) && (
           <>
             {" · "}
             <a href={permit.url} target="_blank" rel="noopener noreferrer" className={LINK}>
-              {permit.id || "Record"}
+              {permit.id !== "" ? permit.id : "Record"}
               <span className="sr-only"> (opens PortlandMaps)</span>
             </a>
           </>
@@ -482,7 +489,9 @@ function PermitList({
       {permits.length > visible.length && (
         <button
           type="button"
-          onClick={() => setAll(true)}
+          onClick={() => {
+            setAll(true);
+          }}
           className="inline-flex min-h-11 cursor-pointer items-center rounded px-1 text-[13px] font-medium text-ink underline decoration-line underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
         >
           Show all {permits.length}
@@ -567,7 +576,7 @@ function SystemsPart({ data, today }: { data: PropertyData; today: string | null
                 <dt className="text-[13px]/5 text-ink-2">{label}</dt>
                 <dd className="min-w-0 text-[13px]/5 text-ink">
                   <span className="tabular-nums">{value}</span>
-                  {latest?.url && (
+                  {hasText(latest?.url) && (
                     <>
                       {" · "}
                       <a
@@ -581,7 +590,7 @@ function SystemsPart({ data, today }: { data: PropertyData; today: string | null
                       </a>
                     </>
                   )}
-                  {note && (
+                  {note !== "" && (
                     <span
                       className={`block text-xs/4 ${latest ? "truncate text-ink-2" : "text-ink-3"}`}
                     >

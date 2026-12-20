@@ -12,6 +12,8 @@ import {
   resetHomeScreenHintForTests,
   shouldShowHomeScreenHint,
 } from "./homeScreenHint";
+import type { PlaceEntry } from "@/state/places/types";
+import { DEFAULT_OBSERVER } from "@/state/schema";
 
 const IPHONE_SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
@@ -35,14 +37,17 @@ function browser(facts: {
 }
 
 function savePlaces(count: number) {
-  const saved = Array.from({ length: count }, (_, i) => ({
-    id: `p${i}`,
-    lat: 37.79 + i / 1000,
-    lng: -122.43,
-    label: `Place ${i}`,
+  const saved: PlaceEntry[] = Array.from({ length: count }, (_, i) => ({
+    id: `p${String(i)}`,
+    place: { lat: 37.79 + i / 1000, lng: -122.43 },
+    observer: DEFAULT_OBSERVER,
+    label: `Place ${String(i)}`,
+    summary: null,
+    savedAt: 1,
+    visitedAt: 1,
   }));
   act(() => {
-    usePlaces.setState({ saved } as unknown as Partial<ReturnType<typeof usePlaces.getState>>);
+    usePlaces.setState({ saved });
   });
 }
 

@@ -45,7 +45,7 @@ export async function resolvePlaceQuery(
   if (coordinates) return { kind: "place", place: coordinates, how: "coordinates", others: [] };
 
   const listing = parseListingLink(q);
-  if (listing && listing.kind === "no-address") {
+  if (listing?.kind === "no-address") {
     return {
       kind: "not-found",
       reason: `This ${listing.site} link does not spell out an address (nothing is ever fetched from listing sites). Pass the street address as q instead.`,
@@ -66,7 +66,8 @@ export async function resolvePlaceQuery(
         "The address lookup did not answer just now. Retry shortly, or pass lat and lng instead.",
     };
   }
-  if (suggestions.length === 0) {
+  const [first, ...rest] = suggestions;
+  if (first === undefined) {
     return {
       kind: "not-found",
       reason: `No place found for “${q}”. Try the full address with city and state, or lat and lng.`,
@@ -90,10 +91,13 @@ export async function resolvePlaceQuery(
     };
   }
 
-  const [first, ...rest] = suggestions;
   return {
     kind: "place",
-    place: { lat: first.lat, lng: first.lng, name: first.name },
+    place: {
+      lat: first.lat,
+      lng: first.lng,
+      ...(first.name !== undefined ? { name: first.name } : {}),
+    },
     how: "best-guess",
     others: rest.slice(0, CANDIDATES_MAX - 1),
   };

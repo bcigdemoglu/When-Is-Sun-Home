@@ -10,9 +10,9 @@ export function shallowEqual(a: object, b: object): boolean {
   if (keysA.length !== keysB.length) return false;
   for (const key of keysA) {
     if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (!Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) {
-      return false;
-    }
+    const valueA: unknown = Reflect.get(a, key);
+    const valueB: unknown = Reflect.get(b, key);
+    if (!Object.is(valueA, valueB)) return false;
   }
   return true;
 }

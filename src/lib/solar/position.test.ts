@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 
 import { angularDistanceDeg } from "@/lib/geo/local";
-import { real } from "@/lib/geo/testing";
+import { at, defined, real } from "@/lib/geo/testing";
 
 import { HORIZONS_INSTANTS, HORIZONS_SITES } from "./horizons.testdata";
 import { sunEphemerisAt, sunPositionAt, sunPositionAtMs, sunTimesFor } from "./position";
@@ -41,26 +41,29 @@ describe("accuracy against JPL Horizons", () => {
     );
   });
 
-  test("position is within 0.02° of Horizons everywhere, 2000–2100 (target: 0.05°)", () => {
+  test("position is within 0.02° of Horizons everywhere, 2000–2100 (target: 0.05°)", async ({
+    annotate,
+  }) => {
     let worstAltitude = 0;
     let worstAzimuth = 0;
     for (const site of HORIZONS_SITES) {
       site.azEl.forEach(([azimuth, elevation], i) => {
-        const instant = new Date(HORIZONS_INSTANTS[i].replace("Z", ":00Z"));
+        const instant = new Date(at(HORIZONS_INSTANTS, i).replace("Z", ":00Z"));
         const actual = sunPositionAt(site.lat, site.lng, instant);
         const altitudeError = Math.abs(actual.altitudeDeg - elevation);
         // Azimuth error measured on the sky: near the zenith a tiny shift of
         // the sun is a large change of azimuth.
         const azimuthError =
           angularDistanceDeg(actual.azimuthDeg, azimuth) * Math.cos(elevation * RAD);
-        const where = `${site.name} ${HORIZONS_INSTANTS[i]}`;
+        const where = `${site.name} ${at(HORIZONS_INSTANTS, i)}`;
         expect(altitudeError, `${where} altitude`).toBeLessThan(0.02);
         expect(azimuthError, `${where} azimuth`).toBeLessThan(0.02);
         worstAltitude = Math.max(worstAltitude, altitudeError);
         worstAzimuth = Math.max(worstAzimuth, azimuthError);
       });
     }
-    console.log(
+    // The measured accuracy goes into the test report.
+    await annotate(
       `sun position vs JPL Horizons (640 samples, 2000–2100): ` +
         `max altitude error ${worstAltitude.toFixed(4)}°, max azimuth error ${worstAzimuth.toFixed(4)}°`,
     );
@@ -69,7 +72,7 @@ describe("accuracy against JPL Horizons", () => {
   test("spot values straight from the table", () => {
     // San Francisco, 2026-06-21 20:30 UTC (13:30 PDT), just after local noon.
     const i = HORIZONS_INSTANTS.indexOf("2026-06-21T20:30Z");
-    const [azimuth, elevation] = HORIZONS_SITES[0].azEl[i];
+    const [azimuth, elevation] = at(at(HORIZONS_SITES, 0).azEl, i);
     const actual = sunPositionAt(37.7906, -122.4294, new Date("2026-06-21T20:30:00Z"));
     expect(actual.azimuthDeg).toBeCloseTo(azimuth, 1);
     expect(actual.altitudeDeg).toBeCloseTo(elevation, 1);
@@ -187,8 +190,8 @@ describe("sunPositionAt", () => {
     // San Francisco: 59.8° (north of east) in June, 120.2° in December; due
     // east (90°) at an equinox — where the geometric altitude crosses zero.
     const azimuthAtSunrise = (date: string) => {
-      const minute = sunTimesFor(SF.lat, SF.lng, date, SF.zone).sunriseMinute!;
-      return sunPositionAt(SF.lat, SF.lng, zonedToUtc(date, minute, SF.zone)!).azimuthDeg;
+      const minute = defined(sunTimesFor(SF.lat, SF.lng, date, SF.zone).sunriseMinute);
+      return sunPositionAt(SF.lat, SF.lng, defined(zonedToUtc(date, minute, SF.zone))).azimuthDeg;
     };
     const expected = (declination: number) =>
       Math.acos(Math.sin(declination * RAD) / Math.cos(SF.lat * RAD)) / RAD;
@@ -210,12 +213,20 @@ describe("sunPositionAt", () => {
 
   test("mornings are east of the meridian and afternoons west (northern mid-latitudes)", () => {
     for (let hour = 6; hour <= 11; hour++) {
-      const p = sunPositionAt(SF.lat, SF.lng, zonedToUtc("2026-06-21", hour * 60, SF.zone)!);
+      const p = sunPositionAt(
+        SF.lat,
+        SF.lng,
+        defined(zonedToUtc("2026-06-21", hour * 60, SF.zone)),
+      );
       expect(p.azimuthDeg).toBeGreaterThan(0);
       expect(p.azimuthDeg).toBeLessThan(180);
     }
     for (let hour = 14; hour <= 20; hour++) {
-      const p = sunPositionAt(SF.lat, SF.lng, zonedToUtc("2026-06-21", hour * 60, SF.zone)!);
+      const p = sunPositionAt(
+        SF.lat,
+        SF.lng,
+        defined(zonedToUtc("2026-06-21", hour * 60, SF.zone)),
+      );
       expect(p.azimuthDeg).toBeGreaterThan(180);
       expect(p.azimuthDeg).toBeLessThan(360);
     }
@@ -256,8 +267,8 @@ describe("sunTimesFor", () => {
     for (const place of [SF, LONDON, SYDNEY]) {
       for (const date of ["2026-01-10", "2026-03-20", "2026-06-21", "2026-09-30", "2026-12-21"]) {
         const times = sunTimesFor(place.lat, place.lng, date, place.zone);
-        const rise = times.sunriseMinute!;
-        const set = times.sunsetMinute!;
+        const rise = defined(times.sunriseMinute);
+        const set = defined(times.sunsetMinute);
         expect(Math.abs(altitudeAt(place, date, rise))).toBeLessThan(1e-5);
         expect(Math.abs(altitudeAt(place, date, set))).toBeLessThan(1e-5);
         // Night one second before sunrise and after sunset, day on the inside.
@@ -284,10 +295,12 @@ describe("sunTimesFor", () => {
     for (const [place, date, almanacSunrise, almanacSunset] of cases) {
       const times = sunTimesFor(place.lat, place.lng, date, place.zone);
       const label = `${place.zone} ${date}`;
-      expect(times.sunriseMinute! - almanacSunrise, `${label} sunrise`).toBeGreaterThan(2.5);
-      expect(times.sunriseMinute! - almanacSunrise, `${label} sunrise`).toBeLessThan(9);
-      expect(almanacSunset - times.sunsetMinute!, `${label} sunset`).toBeGreaterThan(2.5);
-      expect(almanacSunset - times.sunsetMinute!, `${label} sunset`).toBeLessThan(9);
+      expect(defined(times.sunriseMinute) - almanacSunrise, `${label} sunrise`).toBeGreaterThan(
+        2.5,
+      );
+      expect(defined(times.sunriseMinute) - almanacSunrise, `${label} sunrise`).toBeLessThan(9);
+      expect(almanacSunset - defined(times.sunsetMinute), `${label} sunset`).toBeGreaterThan(2.5);
+      expect(almanacSunset - defined(times.sunsetMinute), `${label} sunset`).toBeLessThan(9);
 
       // And the almanac instants themselves are where the centre is at −0.833°:
       // an independent check of the model against published times (±1 minute).
@@ -316,10 +329,10 @@ describe("sunTimesFor", () => {
     // Sunrise drifts ~1.5 min earlier per day in March, but the clock jumps an hour.
     const before = sunTimesFor(SF.lat, SF.lng, "2026-03-07", SF.zone);
     const after = sunTimesFor(SF.lat, SF.lng, "2026-03-08", SF.zone);
-    expect(after.sunriseMinute! - before.sunriseMinute!).toBeGreaterThan(57);
-    expect(after.sunriseMinute! - before.sunriseMinute!).toBeLessThan(60);
-    expect(after.sunsetMinute! - before.sunsetMinute!).toBeGreaterThan(60);
-    expect(after.sunsetMinute! - before.sunsetMinute!).toBeLessThan(62);
+    expect(defined(after.sunriseMinute) - defined(before.sunriseMinute)).toBeGreaterThan(57);
+    expect(defined(after.sunriseMinute) - defined(before.sunriseMinute)).toBeLessThan(60);
+    expect(defined(after.sunsetMinute) - defined(before.sunsetMinute)).toBeGreaterThan(60);
+    expect(defined(after.sunsetMinute) - defined(before.sunsetMinute)).toBeLessThan(62);
   });
 
   test("polar day and polar night have no sunrise or sunset", () => {
@@ -339,15 +352,15 @@ describe("sunTimesFor", () => {
     // minutes past midnight and is back before 02:30. The sunset that happens
     // ON the 21st is therefore the early-morning one, before that day's sunrise.
     const times = sunTimesFor(AKUREYRI.lat, AKUREYRI.lng, "2026-06-21", AKUREYRI.zone);
-    expect(times.sunsetMinute!).toBeGreaterThan(0);
-    expect(times.sunsetMinute!).toBeLessThan(30);
-    expect(times.sunriseMinute!).toBeGreaterThan(hhmm(1, 45));
-    expect(times.sunriseMinute!).toBeLessThan(hhmm(2, 45));
-    expect(times.sunsetMinute!).toBeLessThan(times.sunriseMinute!);
+    expect(defined(times.sunsetMinute)).toBeGreaterThan(0);
+    expect(defined(times.sunsetMinute)).toBeLessThan(30);
+    expect(defined(times.sunriseMinute)).toBeGreaterThan(hhmm(1, 45));
+    expect(defined(times.sunriseMinute)).toBeLessThan(hhmm(2, 45));
+    expect(defined(times.sunsetMinute)).toBeLessThan(defined(times.sunriseMinute));
     const atSunset = sunPositionAt(
       AKUREYRI.lat,
       AKUREYRI.lng,
-      zonedToUtc("2026-06-21", times.sunsetMinute!, AKUREYRI.zone)!,
+      defined(zonedToUtc("2026-06-21", defined(times.sunsetMinute), AKUREYRI.zone)),
     );
     expect(Math.abs(atSunset.altitudeDeg)).toBeLessThan(1e-5);
     // It is on the north-north-western horizon: really a sunset, not a sunrise.
@@ -423,8 +436,8 @@ describe("sunTimesFor", () => {
         expect(t.sunriseMinute).not.toBeNull();
         expect(t.sunsetMinute).not.toBeNull();
         expect(t.solarNoonMinute).not.toBeNull();
-        expect(t.sunriseMinute!).toBeLessThan(t.solarNoonMinute!);
-        expect(t.solarNoonMinute!).toBeLessThan(t.sunsetMinute!);
+        expect(defined(t.sunriseMinute)).toBeLessThan(defined(t.solarNoonMinute));
+        expect(defined(t.solarNoonMinute)).toBeLessThan(defined(t.sunsetMinute));
       }
     }
   });

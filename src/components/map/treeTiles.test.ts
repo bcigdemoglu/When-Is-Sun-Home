@@ -7,6 +7,33 @@ import { runTreeTileJob } from "./treeTileJob";
 import { loadTreeTile, parseHexColour, readTreePalette } from "./treeTiles";
 import { TREE_RETRY_WAITS_MS, treeHeightsUrl, treeTileTemplate } from "./trees";
 
+/** The address a fetch was asked for. */
+function addressOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+/** Node has no ImageData: this stands in for it, and `createImageBitmap` hands it back as it is. */
+class StubImageData {
+  constructor(
+    readonly data: Uint8ClampedArray,
+    readonly width: number,
+    readonly height: number,
+  ) {}
+}
+
+/** The finished picture of a tile, as the stubbed `createImageBitmap` hands it over. */
+function pictureOf(data: unknown): StubImageData {
+  if (data instanceof StubImageData) return data;
+  throw new Error("Expected the tile's picture");
+}
+
+/** The value the test's own setup guarantees is there (fails the test otherwise). */
+function defined<T>(value: T | null | undefined): T {
+  if (value === undefined || value === null) throw new Error("Expected a value");
+  return value;
+}
+
 // The browser's own image decoder (a canvas read-back): stood in for here.
 vi.mock("@/lib/terrain/loadTerrain", () => ({ decodeTileInBrowser: vi.fn() }));
 
@@ -94,8 +121,7 @@ function buildingTile(): Uint8Array {
   return encodeBuildingTile([{ polygons: [[box(0, 3072, 512, 3584)]] }]);
 }
 
-const bytes = (data: Uint8Array) =>
-  data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+const bytes = (data: Uint8Array): ArrayBuffer => data.slice().buffer;
 
 function answer(body: Uint8Array | string, init: ResponseInit = {}): Response {
   return new Response(typeof body === "string" ? body : bytes(body), init);
@@ -111,13 +137,13 @@ function network(overrides: Record<string, () => Response | Promise<Response>> =
     [treeHeightsUrl(TILE)]: () => answer(heightsPng()),
     ...overrides,
   };
-  const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    asked.push(url);
-    const route = routes[url];
-    if (!route) throw new Error(`unexpected request: ${url}`);
-    return route();
-  }) as unknown as typeof fetch;
+  const fetchImpl = vi.fn<typeof fetch>((input) => {
+    const address = addressOf(input);
+    asked.push(address);
+    const route = routes[address];
+    if (!route) return Promise.reject(new Error(`unexpected request: ${address}`));
+    return Promise.resolve(route());
+  });
   return { fetchImpl, asked };
 }
 
@@ -132,7 +158,7 @@ function drawn(image: { data: Uint8ClampedArray }): string[] {
   for (let row = 0; row < SIZE; row++) {
     let line = "";
     for (let column = 0; column < SIZE; column++) {
-      line += image.data[4 * (row * SIZE + column) + 3] ? "#" : ".";
+      line += defined(image.data[4 * (row * SIZE + column) + 3]) !== 0 ? "#" : ".";
     }
     out.push(line);
   }
@@ -143,17 +169,8 @@ describe("loadTreeTile", () => {
   beforeEach(() => {
     resetTileTemplate();
     // Node has neither: the picture is handed over as it was made.
-    vi.stubGlobal(
-      "ImageData",
-      class {
-        constructor(
-          readonly data: Uint8ClampedArray,
-          readonly width: number,
-          readonly height: number,
-        ) {}
-      },
-    );
-    vi.stubGlobal("createImageBitmap", async (image: unknown) => image);
+    vi.stubGlobal("ImageData", StubImageData);
+    vi.stubGlobal("createImageBitmap", (image: unknown) => Promise.resolve(image));
     vi.stubGlobal("document", { documentElement: {} });
     vi.stubGlobal("getComputedStyle", () => styleOf(TOKENS));
   });
@@ -167,7 +184,7 @@ describe("loadTreeTile", () => {
     expect(new Set(asked)).toEqual(
       new Set(["https://tiles.openfreemap.org/planet", BUILDING_TILE, treeHeightsUrl(TILE)]),
     );
-    const image = data as unknown as { data: Uint8ClampedArray; width: number; height: number };
+    const image = pictureOf(data);
     expect([image.width, image.height]).toEqual([SIZE, SIZE]);
     // The building (4 px square, top left) is cut out with a margin of one
     // 8 px-picture pixel; the last column has no heights; the rest are trees.
@@ -188,10 +205,11 @@ describe("loadTreeTile", () => {
   it("colours by the look in the address", async () => {
     const { fetchImpl } = network();
     const { data } = await loadTreeTile(url.replace("map-light", "photo"), { fetchImpl });
-    const image = data as unknown as { data: Uint8ClampedArray };
+    const image = pictureOf(data);
     const colours = new Set<string>();
     for (let i = 0; i < SIZE * SIZE; i++) {
-      if (image.data[4 * i + 3]) colours.add([...image.data.slice(4 * i, 4 * i + 4)].join(","));
+      if (defined(image.data[4 * i + 3]) !== 0)
+        colours.add([...image.data.slice(4 * i, 4 * i + 4)].join(","));
     }
     // The photo's colour for the class, and the white outline along the cut-out and the gap.
     expect(colours).toEqual(new Set(["13,0,0,128", "255,255,255,235"]));
@@ -203,18 +221,20 @@ describe("loadTreeTile", () => {
       [treeHeightsUrl(TILE)]: () =>
         ++calls < 3 ? answer("busy", { status: 502 }) : answer(heightsPng()),
     });
-    const pause = vi.fn(async (ms: number) => void ms);
+    const pause = vi.fn((_ms: number) => Promise.resolve());
     const { data } = await loadTreeTile(url, { fetchImpl, pause });
     expect(asked.filter((address) => address === treeHeightsUrl(TILE))).toHaveLength(3);
     expect(pause.mock.calls.map(([ms]) => ms)).toEqual([...TREE_RETRY_WAITS_MS]);
-    expect(drawn(data as never)[7]).toBe("#######.");
+    expect(drawn(pictureOf(data))[7]).toBe("#######.");
   });
 
   it("gives the tile up when the heights never come", async () => {
     const { fetchImpl, asked } = network({
       [treeHeightsUrl(TILE)]: () => answer("down", { status: 503 }),
     });
-    await expect(loadTreeTile(url, { fetchImpl, pause: async () => {} })).rejects.toThrow(/503/);
+    await expect(loadTreeTile(url, { fetchImpl, pause: () => Promise.resolve() })).rejects.toThrow(
+      /503/,
+    );
     expect(asked.filter((address) => address === treeHeightsUrl(TILE))).toHaveLength(
       TREE_RETRY_WAITS_MS.length + 1,
     );
@@ -222,7 +242,9 @@ describe("loadTreeTile", () => {
 
   it("gives the tile up rather than draw buildings as trees when the buildings cannot be had", async () => {
     const { fetchImpl } = network({ [BUILDING_TILE]: () => answer("down", { status: 500 }) });
-    await expect(loadTreeTile(url, { fetchImpl, pause: async () => {} })).rejects.toThrow(/500/);
+    await expect(loadTreeTile(url, { fetchImpl, pause: () => Promise.resolve() })).rejects.toThrow(
+      /500/,
+    );
   });
 
   it("draws every tree where the building tile is empty (a 204: no buildings there)", async () => {
@@ -230,7 +252,7 @@ describe("loadTreeTile", () => {
       [BUILDING_TILE]: () => new Response(null, { status: 204 }),
     });
     const { data } = await loadTreeTile(url, { fetchImpl });
-    expect(drawn(data as never).every((line) => line === "#######.")).toBe(true);
+    expect(drawn(pictureOf(data)).every((line) => line === "#######.")).toBe(true);
   });
 
   it("stops at once when MapLibre no longer wants the tile", async () => {
@@ -241,7 +263,7 @@ describe("loadTreeTile", () => {
         return answer("busy", { status: 502 });
       },
     });
-    const pause = vi.fn(async () => {});
+    const pause = vi.fn(() => Promise.resolve());
     await expect(
       loadTreeTile(url, { fetchImpl, pause, signal: controller.signal }),
     ).rejects.toMatchObject({ name: "AbortError" });
@@ -260,8 +282,8 @@ describe("loadTreeTile", () => {
     const { fetchImpl } = network({ [BUILDING_TILE]: () => new Response(null, { status: 204 }) });
     const { data } = await loadTreeTile(url, { fetchImpl });
     expect(decodeTileInBrowser).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(decodeTileInBrowser).mock.calls[0][0]).toBeInstanceOf(Blob);
-    expect(drawn(data as never).every((line) => line === "########")).toBe(true);
+    expect(vi.mocked(decodeTileInBrowser).mock.calls[0]?.[0]).toBeInstanceOf(Blob);
+    expect(drawn(pictureOf(data)).every((line) => line === "########")).toBe(true);
   });
 
   it("does not use that decoder where it can do without", async () => {

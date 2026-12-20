@@ -31,7 +31,9 @@ describe("MapControls", () => {
     expect(screen.queryByRole("button", { name: "Zoom in" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /north up/ })).not.toBeInTheDocument();
 
-    act(() => useMapUi.getState().report({ bearing: 40 }));
+    act(() => {
+      useMapUi.getState().report({ bearing: 40 });
+    });
     expect(screen.getByRole("button", { name: "Turn the map north up" })).toBeInTheDocument();
   });
 

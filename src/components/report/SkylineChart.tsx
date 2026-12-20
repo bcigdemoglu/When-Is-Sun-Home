@@ -1,4 +1,13 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react";
+import {
+  memo,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type PointerEvent,
+} from "react";
 
 import {
   SunState,
@@ -18,12 +27,14 @@ import {
   formatHourTick,
 } from "./format";
 import {
+  capturePointer,
   gestureInput,
   IDLE_GESTURE,
   isFingerPointer,
   reduceGesture,
   type GestureInput,
 } from "./gesture";
+import { at } from "./guards";
 import { dayIndexInYear } from "./heatmap";
 import { useElementSize } from "./hooks";
 import {
@@ -108,9 +119,15 @@ interface Probe {
  * On a narrow card the panorama is wider than the card and pans sideways; it
  * opens centred on the side of the sky the sun crosses.
  */
-export function SkylineChart({ grid, horizon, observer, date, instant }: SkylineChartProps) {
+export function SkylineChart({
+  grid,
+  horizon,
+  observer,
+  date,
+  instant,
+}: SkylineChartProps): JSX.Element {
   const { hour12 } = useReport();
-  const [sizeRef, size] = useElementSize<HTMLDivElement>();
+  const [sizeRef, size] = useElementSize();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ startX: number; startScroll: number } | null>(null);
   const gesture = useRef(IDLE_GESTURE);
@@ -207,7 +224,7 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
     // A mouse has no swipe: let it drag the panorama.
     if (dragging && scrollerRef.current) {
       drag.current = { startX: event.clientX, startScroll: scrollerRef.current.scrollLeft };
-      event.currentTarget.setPointerCapture?.(event.pointerId);
+      capturePointer(event.currentTarget, event.pointerId);
     }
   };
   const onPointerMove = (event: PointerEvent<SVGRectElement>) => {
@@ -237,13 +254,15 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
     const bin = horizon
       ? Math.min(horizon.binCount - 1, Math.floor((azimuthDeg * horizon.binCount) / 360))
       : -1;
-    const elevationDeg = horizon && bin >= 0 ? horizon.elevationDeg[bin] : 0;
+    const elevationDeg = horizon && bin >= 0 ? at(horizon.elevationDeg, bin) : 0;
     return {
       azimuthDeg,
       elevationDeg,
-      distanceM: horizon && bin >= 0 ? horizon.blockerDistanceM[bin] : 0,
+      distanceM: horizon && bin >= 0 ? at(horizon.blockerDistanceM, bin) : 0,
       kind:
-        horizon && bin >= 0 && elevationDeg > 0 ? obstructionKind(horizon.blockerIndex[bin]) : null,
+        horizon && bin >= 0 && elevationDeg > 0
+          ? obstructionKind(at(horizon.blockerIndex, bin))
+          : null,
       passage:
         selected && grid ? sunPassageAt(selected.points, azimuthDeg, grid.stepMinutes) : null,
     };
@@ -262,7 +281,7 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
     value = formatBearing(reading.azimuthDeg);
     detail = (
       <>
-        {reading.kind
+        {reading.kind !== null
           ? `${formatAngle(reading.elevationDeg)} up \u00b7 ${reading.kind === "terrain" ? "hill" : "building"} ${formatDistance(reading.distanceM)} away`
           : horizon
             ? "Open sky"
@@ -315,7 +334,7 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
         role="img"
         aria-label={skylineSummary(horizon, grid !== null)}
       >
-        {!ready || !model ? (
+        {!ready ? (
           <SkeletonBlock className="absolute inset-0" />
         ) : (
           <>
@@ -336,7 +355,7 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
                   hour12={hour12}
                 />
 
-                {sunUp && instant && (
+                {sunUp && (
                   <SunDot
                     x={xOf(azimuthToFraction(instant.azimuthDeg, model.centerDeg))}
                     y={yOf(instant.altitudeDeg)}
@@ -397,7 +416,7 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
                   {formatBearing(reading.azimuthDeg)}
                 </div>
                 <div className="mt-1 tabular-nums">
-                  {reading.kind ? (
+                  {reading.kind !== null ? (
                     <>
                       <strong className="font-semibold text-ink">
                         {formatAngle(reading.elevationDeg)}
@@ -450,7 +469,7 @@ export function SkylineChart({ grid, horizon, observer, date, instant }: Skyline
             Buildings
           </li>
         )}
-        {model?.hasTerrain && (
+        {model?.hasTerrain === true && (
           <li className="flex items-center gap-1.5">
             <span
               aria-hidden="true"
@@ -525,8 +544,8 @@ function SectorTable({ horizon }: { horizon: HorizonProfile }) {
           {sectorSummary(horizon).map((sector) => (
             <tr key={sector.label}>
               <th scope="row">{sector.label}</th>
-              <td>{sector.kind ? formatAngle(sector.maxElevationDeg) : "Open"}</td>
-              <td>{sector.kind ? formatDistance(sector.distanceM) : "—"}</td>
+              <td>{sector.kind !== null ? formatAngle(sector.maxElevationDeg) : "Open"}</td>
+              <td>{sector.kind !== null ? formatDistance(sector.distanceM) : "—"}</td>
             </tr>
           ))}
         </tbody>
@@ -565,7 +584,7 @@ interface StaticLayerProps {
  * Sky, grid, silhouette and sun paths. Memoised: it does not re-render while
  * only the time of day (the sun dot) or the hover position changes.
  */
-const StaticLayer = memo(function StaticLayer({
+const StaticLayer = memo(function SkylineStaticLayer({
   model,
   selected,
   plotWidth,

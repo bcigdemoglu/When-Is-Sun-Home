@@ -36,11 +36,9 @@ export function canDecodePng(): boolean {
   return typeof DecompressionStream === "function" && typeof Response === "function";
 }
 
-async function inflate(zlibData: Uint8Array): Promise<Uint8Array> {
+async function inflate(zlibData: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   // PNG image data is a zlib stream, which DecompressionStream calls "deflate".
-  const stream = new Blob([zlibData as BlobPart])
-    .stream()
-    .pipeThrough(new DecompressionStream("deflate"));
+  const stream = new Blob([zlibData]).stream().pipeThrough(new DecompressionStream("deflate"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
@@ -109,14 +107,21 @@ export async function decodePng(bytes: Uint8Array): Promise<DecodedTile> {
   }
 
   // Undo the per-scanline prediction filters, in place, then expand to RGBA.
+  // `raw` has exactly (stride + 1)·height bytes (checked above), so every read
+  // below is in bounds; `byteAt` states that and throws if it ever is not.
+  const byteAt = (index: number): number => {
+    const byte = raw[index];
+    if (byte === undefined) throw new Error(`PNG image data has no byte ${index}`);
+    return byte;
+  };
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)];
+    const filter = byteAt(y * (stride + 1));
     const line = y * (stride + 1) + 1;
     const above = line - (stride + 1); // only read when y > 0
     for (let i = 0; i < stride; i++) {
-      const left = i >= channels ? raw[line + i - channels] : 0;
-      const up = y > 0 ? raw[above + i] : 0;
+      const left = i >= channels ? byteAt(line + i - channels) : 0;
+      const up = y > 0 ? byteAt(above + i) : 0;
       let predicted: number;
       switch (filter) {
         case 0:
@@ -133,7 +138,7 @@ export async function decodePng(bytes: Uint8Array): Promise<DecodedTile> {
           break;
         case 4: {
           // Paeth: whichever of left / up / upper-left is closest to left + up − upper-left.
-          const upLeft = y > 0 && i >= channels ? raw[above + i - channels] : 0;
+          const upLeft = y > 0 && i >= channels ? byteAt(above + i - channels) : 0;
           const estimate = left + up - upLeft;
           const dLeft = Math.abs(estimate - left);
           const dUp = Math.abs(estimate - up);
@@ -144,15 +149,15 @@ export async function decodePng(bytes: Uint8Array): Promise<DecodedTile> {
         default:
           throw new Error(`Invalid PNG filter type ${filter}`);
       }
-      raw[line + i] = (raw[line + i] + predicted) & 0xff;
+      raw[line + i] = (byteAt(line + i) + predicted) & 0xff;
     }
     for (let x = 0; x < width; x++) {
       const source = line + x * channels;
       const target = 4 * (y * width + x);
-      data[target] = raw[source];
-      data[target + 1] = raw[source + 1];
-      data[target + 2] = raw[source + 2];
-      data[target + 3] = channels === 4 ? raw[source + 3] : 255;
+      data[target] = byteAt(source);
+      data[target + 1] = byteAt(source + 1);
+      data[target + 2] = byteAt(source + 2);
+      data[target + 3] = channels === 4 ? byteAt(source + 3) : 255;
     }
   }
 

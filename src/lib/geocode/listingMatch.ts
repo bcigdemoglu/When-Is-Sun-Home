@@ -155,6 +155,9 @@ const same = (a: readonly string[], b: readonly string[]) =>
 const startsWith = (words: readonly string[], start: readonly string[]) =>
   words.length >= start.length && same(words.slice(0, start.length), start);
 const hasDigit = (word: string) => /\d/.test(word);
+/** A part of an address that is there and not blank. */
+const given = (part: string | null | undefined): part is string =>
+  part !== undefined && part !== null && part !== "";
 
 /** A town's name as words: "The Bronx" is "bronx". */
 function placeWords(name: string): string[] {
@@ -181,19 +184,20 @@ export function listingAgreement(
   suggestion: PlaceSuggestion,
 ): "zip" | "town" | null {
   const found = suggestion.address;
-  if (!found || !link.houseNumber) return null;
-  if (!found.houseNumber || !found.street) return null;
+  if (found === undefined || !given(link.houseNumber)) return null;
+  if (!given(found.houseNumber) || !given(found.street)) return null;
   if (!sameHouseNumber(link.houseNumber, found.houseNumber)) return null;
 
   // Nothing may contradict the link.
   if (found.countryCode !== undefined && found.countryCode !== "us") return null;
-  if (link.state && found.state) {
+  if (given(link.state) && given(found.state)) {
     const state = found.state.toLowerCase();
     if (state !== STATE_NAMES[link.state] && state !== link.state.toLowerCase()) return null;
   }
 
   const street = canonicalWords(found.street);
-  if (street.length === 0) return null;
+  const lastStreetWord = street.at(-1);
+  if (lastStreetWord === undefined) return null;
   const places = found.places.map(placeWords);
   const isAPlace = (words: readonly string[]) =>
     words.length > 0 && places.some((place) => same(place, words));
@@ -211,20 +215,17 @@ export function listingAgreement(
     // of a longer name ("Park" for "Park Ave S").
     const words = link.words.flatMap(canonicalWords);
     if (!startsWith(words, street)) return null;
-    let rest = words.slice(street.length);
-    while (rest.length > 0 && hasDigit(rest[0])) rest = rest.slice(1);
+    const afterStreet = words.slice(street.length);
+    const firstWithoutDigit = afterStreet.findIndex((word) => !hasDigit(word));
+    const rest = firstWithoutDigit === -1 ? [] : afterStreet.slice(firstWithoutDigit);
     townAgrees = isAPlace(rest);
+    const [nextWord] = rest;
     const endsCleanly =
-      STREET_ENDINGS.has(street[street.length - 1]) &&
-      rest.length > 0 &&
-      !STREET_ENDINGS.has(rest[0]);
+      STREET_ENDINGS.has(lastStreetWord) && nextWord !== undefined && !STREET_ENDINGS.has(nextWord);
     if (!townAgrees && !endsCleanly) return null;
   }
 
-  const zipAgrees =
-    link.postcode !== null &&
-    found.postcode !== undefined &&
-    found.postcode.trim().slice(0, 5) === link.postcode;
+  const zipAgrees = link.postcode !== null && found.postcode?.trim().slice(0, 5) === link.postcode;
   if (zipAgrees) return "zip";
   return townAgrees ? "town" : null;
 }
@@ -252,10 +253,11 @@ export function findListingMatch(
     .filter((entry) => entry.by !== null);
   // All of them if they are one spot; else the ones whose ZIP agrees, if those are.
   for (const group of [agreeing, agreeing.filter((entry) => entry.by === "zip")]) {
-    if (group.length === 0) continue;
-    const first = group[0].suggestion;
+    const [head] = group;
+    if (head === undefined) continue;
+    const first = head.suggestion;
     if (!group.every((entry) => distanceM(first, entry.suggestion) <= SAME_SPOT_M)) continue;
-    return group.find((entry) => !entry.suggestion.approximate)?.suggestion ?? first;
+    return group.find((entry) => entry.suggestion.approximate !== true)?.suggestion ?? first;
   }
   return null;
 }

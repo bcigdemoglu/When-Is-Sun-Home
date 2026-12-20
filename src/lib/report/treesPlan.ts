@@ -170,7 +170,7 @@ export const TREES_PLAN: Plan<TreesInput, TreeRecords> = [
           )
         : NONE,
   },
-] as Plan<TreesInput, TreeRecords>;
+];
 
 /**
  * The server's run of the plan, as the inputs of `buildTreeReport`. The

@@ -5,9 +5,10 @@ import { describe, expect, test } from "vitest";
 
 import { fromLocalMeters } from "@/lib/geo/local";
 
+import { at } from "@/lib/arrays";
 import { canDecodePng, decodePng, UnsupportedPngError } from "./png";
 import { decodeTerrarium } from "./terrarium";
-import { encodePng, loadPacificHeightsTerrain, type PngFilter } from "./testing";
+import { encodePng, loadPacificHeightsTerrain, PNG_FILTERS, type PngFilter } from "./testing";
 import { latToTileY, lngToTileX } from "./tiles";
 
 function randomPixels(
@@ -17,7 +18,8 @@ function randomPixels(
   opaque: boolean,
 ): Uint8ClampedArray {
   const data = new Uint8ClampedArray(width * height * 4);
-  let state = seed >>> 0 || 1;
+  const seeded = seed >>> 0;
+  let state = seeded === 0 ? 1 : seeded;
   for (let i = 0; i < data.length; i++) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     data[i] = opaque && i % 4 === 3 ? 255 : state >>> 24;
@@ -32,7 +34,7 @@ describe("decodePng", () => {
 
   test("decodes every scanline filter type bit-exactly (RGB)", async () => {
     const pixels = randomPixels(17, 11, 42, true);
-    for (const filter of [0, 1, 2, 3, 4] as PngFilter[]) {
+    for (const filter of PNG_FILTERS) {
       const decoded = await decodePng(encodePng(17, 11, pixels, { filter }));
       expect(decoded.width).toBe(17);
       expect(decoded.height).toBe(11);
@@ -44,7 +46,7 @@ describe("decodePng", () => {
     const pixels = randomPixels(32, 20, 7, false);
     const png = encodePng(32, 20, pixels, {
       alpha: true,
-      filter: (row) => (row % 5) as PngFilter,
+      filter: (row) => at(PNG_FILTERS, row % PNG_FILTERS.length),
       idatChunks: 4,
     });
     const decoded = await decodePng(png);
@@ -63,7 +65,7 @@ describe("decodePng", () => {
           const pixels = randomPixels(width, height, seed, !alpha);
           const png = encodePng(width, height, pixels, {
             alpha,
-            filter: (row) => filters[row % filters.length],
+            filter: (row) => at(filters, row % filters.length),
             idatChunks: 1 + (seed % 3),
           });
           expect((await decodePng(png)).data).toEqual(pixels);
@@ -158,11 +160,11 @@ describe("a real Terrarium tile (z14 2620/6331, Pacific Heights)", () => {
         const fx = px - i;
         const fy = py - j;
         const expected =
-          elevations[j * 256 + i] * (1 - fx) * (1 - fy) +
-          elevations[j * 256 + i + 1] * fx * (1 - fy) +
-          elevations[(j + 1) * 256 + i] * (1 - fx) * fy +
-          elevations[(j + 1) * 256 + i + 1] * fx * fy;
-        worst = Math.max(worst, Math.abs(near.data[row * near.width + col] - expected));
+          at(elevations, j * 256 + i) * (1 - fx) * (1 - fy) +
+          at(elevations, j * 256 + i + 1) * fx * (1 - fy) +
+          at(elevations, (j + 1) * 256 + i) * (1 - fx) * fy +
+          at(elevations, (j + 1) * 256 + i + 1) * fx * fy;
+        worst = Math.max(worst, Math.abs(at(near.data, row * near.width + col) - expected));
         compared++;
       }
     }

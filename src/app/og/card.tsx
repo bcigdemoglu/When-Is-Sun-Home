@@ -76,7 +76,7 @@ function Header({ label, viewpoint }: { label?: string; viewpoint?: string }) {
           {SITE_NAME}
         </div>
       </div>
-      {label ? (
+      {label !== undefined && label !== "" ? (
         <div
           style={{
             display: "flex",
@@ -98,7 +98,7 @@ function Header({ label, viewpoint }: { label?: string; viewpoint?: string }) {
           >
             {label}
           </div>
-          {viewpoint ? (
+          {viewpoint !== undefined && viewpoint !== "" ? (
             <div style={{ display: "flex", marginTop: 4, fontSize: 24, color: C.ink2 }}>
               {viewpoint}
             </div>
@@ -189,7 +189,10 @@ function MonthlyBars({ summary }: { summary: PlaceSummary }) {
         }}
       >
         {summary.monthlySunHours.map((sun, month) => {
-          const trackHeight = Math.max(4, px(summary.monthlyDaylightHours[month]));
+          const daylight = summary.monthlyDaylightHours[month];
+          if (daylight === undefined)
+            throw new RangeError(`No daylight for month ${String(month)}`);
+          const trackHeight = Math.max(4, px(daylight));
           // Any sun at all gets a visible sliver; none at all gets no bar.
           const sunHeight = sun > 0 ? Math.min(trackHeight, Math.max(12, px(sun))) : 0;
           return (

@@ -61,7 +61,7 @@ const declarations = (selector: string, media: "phone" | "desktop" = "phone") =>
     .map((rule) => rule.body)
     .join("\n");
 const value = (body: string, property: string) =>
-  new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]+);`).exec(body)?.[1].trim() ?? null;
+  new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]+);`).exec(body)?.[1]?.trim() ?? null;
 
 describe("the sheet's stylesheet contract (globals.css)", () => {
   it("finds the rules it is about", () => {
@@ -77,7 +77,7 @@ describe("the sheet's stylesheet contract (globals.css)", () => {
   });
 
   it("never uses pointer-events in any sheet rule — nothing is reached through anything", () => {
-    const offenders = sheetRules.filter((rule) => /pointer-events/.test(rule.body));
+    const offenders = sheetRules.filter((rule) => rule.body.includes("pointer-events"));
     expect(offenders.map((rule) => rule.selector)).toEqual([]);
   });
 

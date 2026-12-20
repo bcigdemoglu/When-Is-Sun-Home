@@ -11,6 +11,7 @@ import {
 } from "@/lib/analysis";
 import { SunState, type YearAnalysis } from "@/lib/types";
 
+import { at } from "./guards";
 import { daysInMonth, MONTHS_SHORT, parseIsoDate } from "./format";
 import type { StateColors } from "./states";
 
@@ -170,7 +171,7 @@ export function monthSpans(year: number): MonthSpan[] {
   let startDay = 0;
   for (let month = 0; month < 12; month++) {
     const dayCount = daysInMonth(year, month);
-    spans.push({ month, label: MONTHS_SHORT[month], startDay, dayCount });
+    spans.push({ month, label: at(MONTHS_SHORT, month), startDay, dayCount });
     startDay += dayCount;
   }
   return spans;
@@ -241,11 +242,11 @@ export function buildHeatmapPixels(
   const data = new Uint8ClampedArray(width * height * 4);
   let outMask: Uint8ClampedArray | null = null;
 
-  const night = colors.rgb[SunState.Night];
+  const night = at(colors.rgb, SunState.Night);
   for (let day = 0; day < dayCount; day++) {
     const row = day * slotsPerDay;
     for (let r = 0; r < height; r++) {
-      const code = state[row + firstSlot + r];
+      const code = at(state, row + firstSlot + r);
       const rgb = colors.rgb[code] ?? night;
       const p = (r * width + day) * 4;
       data[p] = rgb[0];

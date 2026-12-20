@@ -3,6 +3,7 @@
  * tests can hand-make tiles shaped like OpenFreeMap's. Not used by the app.
  */
 import { PbfWriter } from "pbf";
+import { z } from "zod";
 import type { LatLng } from "@/lib/types";
 import { BUILDING_TILE_ZOOM, latToTileY, lngToTileX, type TileRef } from "./vectorTiles";
 
@@ -12,19 +13,26 @@ export interface FakeTileFeature {
   /** Each polygon: outer ring first, then holes. Rings are open (no repeated first point). */
   polygons: XY[][][];
   /** `render_height`. Default 10. */
-  height?: number;
+  height?: number | undefined;
   /** `render_min_height`. Default 0. */
-  minHeight?: number;
-  hide3d?: boolean;
+  minHeight?: number | undefined;
+  hide3d?: boolean | undefined;
   /** 3 = polygon (default), 2 = line, 1 = point. */
-  type?: number;
+  type?: number | undefined;
+}
+
+/** Point `i` of a ring; `i` must be in bounds (a broken invariant throws). */
+function pointAt(ring: XY[], i: number): XY {
+  const point = ring[i];
+  if (point === undefined) throw new RangeError(`No point ${i} in a ring of ${ring.length}`);
+  return point;
 }
 
 function area2(ring: XY[]): number {
   let sum = 0;
   for (let i = 0; i < ring.length; i++) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[(i + 1) % ring.length];
+    const [x1, y1] = pointAt(ring, i);
+    const [x2, y2] = pointAt(ring, (i + 1) % ring.length);
     sum += x1 * y2 - x2 * y1;
   }
   return sum;
@@ -54,7 +62,7 @@ export function encodeBuildingTile(
       layer.writeStringField(1, layerName);
       for (const feature of features) {
         const tags = [0, valueIndex(feature.height ?? 10), 1, valueIndex(feature.minHeight ?? 0)];
-        if (feature.hide3d) tags.push(2, valueIndex(true));
+        if (feature.hide3d === true) tags.push(2, valueIndex(true));
         const geometry: number[] = [];
         let cx = 0;
         let cy = 0;
@@ -63,8 +71,9 @@ export function encodeBuildingTile(
             // Outer rings one way round, holes the other, as the spec requires.
             const outerSign = area2(ring) > 0;
             const points = outerSign === (r === 0) ? ring : [...ring].reverse();
-            geometry.push((1 << 3) | 1, zigzag(points[0][0] - cx), zigzag(points[0][1] - cy));
-            [cx, cy] = points[0];
+            const [x0, y0] = pointAt(points, 0);
+            geometry.push((1 << 3) | 1, zigzag(x0 - cx), zigzag(y0 - cy));
+            [cx, cy] = [x0, y0];
             geometry.push(((points.length - 1) << 3) | 2);
             for (const [x, y] of points.slice(1)) {
               geometry.push(zigzag(x - cx), zigzag(y - cy));
@@ -119,16 +128,16 @@ export function tileWithBuildings(
   center: LatLng,
   heights: number[],
 ): { tile: TileRef; data: Uint8Array } {
-  const z = BUILDING_TILE_ZOOM;
-  const col = Math.floor(lngToTileX(center.lng, z));
-  const row = Math.floor(latToTileY(center.lat, z));
-  const x = Math.round((lngToTileX(center.lng, z) - col) * 4096);
-  const y = Math.round((latToTileY(center.lat, z) - row) * 4096);
-  const n = 2 ** z;
+  const zoom = BUILDING_TILE_ZOOM;
+  const col = Math.floor(lngToTileX(center.lng, zoom));
+  const row = Math.floor(latToTileY(center.lat, zoom));
+  const x = Math.round((lngToTileX(center.lng, zoom) - col) * 4096);
+  const y = Math.round((latToTileY(center.lat, zoom) - row) * 4096);
+  const n = 2 ** zoom;
   // Keep the row inside the tile whichever corner the centre is near.
   const step = x > 2048 ? -60 : 60;
   return {
-    tile: { z, x: ((col % n) + n) % n, y: row, col },
+    tile: { z: zoom, x: ((col % n) + n) % n, y: row, col },
     data: encodeBuildingTile(
       heights.map((height, i) => ({
         polygons: [[box(x + i * step, y, x + i * step + 40, y + (y > 2048 ? -40 : 40))]],
@@ -136,4 +145,28 @@ export function tileWithBuildings(
       })),
     ),
   };
+}
+
+/** The older, Overpass-derived GeoJSON fixture (`tests/fixtures/pacific-heights.legacy.geojson`). */
+export const legacyFixtureSchema = z.object({
+  features: z.array(
+    z.object({
+      properties: z.object({
+        id: z.number(),
+        height: z.number(),
+        heightSource: z.string(),
+        name: z.string().exactOptional(),
+      }),
+      geometry: z.object({
+        type: z.literal("Polygon"),
+        coordinates: z.array(z.array(z.array(z.number()))),
+      }),
+    }),
+  ),
+});
+
+/** The URL a fetch was asked for, however it was given. */
+export function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
 }

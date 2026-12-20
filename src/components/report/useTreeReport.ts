@@ -32,9 +32,9 @@ import {
 } from "@/lib/report/treesPlan";
 import { AREA_RADIUS_M } from "@/lib/trees/portland";
 import type { Place } from "@/lib/types";
-import { CITY_QUERY_DEFAULTS, createCityFetcher, loadable } from "./cityFetch";
+import { CITY_QUERY_DEFAULTS, createCityFetcher } from "./cityFetch";
 import { buildTreeReport, treeRegion, type TreeReport } from "./treesModel";
-import { usePlanStep } from "./usePlanStep";
+import { useLoadable, usePlanStep } from "./usePlanStep";
 
 /** The canopy heights: asked again sooner than the map layer's (someone is reading, waiting). */
 const CANOPY_RETRY_WAITS_MS: readonly number[] = [500, 1_500];
@@ -46,14 +46,19 @@ export interface TreeReportState {
   report: TreeReport;
   survey: TreeSurvey | null;
   /** Ask again for whatever failed. */
-  retry(): void;
+  retry: () => void;
 }
 
 /** This section's own queue to the city's server. */
 const fetchCityJson = createCityFetcher();
 
-const step = <K extends keyof TreeRecords>(id: K) =>
-  TREES_PLAN.find((candidate) => candidate.id === id) as Step<TreesInput, TreeRecords, K>;
+function step<K extends keyof TreeRecords>(id: K): Step<TreesInput, TreeRecords, K> {
+  const found = TREES_PLAN.find(
+    (candidate): candidate is Step<TreesInput, TreeRecords, K> => candidate.id === id,
+  );
+  if (found === undefined) throw new Error(`The trees plan has no step "${id}"`);
+  return found;
+}
 const S = {
   lot: step("lot"),
   nearby: step("nearby"),
@@ -69,7 +74,7 @@ export function useTreeReport(place: Place, enabled: boolean): TreeReportState {
   // WHAT is asked of the city, in which order, lives in `TREES_PLAN`
   // (`lib/report/treesPlan.ts`), which the server runs too.
   const input = useMemo(
-    () => treesInput({ lat: placeLat, lng: placeLng, name }),
+    () => treesInput({ lat: placeLat, lng: placeLng, ...(name !== undefined ? { name } : {}) }),
     [placeLat, placeLng, name],
   );
   const { spot } = input;
@@ -112,56 +117,50 @@ export function useTreeReport(place: Place, enabled: boolean): TreeReportState {
   const hoodGrid = useQuery({
     queryKey: ["trees", "canopy", windowKey(hoodWindow)],
     enabled: portland && hoodWindow !== null,
-    queryFn: ({ signal }) =>
-      loadCanopyGrid(hoodWindow as CanopyWindow, {
+    queryFn: ({ signal }) => {
+      // Enabled only with a neighborhood window, so this never runs without one.
+      if (hoodWindow === null) throw new Error("No neighborhood to measure");
+      return loadCanopyGrid(hoodWindow, {
         signal,
         waits: CANOPY_RETRY_WAITS_MS,
         area: { kind: "polygon", rings: hoodData?.rings ?? [] },
-      }),
+      });
+    },
     ...CITY_QUERY_DEFAULTS,
   });
   const survey = useTreeSurvey(oregon ? spot : null);
 
-  const inputs = {
-    place,
-    lot: lot.state,
-    nearby: nearby.state,
-    blockTrees: blockTrees.state,
-    blockLots: blockLots.state,
-    area: area.state,
-    heritage: heritage.state,
-    neighborhood: neighborhood.state,
-    nearGrid: loadable(nearGrid, oregon),
-    areaGrid: loadable(areaGrid, oregon),
-    neighborhoodGrid: loadable(hoodGrid, portland && hoodWindow !== null),
-  };
-  // Rebuilt only when an answer arrives (each query's data is a stable object).
+  const nearLoaded = useLoadable(nearGrid, oregon);
+  const areaLoaded = useLoadable(areaGrid, oregon);
+  const hoodLoaded = useLoadable(hoodGrid, portland && hoodWindow !== null);
+  // Rebuilt only when an answer arrives: every state below keeps its identity until then.
   const report = useMemo(
-    () => buildTreeReport(inputs),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () =>
+      buildTreeReport({
+        place,
+        lot: lot.state,
+        nearby: nearby.state,
+        blockTrees: blockTrees.state,
+        blockLots: blockLots.state,
+        area: area.state,
+        heritage: heritage.state,
+        neighborhood: neighborhood.state,
+        nearGrid: nearLoaded,
+        areaGrid: areaLoaded,
+        neighborhoodGrid: hoodLoaded,
+      }),
     [
       place,
-      lot.state.state,
-      lot.query.data,
-      nearby.state.state,
-      nearby.query.data,
-      blockTrees.state.state,
-      blockTrees.query.data,
-      blockLots.state.state,
-      blockLots.query.data,
-      area.state.state,
-      area.query.data,
-      heritage.state.state,
-      heritage.query.data,
-      neighborhood.state.state,
-      neighborhood.query.data,
-      nearGrid.status,
-      nearGrid.data,
-      areaGrid.status,
-      areaGrid.data,
-      hoodGrid.status,
-      hoodGrid.data,
-      enabled,
+      lot.state,
+      nearby.state,
+      blockTrees.state,
+      blockLots.state,
+      area.state,
+      heritage.state,
+      neighborhood.state,
+      nearLoaded,
+      areaLoaded,
+      hoodLoaded,
     ],
   );
 

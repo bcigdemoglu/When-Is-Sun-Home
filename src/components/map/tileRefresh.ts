@@ -32,10 +32,10 @@ export function shouldRefreshTiles(state: {
 export interface TileRefreshWatchOptions {
   /** How long after the reason to refresh arose the refresh happens, ms. */
   delayMs: number;
-  isVisible(): boolean;
-  isOnline(): boolean;
+  isVisible: () => boolean;
+  isOnline: () => boolean;
   /** Load the source's tiles again. */
-  refresh(): void;
+  refresh: () => void;
 }
 
 export interface TileRefreshWatch {

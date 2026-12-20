@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
+import { at, defined, instanceOf } from "@/lib/geo/testing";
 import type { BuildingCollection } from "@/lib/types";
 import {
   BUILDINGS_API_TIMEOUT_MS,
@@ -36,12 +37,13 @@ function collection(...features: unknown[]) {
 }
 
 function fetchReturning(body: unknown, init: ResponseInit = {}) {
-  return vi.fn<typeof fetch>(
-    async () =>
+  return vi.fn<typeof fetch>(() =>
+    Promise.resolve(
       new Response(typeof body === "string" ? body : JSON.stringify(body), {
         status: 200,
         ...init,
       }),
+    ),
   );
 }
 
@@ -57,7 +59,7 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
 describe("parseBuildingCollection", () => {
   test("accepts what parseOverpassResponse produces, unchanged", () => {
     for (const name of ["pacific-heights.overpass.json", "overpass-relations.json"]) {
-      const raw = JSON.parse(
+      const raw: unknown = JSON.parse(
         readFileSync(new URL(`../../../tests/fixtures/${name}`, import.meta.url), "utf8"),
       );
       const parsed = parseOverpassResponse(raw);
@@ -96,7 +98,7 @@ describe("parseBuildingCollection", () => {
       ],
     });
     expect(
-      "name" in parseBuildingCollection(collection(feature("way/2"))).features[0].properties,
+      "name" in at(parseBuildingCollection(collection(feature("way/2"))).features, 0).properties,
     ).toBe(false);
   });
 
@@ -167,7 +169,7 @@ describe("parseBuildingCollection", () => {
       error = e;
     }
     expect(error).toBeInstanceOf(BuildingsApiError);
-    expect((error as BuildingsApiError).kind).toBe("malformed");
+    expect(instanceOf(error, BuildingsApiError).kind).toBe("malformed");
   });
 });
 
@@ -178,7 +180,7 @@ describe("fetchBuildingsFromApi", () => {
     expect(result.features.map((f) => f.properties.id)).toEqual(["way/1"]);
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0];
+    const [url, init] = at(fetchImpl.mock.calls, 0);
     expect(url).toBe("/api/buildings?area=v4:37.791:-122.4300");
     expect(Object.keys(init ?? {})).toEqual(["signal"]);
     expect(init?.signal).toBeInstanceOf(AbortSignal);
@@ -201,7 +203,7 @@ describe("fetchBuildingsFromApi", () => {
       baseUrl: "https://preview.example.app",
       reload: true,
     });
-    const [url, init] = fetchImpl.mock.calls[0];
+    const [url, init] = at(fetchImpl.mock.calls, 0);
     expect(url).toBe("https://preview.example.app/api/buildings?area=v4:37.791:-122.4300");
     expect(init?.cache).toBe("reload");
   });
@@ -219,7 +221,7 @@ describe("fetchBuildingsFromApi", () => {
     const error = await failure(fetchBuildingsFromApi(KEY, { fetchImpl }));
     expect(error).toBeInstanceOf(BuildingsApiError);
     expect(error).toMatchObject({ kind, status });
-    expect((error as Error).message).toBe(
+    expect(instanceOf(error, BuildingsApiError).message).toBe(
       `The buildings service answered HTTP ${status}: Overpass said no`,
     );
   });
@@ -229,7 +231,9 @@ describe("fetchBuildingsFromApi", () => {
       status: 401,
     });
     const error = await failure(fetchBuildingsFromApi(KEY, { fetchImpl }));
-    expect((error as Error).message).toBe("The buildings service answered HTTP 401");
+    expect(instanceOf(error, BuildingsApiError).message).toBe(
+      "The buildings service answered HTTP 401",
+    );
   });
 
   test.each([
@@ -245,9 +249,7 @@ describe("fetchBuildingsFromApi", () => {
 
   test("a network failure → network, with its cause", async () => {
     const cause = new TypeError("Failed to fetch");
-    const fetchImpl = vi.fn<typeof fetch>(async () => {
-      throw cause;
-    });
+    const fetchImpl = vi.fn<typeof fetch>(() => Promise.reject(cause));
     const error = await failure(fetchBuildingsFromApi(KEY, { fetchImpl }));
     expect(error).toBeInstanceOf(BuildingsApiError);
     expect(error).toMatchObject({ kind: "network", cause });
@@ -258,9 +260,9 @@ describe("fetchBuildingsFromApi", () => {
     return vi.fn<typeof fetch>(
       (_input, init) =>
         new Promise<Response>((_, reject) => {
-          init?.signal?.addEventListener("abort", () =>
-            reject(new DOMException("The operation was aborted.", "AbortError")),
-          );
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
         }),
     );
   }
@@ -272,7 +274,7 @@ describe("fetchBuildingsFromApi", () => {
       const fetchImpl = hangingFetch();
       const pending = failure(fetchBuildingsFromApi(KEY, { fetchImpl }));
       await vi.advanceTimersByTimeAsync(27_999);
-      expect((fetchImpl.mock.calls[0][1]?.signal as AbortSignal).aborted).toBe(false);
+      expect(defined(at(fetchImpl.mock.calls, 0)[1]?.signal).aborted).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
       const error = await pending;
       expect(error).toBeInstanceOf(BuildingsApiError);
@@ -284,15 +286,15 @@ describe("fetchBuildingsFromApi", () => {
   });
 
   test("the timeout also covers a body that stalls", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async (_input, init) => {
+    const fetchImpl = vi.fn<typeof fetch>((_input, init) => {
       const body = new ReadableStream({
         start(controller) {
-          init?.signal?.addEventListener("abort", () =>
-            controller.error(new DOMException("Aborted", "AbortError")),
-          );
+          init?.signal?.addEventListener("abort", () => {
+            controller.error(new DOMException("Aborted", "AbortError"));
+          });
         },
       });
-      return new Response(body);
+      return Promise.resolve(new Response(body));
     });
     const error = await failure(fetchBuildingsFromApi(KEY, { fetchImpl, timeoutMs: 10 }));
     expect(error).toMatchObject({ kind: "timeout" });
@@ -306,7 +308,7 @@ describe("fetchBuildingsFromApi", () => {
     const error = await pending;
     expect(error).not.toBeInstanceOf(BuildingsApiError);
     expect(isAbortError(error)).toBe(true);
-    expect((fetchImpl.mock.calls[0][1]?.signal as AbortSignal).aborted).toBe(true);
+    expect(defined(at(fetchImpl.mock.calls, 0)[1]?.signal).aborted).toBe(true);
   });
 
   test("an already-aborted signal makes no request", async () => {

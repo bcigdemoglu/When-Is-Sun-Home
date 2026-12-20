@@ -10,6 +10,12 @@ import {
   wedgePath,
 } from "./compassGeometry";
 
+/** The value the test's own setup guarantees is there (fails the test otherwise). */
+function defined<T>(value: T | null | undefined): T {
+  if (value === undefined || value === null) throw new Error("Expected a value");
+  return value;
+}
+
 function sample(minute: number, state: SunStateCode, altitudeDeg = 30, azimuthDeg = 90): DaySample {
   return { minute, state, altitudeDeg, azimuthDeg };
 }
@@ -49,8 +55,8 @@ describe("sunPathRuns", () => {
     }
     const runs = sunPathRuns(samples, 100, 4);
     expect(runs.map((run) => run.state)).toEqual([SunState.Blocked, SunState.Sun]);
-    const lastOfFirst = runs[0].d.split("L").pop();
-    const firstOfSecond = runs[1].d.slice(1).split("L")[0];
+    const lastOfFirst = defined(runs[0]).d.split("L").pop();
+    const firstOfSecond = defined(runs[1]).d.slice(1).split("L")[0];
     expect(lastOfFirst).toBe(firstOfSecond);
   });
 
@@ -58,7 +64,7 @@ describe("sunPathRuns", () => {
     const samples: DaySample[] = [];
     for (let m = 0; m <= 100; m++) samples.push(sample(m, SunState.Sun, 10 + m / 10, 90 + m / 2));
     const [run] = sunPathRuns(samples, 100, 10);
-    const points = run.d.slice(1).split("L");
+    const points = defined(run).d.slice(1).split("L");
     expect(points.length).toBeLessThan(15);
     expect(points.length).toBeGreaterThan(8);
     expect(points[points.length - 1]).toBe(pointString(polarPoint(140, 20, 100)));

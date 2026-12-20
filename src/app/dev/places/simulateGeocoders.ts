@@ -82,9 +82,14 @@ function nominatimFixture(url: URL): unknown {
  * Install the simulation. Returns a function that removes it. With both
  * modes "live" nothing is installed.
  */
+/** What `simulateGeocoders` returns when it installed nothing. */
+function removeNothing(): void {
+  // Deliberately empty: there is no simulation to remove.
+}
+
 export function simulateGeocoders(photon: GeocoderMode, nominatim: GeocoderMode): () => void {
-  if (photon === "live" && nominatim === "live") return () => {};
-  const realFetch = window.fetch;
+  if (photon === "live" && nominatim === "live") return removeNothing;
+  const realFetch = window.fetch.bind(window);
 
   const simulated: typeof fetch = async (input, init) => {
     let url: URL | null = null;

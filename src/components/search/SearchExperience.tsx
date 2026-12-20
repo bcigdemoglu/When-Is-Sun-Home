@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type JSX,
   type KeyboardEvent,
   type RefObject,
 } from "react";
@@ -82,7 +83,7 @@ function hasCoarsePointer(): boolean {
  * - "panel" (desktop): an inline field whose list drops down in place; `/`
  *   focuses it.
  */
-export function SearchExperience(props: SearchExperienceProps) {
+export function SearchExperience(props: SearchExperienceProps): JSX.Element {
   useHydratePlaces();
   return props.variant === "overlay" ? <OverlaySearch {...props} /> : <PanelSearch {...props} />;
 }
@@ -103,6 +104,7 @@ function OverlaySearch({
   /** True between tapping "use my location" and the answer, unless search was closed meanwhile. */
   const awaitingLocation = useRef(false);
   const label = usePlaceLabel(place);
+  const hasLabel = label !== null && label !== "";
 
   // "Paste a listing link" on the start screen: open on that link.
   useEffect(
@@ -140,16 +142,18 @@ function OverlaySearch({
           ref={pillRef}
           type="button"
           aria-haspopup="dialog"
-          aria-label={label ? `${FIELD_NAME}. Showing ${label}` : FIELD_NAME}
+          aria-label={hasLabel ? `${FIELD_NAME}. Showing ${label}` : FIELD_NAME}
           className={`flex h-full min-w-0 flex-1 items-center gap-3 rounded-full pl-4 text-left ${
             place ? "pr-1" : "pr-5"
           }`}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setOpen(true);
+          }}
         >
           <SearchIcon className="shrink-0 text-ink-2" />
           <span
             className={`truncate text-[16px] leading-[22px] ${
-              label ? "font-medium text-ink" : "text-ink-2"
+              hasLabel ? "font-medium text-ink" : "text-ink-2"
             }`}
           >
             {label ?? PLACEHOLDER}
@@ -306,9 +310,9 @@ function SearchOverlay({
     const root = rootRef.current;
     if (!root) return;
     const focusable = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
-    if (focusable.length === 0) return;
     const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    const last = focusable.at(-1);
+    if (first === undefined || last === undefined) return;
     const current = document.activeElement;
     if (event.shiftKey && (current === first || !root.contains(current))) {
       event.preventDefault();
@@ -376,7 +380,9 @@ function SearchOverlay({
               aria-label="Clear search text"
               className="mr-1 grid size-11 shrink-0 place-items-center rounded-full text-ink-2"
               // Keep the keyboard up: the field stays focused.
-              onMouseDown={(event) => event.preventDefault()}
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
               onClick={() => {
                 setDraft("");
                 inputRef.current?.focus({ preventScroll: true });
@@ -489,7 +495,9 @@ function PanelSearch({
       if (document.activeElement === input) event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -566,7 +574,9 @@ function PanelSearch({
             selectOnMouseUp.current = false;
             event.preventDefault();
           }}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setOpen(true);
+          }}
           onKeyDown={(event) => {
             selectOnMouseUp.current = false;
             onKeyDown(event);
@@ -577,7 +587,9 @@ function PanelSearch({
             type="button"
             aria-label={showingPlace ? "Clear this place" : "Clear search text"}
             className="mr-0.5 grid size-11 shrink-0 place-items-center rounded-lg text-ink-2 hover:text-ink"
-            onMouseDown={(event) => event.preventDefault()}
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
             onClick={() => {
               if (showingPlace) onClear();
               setDraft("");

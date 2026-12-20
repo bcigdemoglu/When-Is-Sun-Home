@@ -27,6 +27,7 @@ import type { LatLng } from "@/lib/types";
 import {
   NEIGHBORHOODS_SERVICE,
   TAXLOTS_SERVICE,
+  exceededTransferLimitOf,
   featuresOf,
   parseStreetAddress,
   sameAddress,
@@ -154,26 +155,29 @@ export function permitsUrl(stateId: string): string {
   });
 }
 
-export const zoningUrl = (spot: LatLng) =>
+export const zoningUrl = (spot: LatLng): string =>
   atPoint(
     ZONING_SERVICE,
     spot,
     "ZONE,ZONE_DESC,CMP,CMP_DESC,OVRLY_DESC,PLDIST_DESC,HIST_DESC,CONSV_DESC",
   );
-export const floodUrl = (spot: LatLng) =>
+export const floodUrl = (spot: LatLng): string =>
   atPoint(FLOOD_SERVICE, spot, "FLD_ZONE,ZONE_SUBTY,SFHA_TF");
-export const landslideUrl = (spot: LatLng) => atPoint(LANDSLIDE_SERVICE, spot, "OBJECTID");
-export const liquefactionUrl = (spot: LatLng) => atPoint(LIQUEFACTION_SERVICE, spot, "LiqSuscept");
-export const wildfireUrl = (spot: LatLng) => atPoint(WILDFIRE_SERVICE, spot, "OBJECTID");
-export const schoolsUrl = (spot: LatLng) =>
+export const landslideUrl = (spot: LatLng): string => atPoint(LANDSLIDE_SERVICE, spot, "OBJECTID");
+export const liquefactionUrl = (spot: LatLng): string =>
+  atPoint(LIQUEFACTION_SERVICE, spot, "LiqSuscept");
+export const wildfireUrl = (spot: LatLng): string => atPoint(WILDFIRE_SERVICE, spot, "OBJECTID");
+export const schoolsUrl = (spot: LatLng): string =>
   atPoint(SCHOOLS_SERVICE, spot, "ELEM_SCH,MIDDLE_SCH,HIGH_SCH,ES_GRADE,MS_GRADE");
-export const neighborhoodNameUrl = (spot: LatLng) => atPoint(NEIGHBORHOODS_SERVICE, spot, "NAME");
-export const cityLimitsUrl = (spot: LatLng) => atPoint(CITY_LIMITS_SERVICE, spot, "CITYNAME");
-export const landslideDepositsUrl = (spot: LatLng) =>
+export const neighborhoodNameUrl = (spot: LatLng): string =>
+  atPoint(NEIGHBORHOODS_SERVICE, spot, "NAME");
+export const cityLimitsUrl = (spot: LatLng): string =>
+  atPoint(CITY_LIMITS_SERVICE, spot, "CITYNAME");
+export const landslideDepositsUrl = (spot: LatLng): string =>
   atPoint(LANDSLIDE_DEPOSITS_SERVICE, spot, "MOVE_CLASS,AGE,CONFIDENCE");
-export const waiversUrl = (spot: LatLng) =>
+export const waiversUrl = (spot: LatLng): string =>
   atPoint(WAIVERS_SERVICE, spot, "WaiverType,WaiverStatus,DateRecorded,WaiverDocNo");
-export const lidsUrl = (spot: LatLng) => atPoint(LIDS_SERVICE, spot, "Name,LID_Status");
+export const lidsUrl = (spot: LatLng): string => atPoint(LIDS_SERVICE, spot, "Name,LID_Status");
 export function pavementUrl(spot: LatLng): string {
   return query(PAVEMENT_SERVICE, {
     ...pointParams(spot),
@@ -187,7 +191,7 @@ export function pavementUrl(spot: LatLng): string {
 
 /** The property's own page on PortlandMaps, for a county property id ("R291657"). */
 export function portlandMapsPropertyUrl(propertyId: string | null): string | null {
-  if (!propertyId || !/^R\d{3,9}$/.test(propertyId)) return null;
+  if (propertyId === null || !/^R\d{3,9}$/.test(propertyId)) return null;
   return `${HOST}/detail/property/${propertyId}_did/`;
 }
 
@@ -203,7 +207,8 @@ export function zillowUrl(address: string): string | null {
     .split(/\s+/)
     .map((word) => word.replace(/[^\p{L}\p{N}.-]/gu, ""))
     .filter((word) => word !== "");
-  if (words.length < 2 || !/^\d/.test(words[0])) return null;
+  const [first] = words;
+  if (words.length < 2 || first === undefined || !/^\d/.test(first)) return null;
   return `https://www.zillow.com/homes/${words.map(encodeURIComponent).join("-")}_rb/`;
 }
 
@@ -211,6 +216,11 @@ export function zillowUrl(address: string): string | null {
 
 const text = (value: unknown) =>
   typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+/** The text, or null where there is none. */
+const textOrNull = (value: unknown): string | null => {
+  const clean = text(value);
+  return clean === "" ? null : clean;
+};
 const number = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 const positive = (value: unknown) => {
@@ -247,6 +257,8 @@ export function isoDateOfCountyDate(value: unknown): string | null {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text(value));
   if (!match) return null;
   const [, month, day, year] = match;
+  // All three groups are required by the pattern, so a match always has them.
+  if (month === undefined || day === undefined || year === undefined) return null;
   if (Number(year) <= 1900) return null;
   return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
 }
@@ -316,28 +328,28 @@ export function parsePropertyRecords(answer: unknown): PropertyRecord[] {
         });
       }
       values.sort((x, y) => x.year - y.year);
-      const saleDate = isoDateOfCountyDate(a.SALEDATE);
-      const yearBuilt = Number(text(a.YEARBUILT));
+      const saleDate = isoDateOfCountyDate(a["SALEDATE"]);
+      const yearBuilt = Number(text(a["YEARBUILT"]));
       return {
         // As written: its inner spaces are part of the id ("1N1E25DB  1900").
-        stateId: typeof a.STATE_ID === "string" ? a.STATE_ID.trim() : "",
-        propertyId: text(a.PROPERTYID) || null,
-        address: parseStreetAddress(text(a.SITEADDR)),
-        siteAddress: text(a.SITEADDR),
-        city: text(a.SITECITY),
-        zip: text(a.SITEZIP),
-        legalDescription: text(a.LEGAL_DESC),
-        propertyClass: text(a.PRPCD_DESC),
+        stateId: typeof a["STATE_ID"] === "string" ? a["STATE_ID"].trim() : "",
+        propertyId: textOrNull(a["PROPERTYID"]),
+        address: parseStreetAddress(text(a["SITEADDR"])),
+        siteAddress: text(a["SITEADDR"]),
+        city: text(a["SITECITY"]),
+        zip: text(a["SITEZIP"]),
+        legalDescription: text(a["LEGAL_DESC"]),
+        propertyClass: text(a["PRPCD_DESC"]),
         yearBuilt: yearBuilt > 1700 && yearBuilt < 2200 ? yearBuilt : null,
-        buildingSqFt: positive(a.BLDGSQFT),
-        bedrooms: positive(a.BEDROOMS),
-        floors: positive(a.FLOORS),
-        units: positive(a.UNITS),
+        buildingSqFt: positive(a["BLDGSQFT"]),
+        bedrooms: positive(a["BEDROOMS"]),
+        floors: positive(a["FLOORS"]),
+        units: positive(a["UNITS"]),
         values,
-        lastSale: saleDate ? { date: saleDate, priceUsd: positive(a.SALEPRICE) } : null,
-        owners: [a.OWNER1, a.OWNER2, a.OWNER3].map(text).filter((name) => name !== ""),
-        lotSqFt: positive(a.A_T_SQFT),
-        frontageFt: positive(a.FRONTAGE),
+        lastSale: saleDate !== null ? { date: saleDate, priceUsd: positive(a["SALEPRICE"]) } : null,
+        owners: [a["OWNER1"], a["OWNER2"], a["OWNER3"]].map(text).filter((name) => name !== ""),
+        lotSqFt: positive(a["A_T_SQFT"]),
+        frontageFt: positive(a["FRONTAGE"]),
       };
     })
     .filter((record) => record.stateId !== "");
@@ -384,15 +396,15 @@ export interface Building {
 export function parseBuildings(answer: unknown): Building[] {
   return attributesOf(answer)
     .map((a) => ({
-      id: text(a.BLDG_ID),
-      type: text(a.BLDG_TYPE),
-      use: text(a.BLDG_USE),
-      sqFt: positive(a.BLDG_SQFT),
-      stories: positive(a.NUM_STORY),
-      units: positive(a.UNITS_RES),
-      yearBuilt: positive(a.YEAR_BUILT),
-      heightFt: positive(a.MAX_HEIGHT),
-      roof: text(a.ROOF_TYPE),
+      id: text(a["BLDG_ID"]),
+      type: text(a["BLDG_TYPE"]),
+      use: text(a["BLDG_USE"]),
+      sqFt: positive(a["BLDG_SQFT"]),
+      stories: positive(a["NUM_STORY"]),
+      units: positive(a["UNITS_RES"]),
+      yearBuilt: positive(a["YEAR_BUILT"]),
+      heightFt: positive(a["MAX_HEIGHT"]),
+      roof: text(a["ROOF_TYPE"]),
     }))
     .sort((x, y) => (y.sqFt ?? 0) - (x.sqFt ?? 0));
 }
@@ -456,26 +468,26 @@ export function permitCategory(kind: string, status = "", type = ""): PermitCate
 
 export function parsePermits(answer: unknown): { permits: Permit[]; truncated: boolean } {
   const permits = attributesOf(answer).map((a): Permit => {
-    const kind = text(a.PERMIT);
-    const status = text(a.STATUS);
-    const url = text(a.PORTLAND_MAPS_URL);
+    const kind = text(a["PERMIT"]);
+    const status = text(a["STATUS"]);
+    const url = text(a["PORTLAND_MAPS_URL"]);
     return {
-      id: text(a.APPLICATION),
+      id: text(a["APPLICATION"]),
       kind,
-      type: text(a.TYPE),
-      work: text(a.WORK_DESCRIPTION),
+      type: text(a["TYPE"]),
+      work: text(a["WORK_DESCRIPTION"]),
       status,
-      category: permitCategory(kind, status, text(a.TYPE)),
-      opened: portlandDateOfEpoch(a.CREATEDATE),
-      issued: portlandDateOfEpoch(a.ISSUED),
-      finaled: portlandDateOfEpoch(a.FINALED),
-      description: text(a.DESCRIPTION),
-      valuationUsd: positive(a.FINALVALUATION) ?? positive(a.SUBMITTEDVALUATION),
+      category: permitCategory(kind, status, text(a["TYPE"])),
+      opened: portlandDateOfEpoch(a["CREATEDATE"]),
+      issued: portlandDateOfEpoch(a["ISSUED"]),
+      finaled: portlandDateOfEpoch(a["FINALED"]),
+      description: text(a["DESCRIPTION"]),
+      valuationUsd: positive(a["FINALVALUATION"]) ?? positive(a["SUBMITTEDVALUATION"]),
       url: url.startsWith(`${HOST}/`) ? url : null,
     };
   });
   permits.sort((x, y) => (permitDate(y) ?? "").localeCompare(permitDate(x) ?? ""));
-  const exceeded = (answer as { exceededTransferLimit?: unknown }).exceededTransferLimit === true;
+  const exceeded = exceededTransferLimitOf(answer) === true;
   return { permits, truncated: exceeded || permits.length >= PERMITS_MAX };
 }
 
@@ -523,7 +535,8 @@ export function isApplication(permit: Permit): boolean {
 }
 
 /** Applied for and then dropped: withdrawn, cancelled, void or denied. */
-export const isDropped = (permit: Permit) => /withdrawn|cancel|void|denied/i.test(permit.status);
+export const isDropped = (permit: Permit): boolean =>
+  /withdrawn|cancel|void|denied/i.test(permit.status);
 
 /** A sidewalk repair the city ordered (the owner pays for it). */
 export function isSidewalkNotice(permit: Permit): boolean {
@@ -544,7 +557,7 @@ export function isCondoCommon(record: PropertyRecord): boolean {
 
 /** Work that was permitted but never signed off, and has lapsed. */
 export function isExpiredWork(permit: Permit): boolean {
-  return permit.category === "work" && /^expired$/i.test(permit.status) && !permit.finaled;
+  return permit.category === "work" && /^expired$/i.test(permit.status) && permit.finaled === null;
 }
 
 // ─── Zoning, hazards, schools ──────────────────────────────────────────────
@@ -562,13 +575,13 @@ export interface Zoning {
 
 export function parseZoning(answer: unknown): Zoning | null {
   const a = attributesOf(answer)[0];
-  if (!a || !text(a.ZONE)) return null;
-  const plan = text(a.CMP_DESC);
+  if (!a || text(a["ZONE"]) === "") return null;
+  const plan = text(a["CMP_DESC"]);
   return {
-    zone: text(a.ZONE),
-    zoneDescription: text(a.ZONE_DESC),
-    plan: text(a.CMP) && text(a.CMP) !== text(a.ZONE) ? plan : "",
-    extras: [a.OVRLY_DESC, a.PLDIST_DESC, a.HIST_DESC, a.CONSV_DESC]
+    zone: text(a["ZONE"]),
+    zoneDescription: text(a["ZONE_DESC"]),
+    plan: text(a["CMP"]) !== "" && text(a["CMP"]) !== text(a["ZONE"]) ? plan : "",
+    extras: [a["OVRLY_DESC"], a["PLDIST_DESC"], a["HIST_DESC"], a["CONSV_DESC"]]
       .map(text)
       .filter((value) => value !== ""),
   };
@@ -587,9 +600,9 @@ export interface FloodZone {
 export function parseFlood(answer: unknown): FloodZone | null {
   const zones = attributesOf(answer)
     .map((a) => ({
-      zone: text(a.FLD_ZONE),
-      subtype: text(a.ZONE_SUBTY),
-      special: text(a.SFHA_TF) === "T",
+      zone: text(a["FLD_ZONE"]),
+      subtype: text(a["ZONE_SUBTY"]),
+      special: text(a["SFHA_TF"]) === "T",
     }))
     .filter((zone) => zone.zone !== "" && !/not included/i.test(zone.zone));
   const rank = (zone: FloodZone) =>
@@ -608,9 +621,10 @@ export type Susceptibility = "high" | "moderate" | "low";
 
 export function parseLiquefaction(answer: unknown): Susceptibility | null {
   const order: Susceptibility[] = ["high", "moderate", "low"];
+  const levels: Partial<Record<string, Susceptibility>> = { H: "high", M: "moderate", L: "low" };
   const found = attributesOf(answer)
-    .map((a) => ({ H: "high", M: "moderate", L: "low" })[text(a.LiqSuscept)] as Susceptibility)
-    .filter(Boolean);
+    .map((a) => levels[text(a["LiqSuscept"])])
+    .filter((level): level is Susceptibility => level !== undefined);
   return order.find((level) => found.includes(level)) ?? null;
 }
 
@@ -631,10 +645,10 @@ export function parseSchools(answer: unknown): Schools | null {
       .replace(/\bMs\b/, "Middle School")
       .replace(/\bEs\b/, "Elementary");
   return {
-    elementary: name(a.ELEM_SCH),
-    middle: name(a.MIDDLE_SCH),
-    high: name(a.HIGH_SCH),
-    elementaryGrades: text(a.ES_GRADE),
+    elementary: name(a["ELEM_SCH"]),
+    middle: name(a["MIDDLE_SCH"]),
+    high: name(a["HIGH_SCH"]),
+    elementaryGrades: text(a["ES_GRADE"]),
   };
 }
 
@@ -646,7 +660,10 @@ export interface LandslideDeposit {
 }
 
 export function parseLandslideDeposits(answer: unknown): LandslideDeposit[] {
-  return attributesOf(answer).map((a) => ({ movement: text(a.MOVE_CLASS), age: text(a.AGE) }));
+  return attributesOf(answer).map((a) => ({
+    movement: text(a["MOVE_CLASS"]),
+    age: text(a["AGE"]),
+  }));
 }
 
 export interface Waiver {
@@ -662,10 +679,10 @@ export interface Waiver {
 export function parseWaivers(answer: unknown): Waiver[] {
   return attributesOf(answer)
     .map((a) => ({
-      type: text(a.WaiverType),
-      status: text(a.WaiverStatus),
-      recorded: portlandDateOfEpoch(a.DateRecorded),
-      document: text(a.WaiverDocNo),
+      type: text(a["WaiverType"]),
+      status: text(a["WaiverStatus"]),
+      recorded: portlandDateOfEpoch(a["DateRecorded"]),
+      document: text(a["WaiverDocNo"]),
     }))
     .filter((waiver) => !/^(void|invalid)$/i.test(waiver.status));
 }
@@ -678,7 +695,7 @@ export interface Lid {
 
 export function parseLids(answer: unknown): Lid[] {
   return attributesOf(answer)
-    .map((a) => ({ name: text(a.Name), status: text(a.LID_Status) }))
+    .map((a) => ({ name: text(a["Name"]), status: text(a["LID_Status"]) }))
     .filter((lid) => lid.name !== "");
 }
 
@@ -696,11 +713,11 @@ export interface StreetSegment {
 
 export function parseStreetSegments(answer: unknown): StreetSegment[] {
   return attributesOf(answer).map((a) => ({
-    street: text(a.Streetname).toUpperCase(),
-    condition: number(a.PCI),
-    surface: text(a.SurfaceType).toUpperCase(),
-    maintainedBy: text(a.MaintResp).toUpperCase(),
-    inspected: positive(a.InspectionYear),
+    street: text(a["Streetname"]).toUpperCase(),
+    condition: number(a["PCI"]),
+    surface: text(a["SurfaceType"]).toUpperCase(),
+    maintainedBy: text(a["MaintResp"]).toUpperCase(),
+    inspected: positive(a["InspectionYear"]),
   }));
 }
 
@@ -715,13 +732,13 @@ export function streetInFront(
 
 /** The city whose limits hold the spot ("Portland", "Milwaukie"), or null outside every city. */
 export function parseCityName(answer: unknown): string | null {
-  return text(attributesOf(answer)[0]?.CITYNAME) || null;
+  return textOrNull(attributesOf(answer)[0]?.["CITYNAME"]);
 }
 
 /** The records (permits, zoning, schools, streets) are the City of Portland's own. */
-export const isPortland = (city: string | null) => /^portland$/i.test(city ?? "");
+export const isPortland = (city: string | null): boolean => /^portland$/i.test(city ?? "");
 
 export function parseNeighborhoodName(answer: unknown): string | null {
-  const name = text(attributesOf(answer)[0]?.NAME);
-  return name ? titleCase(name) : null;
+  const name = text(attributesOf(answer)[0]?.["NAME"]);
+  return name !== "" ? titleCase(name) : null;
 }

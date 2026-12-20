@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { MONTHS_SHORT, formatHours } from "./format";
 
 interface MonthBarsProps {
@@ -28,7 +29,7 @@ export function MonthBars({
   height,
   stretch = false,
   className = "",
-}: MonthBarsProps) {
+}: MonthBarsProps): JSX.Element {
   const top = max > 0 ? max : 1;
   const description = values
     .slice(0, 12)

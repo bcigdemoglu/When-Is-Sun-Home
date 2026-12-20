@@ -10,11 +10,15 @@ export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (onChange: () => void) => {
       if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-        return () => {};
+        return () => {
+          // Nothing was subscribed, so there is nothing to remove.
+        };
       }
       const list = window.matchMedia(query);
       list.addEventListener("change", onChange);
-      return () => list.removeEventListener("change", onChange);
+      return () => {
+        list.removeEventListener("change", onChange);
+      };
     },
     [query],
   );
@@ -30,7 +34,8 @@ export function useMediaQuery(query: string): boolean {
 
 const getServerSnapshot = () => false;
 
-export const usePrefersDark = () => useMediaQuery("(prefers-color-scheme: dark)");
-export const usePrefersReducedMotion = () => useMediaQuery("(prefers-reduced-motion: reduce)");
+export const usePrefersDark = (): boolean => useMediaQuery("(prefers-color-scheme: dark)");
+export const usePrefersReducedMotion = (): boolean =>
+  useMediaQuery("(prefers-reduced-motion: reduce)");
 /** Matches Tailwind's `lg` breakpoint: the two-column desktop layout. */
-export const useIsDesktop = () => useMediaQuery("(min-width: 1024px)");
+export const useIsDesktop = (): boolean => useMediaQuery("(min-width: 1024px)");

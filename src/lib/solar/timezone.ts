@@ -156,11 +156,19 @@ export function utcOffsetMinutes(timeZone: string, utcMs: number): number {
   return offset;
 }
 
+/** Element `i` of a list; `i` must be in bounds (a broken invariant throws). */
+function at(values: readonly number[], i: number): number {
+  const value = values[i];
+  if (value === undefined) throw new RangeError(`No element ${i} in a list of ${values.length}`);
+  return value;
+}
+
 /**
  * Every UTC offset a zone uses during one calendar year, as chronological
  * segments: `offsetsMin[i]` applies to instants in `[startsMs[i], startsMs[i + 1])`
  * (the first segment starts at -∞, the last ends at +∞).
  */
+
 export interface ZoneOffsetTable {
   timeZone: string;
   year: number;
@@ -243,8 +251,8 @@ export function localMsToUtcMs(table: ZoneOffsetTable, localMs: number): number 
   // Segments are chronological, so the first one that accepts the time is the
   // earliest matching instant.
   for (let i = 0; i <= last; i++) {
-    const utcMs = localMs - offsetsMin[i] * MS_PER_MINUTE;
-    if (utcMs >= startsMs[i] && (i === last || utcMs < startsMs[i + 1])) return utcMs;
+    const utcMs = localMs - at(offsetsMin, i) * MS_PER_MINUTE;
+    if (utcMs >= at(startsMs, i) && (i === last || utcMs < at(startsMs, i + 1))) return utcMs;
   }
   return NaN;
 }

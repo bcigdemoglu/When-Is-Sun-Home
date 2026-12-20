@@ -2,12 +2,14 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { nth } from "@/components/app/testing";
 import { useToasts } from "@/components/ui/toast";
 import { PLACES_LIMITS, usePlaces } from "@/state/places";
 import { SaveButton } from "./SaveButton";
 import { closeRenameDialog } from "./renameDialog";
 import { ELM, OAK, PIN, SUNNY, YARD } from "./testing";
 import type { SaveButtonProps } from "./types";
+import { focusedAs } from "@/test/dom";
 
 function setup(props: Partial<SaveButtonProps> = {}) {
   const user = userEvent.setup();
@@ -21,7 +23,13 @@ const button = () => screen.getByRole("button", { name: "Save this place" });
 const toasts = () => useToasts.getState().toasts;
 const saved = () => usePlaces.getState().saved;
 /** Press the action of the latest toast, as the shell's toast would. */
-const pressToastAction = () => act(() => toasts().at(-1)!.action!.onAction());
+const pressToastAction = () => {
+  act(() => {
+    const { action } = nth(toasts(), -1);
+    if (action === undefined) throw new Error("The latest toast has no action");
+    action.onAction();
+  });
+};
 
 beforeEach(() => {
   localStorage.clear();
@@ -30,7 +38,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => closeRenameDialog());
+  act(() => {
+    closeRenameDialog();
+  });
   cleanup();
 });
 
@@ -52,27 +62,29 @@ describe("SaveButton", () => {
     const { user } = setup({ summary: SUNNY });
     await user.click(button());
     expect(saved()).toHaveLength(1);
-    expect(saved()[0]).toMatchObject({ label: "412 Elm Street", place: ELM, observer: YARD });
-    expect(saved()[0].summary).toEqual(SUNNY);
+    expect(nth(saved(), 0)).toMatchObject({ label: "412 Elm Street", place: ELM, observer: YARD });
+    expect(nth(saved(), 0).summary).toEqual(SUNNY);
     expect(button()).toHaveAttribute("aria-pressed", "true");
     expect(button()).toHaveTextContent("Saved");
     expect(toasts()).toHaveLength(1);
-    expect(toasts()[0].message).toBe("Saved as “412 Elm Street”");
-    expect(toasts()[0].action?.label).toBe("Rename");
+    expect(nth(toasts(), 0).message).toBe("Saved as “412 Elm Street”");
+    expect(nth(toasts(), 0).action?.label).toBe("Rename");
   });
 
   it("names an address-less pin by its coordinates", async () => {
     const { user } = setup({ place: PIN });
     await user.click(button());
-    expect(toasts()[0].message).toBe("Saved as “37.7694° N, 122.4862° W”");
+    expect(nth(toasts(), 0).message).toBe("Saved as “37.7694° N, 122.4862° W”");
   });
 
   it("works before the sun numbers are in; they are filled in by the next visit", async () => {
     const { user } = setup({ summary: null });
     await user.click(button());
-    expect(saved()[0].summary).toBeNull();
-    act(() => usePlaces.getState().recordVisit(ELM, YARD, SUNNY));
-    expect(saved()[0].summary).toEqual(SUNNY);
+    expect(nth(saved(), 0).summary).toBeNull();
+    act(() => {
+      usePlaces.getState().recordVisit(ELM, YARD, SUNNY);
+    });
+    expect(nth(saved(), 0).summary).toEqual(SUNNY);
     expect(button()).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -90,7 +102,7 @@ describe("SaveButton", () => {
     expect(field).toHaveAttribute("maxlength", String(PLACES_LIMITS.labelMaxLength));
     await user.keyboard("Elm St backyard{Enter}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(saved()[0].label).toBe("Elm St backyard");
+    expect(nth(saved(), 0).label).toBe("Elm St backyard");
     // Focus goes back to the button that started it.
     expect(button()).toHaveFocus();
   });
@@ -104,19 +116,19 @@ describe("SaveButton", () => {
     await user.keyboard("Changed");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(saved()[0].label).toBe("412 Elm Street");
+    expect(nth(saved(), 0).label).toBe("412 Elm Street");
 
     pressToastAction();
     await screen.findByRole("dialog");
     await user.keyboard("Changed{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(saved()[0].label).toBe("412 Elm Street");
+    expect(nth(saved(), 0).label).toBe("412 Elm Street");
 
     pressToastAction();
     await screen.findByRole("dialog");
     await user.keyboard("  Front room  ");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(saved()[0].label).toBe("Front room");
+    expect(nth(saved(), 0).label).toBe("Front room");
   });
 
   it("an empty name cannot be saved, and Tab stays in the dialog", async () => {
@@ -130,10 +142,10 @@ describe("SaveButton", () => {
     expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
     for (let i = 0; i < 5; i++) {
       await user.tab();
-      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      expect(dialog).toContainElement(focusedAs(HTMLElement));
     }
     await user.tab({ shift: true });
-    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    expect(dialog).toContainElement(focusedAs(HTMLElement));
   });
 
   it("Rename still works after the button that saved has gone", async () => {
@@ -143,7 +155,7 @@ describe("SaveButton", () => {
     pressToastAction();
     await screen.findByRole("dialog");
     await user.keyboard("Kept{Enter}");
-    expect(saved()[0].label).toBe("Kept");
+    expect(nth(saved(), 0).label).toBe("Kept");
   });
 
   it("the dialog closes by itself if the place stops existing", async () => {
@@ -161,7 +173,7 @@ describe("SaveButton", () => {
   it("tapping again removes it, with an Undo that restores name, note and position", async () => {
     const places = usePlaces.getState();
     places.save(ELM, YARD, SUNNY, "Elm St backyard");
-    places.setNote(saved()[0].id, "Lovely garden");
+    places.setNote(nth(saved(), 0).id, "Lovely garden");
     places.save(OAK, YARD, null);
     const { user } = setup();
     expect(button()).toHaveAttribute("aria-pressed", "true");
@@ -169,15 +181,15 @@ describe("SaveButton", () => {
     await user.click(button());
     expect(saved().map((entry) => entry.label)).toEqual(["7 Oak Avenue"]);
     expect(button()).toHaveAttribute("aria-pressed", "false");
-    expect(toasts()[0].message).toBe("Removed “Elm St backyard” from saved places");
-    expect(toasts()[0].action?.label).toBe("Undo");
+    expect(nth(toasts(), 0).message).toBe("Removed “Elm St backyard” from saved places");
+    expect(nth(toasts(), 0).action?.label).toBe("Undo");
     // It is a recent again, not gone.
     expect(usePlaces.getState().recent.map((entry) => entry.label)).toEqual(["Elm St backyard"]);
 
     pressToastAction();
     expect(saved().map((entry) => entry.label)).toEqual(["Elm St backyard", "7 Oak Avenue"]);
-    expect(saved()[0]).toMatchObject({ note: "Lovely garden" });
-    expect(saved()[0].summary).toEqual(SUNNY);
+    expect(nth(saved(), 0)).toMatchObject({ note: "Lovely garden" });
+    expect(nth(saved(), 0).summary).toEqual(SUNNY);
     expect(usePlaces.getState().recent).toEqual([]);
     expect(button()).toHaveAttribute("aria-pressed", "true");
   });
@@ -190,10 +202,10 @@ describe("SaveButton", () => {
     expect(saved()).toHaveLength(PLACES_LIMITS.saved);
     expect(button()).toHaveAttribute("aria-pressed", "false");
     expect(toasts()).toHaveLength(1);
-    expect(toasts()[0].message).toBe(
+    expect(nth(toasts(), 0).message).toBe(
       "You’ve saved 30 places, the most this list holds. Remove one to save another.",
     );
-    expect(toasts()[0].action).toBeUndefined();
+    expect(nth(toasts(), 0).action).toBeUndefined();
   });
 
   it("follows the store: saved elsewhere, pressed here", () => {

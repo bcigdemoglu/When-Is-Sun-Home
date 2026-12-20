@@ -6,11 +6,17 @@
  * navigation; should a browser get it all the same (one that sends no
  * `Sec-Fetch-*` headers), it is hidden as soon as the app is running.
  */
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useSyncExternalStore, type JSX, type ReactNode } from "react";
 
-const subscribe = () => () => {};
+/** Nothing to stop listening to: whether the app runs here never changes. */
+function unsubscribeNothing(): void {
+  // Deliberately empty.
+}
 
-export function ReadingCopy({ children }: { children: ReactNode }) {
+/** The value never changes once the app runs, so there is nothing to listen to. */
+const subscribe = () => unsubscribeNothing;
+
+export function ReadingCopy({ children }: { children: ReactNode }): JSX.Element {
   // False on the server and while hydrating, true once the app runs here.
   const running = useSyncExternalStore(
     subscribe,

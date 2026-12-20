@@ -61,9 +61,14 @@ export function readParts(value: string | null): Set<ReportPart> | { unknown: st
     .split(",")
     .map((part) => part.trim().toLowerCase())
     .filter(Boolean);
-  const unknown = wanted.filter((part) => !REPORT_PARTS.includes(part as ReportPart));
-  if (unknown.length) return { unknown };
-  return new Set(wanted as ReportPart[]);
+  const known = wanted.filter(isReportPart);
+  const unknown = wanted.filter((part) => !isReportPart(part));
+  if (unknown.length > 0) return { unknown };
+  return new Set(known);
+}
+
+function isReportPart(part: string): part is ReportPart {
+  return REPORT_PARTS.some((known) => known === part);
 }
 
 const flag = (value: string | null) => value === "1" || value === "true" || value === "yes";
@@ -73,8 +78,13 @@ export function reportRequestFromParams(
   now: Date = new Date(),
 ): ReportRequest | RequestProblem {
   const settings = mergeSettings(DEFAULT_SETTINGS, searchParamsToSettings(params, { now }));
-  const place = settings.place;
-  if (!place) return { problem: "no-place" };
+  const linked = settings.place;
+  if (!linked) return { problem: "no-place" };
+  const place: Place = {
+    lat: linked.lat,
+    lng: linked.lng,
+    ...(linked.name !== undefined ? { name: linked.name } : {}),
+  };
   const parts = readParts(params.get("sections"));
   if (!(parts instanceof Set)) return { problem: "bad-parts", unknown: parts.unknown };
 
@@ -91,7 +101,7 @@ export function reportRequestFromParams(
     observer: settings.observer,
     parts,
     caseText: flag(params.get("caseText")),
-    labelSource: place.name ? "link" : null,
+    labelSource: place.name !== undefined && place.name !== "" ? "link" : null,
     days: flag(params.get("days")),
     settings: canonical,
   };

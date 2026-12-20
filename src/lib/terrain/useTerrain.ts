@@ -10,7 +10,13 @@
  * Terrain is an enhancement: when it cannot be loaded the status is "error"
  * and the app carries on with flat ground.
  */
-import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import {
+  queryOptions,
+  skipToken,
+  useQuery,
+  type QueryKeyWithDataTag,
+  type UndefinedInitialDataOptions,
+} from "@tanstack/react-query";
 import type { LatLng, Terrain } from "@/lib/types";
 import { loadTerrainForCoverage } from "./loadTerrain";
 import { terrainCoverageFor, type TerrainCoverage } from "./tiles";
@@ -27,28 +33,36 @@ export interface UseTerrainResult {
 }
 
 function coverageFor(place: LatLng | null): TerrainCoverage | null {
-  if (!place) return null;
+  if (place === null) return null;
   return terrainCoverageFor(place);
 }
 
 function isAbortError(error: unknown): boolean {
   return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "AbortError"
+    typeof error === "object" && error !== null && "name" in error && error.name === "AbortError"
   );
 }
 
-export function terrainQueryKey(coverage: TerrainCoverage | null) {
-  return ["terrain", coverage ? coverage.key : "none"] as const;
+export type TerrainQueryKey = readonly ["terrain", string];
+export type TerrainQueryOptions = UndefinedInitialDataOptions<
+  Terrain,
+  Error,
+  Terrain,
+  TerrainQueryKey
+> &
+  QueryKeyWithDataTag<TerrainQueryKey, Terrain>;
+
+export function terrainQueryKey(coverage: TerrainCoverage | null): TerrainQueryKey {
+  return ["terrain", coverage !== null ? coverage.key : "none"];
 }
 
-export function terrainQueryOptions(place: LatLng | null) {
+export function terrainQueryOptions(place: LatLng | null): TerrainQueryOptions {
   const coverage = coverageFor(place);
   const queryKey = terrainQueryKey(coverage);
-  return queryOptions<Terrain, Error, Terrain, typeof queryKey>({
+  return queryOptions<Terrain, Error, Terrain, TerrainQueryKey>({
     queryKey,
-    queryFn: coverage ? ({ signal }) => loadTerrainForCoverage(coverage, { signal }) : skipToken,
+    queryFn:
+      coverage !== null ? ({ signal }) => loadTerrainForCoverage(coverage, { signal }) : skipToken,
     // The ground does not change.
     staleTime: Infinity,
     gcTime: TERRAIN_GC_TIME_MS,

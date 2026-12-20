@@ -30,7 +30,7 @@ export function groupsOfTrees(trees: readonly StreetTree[]): StreetTreeGroup[] {
     const classes: [number, number, number, number] = [0, 0, 0, 0];
     if (tree.diameterIn !== null) classes[diameterClassOf(tree.diameterIn)] = 1;
     return {
-      species: tree.scientific ? `${tree.scientific} - ${tree.common}` : "Unknown",
+      species: tree.scientific !== "" ? `${tree.scientific} - ${tree.common}` : "Unknown",
       matureSize: tree.matureSize,
       functionalType: tree.functionalType,
       condition: tree.condition,
@@ -101,13 +101,16 @@ export const CONDITIONS = ["Excellent", "Good", "Fair", "Poor", "Dead"] as const
 
 function rank(counts: Map<string, number>, basis: number, commons?: Map<string, string>): Ranked[] {
   return [...counts]
-    .map(([name, count]) => ({
-      name,
-      count,
-      share: basis > 0 ? count / basis : 0,
-      ...(commons?.get(name) ? { common: commons.get(name) } : {}),
-    }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    .map(([name, count]): Ranked => {
+      const common = commons?.get(name);
+      return {
+        name,
+        count,
+        share: basis > 0 ? count / basis : 0,
+        ...(common !== undefined && common !== "" ? { common } : {}),
+      };
+    })
+    .sort((a, b) => (a.count !== b.count ? b.count - a.count : a.name.localeCompare(b.name)));
 }
 
 function level(ranked: Ranked[], limit: number): DiversityLevel {
@@ -129,11 +132,11 @@ export function tenTwentyThirty(groups: readonly StreetTreeGroup[]): TenTwentyTh
   for (const group of groups) {
     const { scientific, common } = splitSpecies(group.species);
     const genus = genusOf(scientific);
-    if (!genus) continue;
+    if (genus === "") continue;
     basis += group.count;
     add(genera, genus, group.count);
     const family = familyOf(genus);
-    if (family) add(families, family, group.count);
+    if (family !== "") add(families, family, group.count);
     if (!isGenusOnly(scientific)) {
       add(species, scientific, group.count);
       commons.set(scientific, common);
@@ -177,16 +180,20 @@ export function summarizeStreetTrees(
     const n = group.count;
     total += n;
     const { scientific, common } = splitSpecies(group.species);
-    const key = scientific || "Unknown";
+    const key = scientific !== "" ? scientific : "Unknown";
     add(species, key, n);
     commons.set(key, common);
-    group.diameterClasses.forEach((count, i) => (diameterClasses[i] += count));
+    const [under6, under12, under24, over24] = group.diameterClasses;
+    diameterClasses[0] += under6;
+    diameterClasses[1] += under12;
+    diameterClasses[2] += under24;
+    diameterClasses[3] += over24;
     diameterSum += group.diameterSumIn;
     largest = Math.max(largest, group.diameterMaxIn);
   }
   for (const group of traits) {
     const n = group.count;
-    if (group.matureSize) {
+    if (group.matureSize !== "") {
       sized += n;
       if (/^large$/i.test(group.matureSize)) large += n;
     }
@@ -196,14 +203,14 @@ export function summarizeStreetTrees(
       else evergreen += n;
     }
     const known = CONDITIONS.find((name) => name.toLowerCase() === group.condition.toLowerCase());
-    add(condition, known ?? (group.condition ? "Other" : "Not recorded"), n);
+    add(condition, known ?? (group.condition !== "" ? "Other" : "Not recorded"), n);
   }
   const measured = diameterClasses.reduce((sum, count) => sum + count, 0);
   const order = [...CONDITIONS, "Other", "Not recorded"];
   return {
     total,
     species: rank(species, total, commons).sort(
-      (a, b) => Number(a.name === "Unknown") - Number(b.name === "Unknown") || 0,
+      (a, b) => Number(a.name === "Unknown") - Number(b.name === "Unknown"),
     ),
     diameterClasses,
     measured,
@@ -224,7 +231,7 @@ export function wiresCount(trees: readonly StreetTree[]): { under: number; known
   let under = 0;
   let known = 0;
   for (const tree of trees) {
-    if (!tree.wires) continue;
+    if (tree.wires === "") continue;
     known++;
     if (!/^none$/i.test(tree.wires)) under++;
   }
@@ -239,10 +246,11 @@ export function plantingSites(trees: readonly StreetTree[]): {
   const types = new Map<string, number>();
   const widths: number[] = [];
   for (const tree of trees) {
-    if (tree.siteType) add(types, tree.siteType, 1);
+    if (tree.siteType !== "") add(types, tree.siteType, 1);
     if (tree.siteWidthFt !== null) widths.push(tree.siteWidthFt);
   }
   widths.sort((a, b) => a - b);
   const type = rank(types, trees.length)[0]?.name ?? null;
-  return { type, widthFt: widths.length ? widths[Math.floor(widths.length / 2)] : null };
+  // The middle one; an empty list has none.
+  return { type, widthFt: widths[Math.floor(widths.length / 2)] ?? null };
 }

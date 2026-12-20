@@ -30,6 +30,7 @@ import type { PropertyData } from "@/lib/report/propertyPlan";
 import { parseStreetAddress, titleCase } from "@/lib/trees/portland";
 import type { Place } from "@/lib/types";
 
+import { at, hasText, isPositive } from "./guards";
 import { formatCount } from "./format";
 import {
   OUTSIDE_PORTLAND_TEXT,
@@ -148,10 +149,15 @@ export function recordLine(record: PropertyRecord): string {
     recordAddress(record),
     `Lot ${record.stateId.replace(/\s+/g, " ")}`,
     record.propertyId ?? "",
-    record.legalDescription ? titleCase(record.legalDescription) : "",
+    record.legalDescription !== "" ? titleCase(record.legalDescription) : "",
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** The first of the texts that says something, or "". */
+function firstText(...texts: (string | undefined)[]): string {
+  return texts.find(hasText) ?? "";
 }
 
 function readyOr<T, F>(value: Loadable<T>, fallback: F): T | F {
@@ -189,9 +195,9 @@ export function glanceFigures(record: PropertyRecord): Figure[] {
   const latest = record.values.at(-1) ?? null;
   return [
     {
-      value: sale?.priceUsd ? formatUsd(sale.priceUsd) : "–",
+      value: isPositive(sale?.priceUsd) ? formatUsd(sale.priceUsd) : "–",
       label: sale
-        ? sale.priceUsd
+        ? isPositive(sale.priceUsd)
           ? `last sale, ${formatFullDate(sale.date)}`
           : `changed hands ${formatFullDate(sale.date)}, no price recorded`
         : "no sale on file",
@@ -199,7 +205,7 @@ export function glanceFigures(record: PropertyRecord): Figure[] {
     {
       value: perSqFt !== null ? `${formatUsd(Math.round(perSqFt))}/sq ft` : "–",
       label:
-        perSqFt !== null && record.buildingSqFt
+        perSqFt !== null && isPositive(record.buildingSqFt)
           ? `at that sale, on the county's ${formatCount(record.buildingSqFt)} sq ft`
           : "per sq ft at the sale",
     },
@@ -230,7 +236,7 @@ export interface ValueRow {
 export function valueRows(record: PropertyRecord): ValueRow[] {
   const { values } = record;
   return values.map((value, i) => {
-    const delta = i > 0 ? change(values[i - 1].totalUsd, value.totalUsd) : null;
+    const delta = i > 0 ? change(at(values, i - 1).totalUsd, value.totalUsd) : null;
     return {
       year: value.year,
       land: value.landUsd !== null ? formatUsd(value.landUsd) : "–",
@@ -243,9 +249,11 @@ export function valueRows(record: PropertyRecord): ValueRow[] {
 
 export function buildingText(building: Building | null, units: number | null): string {
   const parts = [
-    building?.type || building?.use || "",
-    building?.stories ? `${building.stories} ${building.stories === 1 ? "story" : "stories"}` : "",
-    units ? `${units} ${units === 1 ? "unit" : "units"}` : "",
+    firstText(building?.type, building?.use),
+    isPositive(building?.stories)
+      ? `${building.stories} ${building.stories === 1 ? "story" : "stories"}`
+      : "",
+    isPositive(units) ? `${units} ${units === 1 ? "unit" : "units"}` : "",
   ].filter((part) => part !== "");
   return parts.length > 0 ? parts.join(", ") : "Not on file";
 }
@@ -261,7 +269,9 @@ export function compareRows(record: PropertyRecord, building: Building | null): 
   return [
     {
       label: "Living area",
-      value: record.buildingSqFt ? `${formatCount(record.buildingSqFt)} sq ft` : "Not on file",
+      value: isPositive(record.buildingSqFt)
+        ? `${formatCount(record.buildingSqFt)} sq ft`
+        : "Not on file",
       note: "The county may leave out a finished basement or attic: a larger listing figure is common, and the extra space should match a permit.",
     },
     {
@@ -271,14 +281,14 @@ export function compareRows(record: PropertyRecord, building: Building | null): 
     },
     {
       label: "Lot",
-      value: record.lotSqFt
+      value: isPositive(record.lotSqFt)
         ? `${formatCount(record.lotSqFt)} sq ft (${(record.lotSqFt / 43560).toFixed(2)} acres)`
         : "Not on file",
       note: "",
     },
     {
       label: "Year built",
-      value: record.yearBuilt ? String(record.yearBuilt) : "Not on file",
+      value: isPositive(record.yearBuilt) ? String(record.yearBuilt) : "Not on file",
       note: "",
     },
     { label: "Building", value: buildingText(building, record.units), note: "" },
@@ -306,14 +316,13 @@ export function workSummary(work: readonly Permit[]): string {
     .sort();
   const open = work.filter((p) => isOpen(p) || isExpiredWork(p)).length;
   const applied = work.filter(isApplication).length;
-  return (
-    `${work.length} ${work.length === 1 ? "record" : "records"}` +
-    (dates.length > 0
-      ? ` since ${dates[0].slice(0, 4)} · latest ${dates.at(-1)!.slice(0, 4)}`
-      : "") +
-    (open > 0 ? ` · ${open} not finaled` : "") +
-    (applied > 0 ? ` · ${applied} never issued` : "")
-  );
+  const first = dates[0];
+  const latest = dates.at(-1);
+  return `${work.length} ${work.length === 1 ? "record" : "records"}${
+    first !== undefined && latest !== undefined
+      ? ` since ${first.slice(0, 4)} · latest ${latest.slice(0, 4)}`
+      : ""
+  }${open > 0 ? ` · ${open} not finaled` : ""}${applied > 0 ? ` · ${applied} never issued` : ""}`;
 }
 
 export function treePermitsText(trees: number): string {
@@ -333,7 +342,7 @@ export function saleMarkOf(record: PropertyRecord | null): SaleMark | null {
   if (!sold) return null;
   return {
     date: sold.date,
-    text: sold.priceUsd
+    text: isPositive(sold.priceUsd)
       ? `${formatFullDate(sold.date)}: sold for ${formatUsd(sold.priceUsd)}`
       : `${formatFullDate(sold.date)}: changed hands (no price recorded)`,
   };
@@ -347,7 +356,7 @@ export function isFlagged(permit: Permit): boolean {
 /** "2019 Residential alteration" */
 export function permitHeadline(permit: Permit): string {
   const date = permitDate(permit);
-  return `${date ? date.slice(0, 4) : "—"} ${permitLabel(permit)}`;
+  return `${hasText(date) ? date.slice(0, 4) : "—"} ${permitLabel(permit)}`;
 }
 
 /** The dates and value under a permit: "opened May 2, 2019 · closed …" or "Mar 3, 2019 · final … · valued $12,000". */
@@ -356,14 +365,14 @@ export function permitMeta(permit: Permit): string {
   return [
     ...(permit.category === "enforcement"
       ? [
-          permit.opened ? `opened ${formatFullDate(permit.opened)}` : "",
-          permit.finaled ? `closed ${formatFullDate(permit.finaled)}` : "",
+          hasText(permit.opened) ? `opened ${formatFullDate(permit.opened)}` : "",
+          hasText(permit.finaled) ? `closed ${formatFullDate(permit.finaled)}` : "",
         ]
       : [
-          date ? formatFullDate(date) : "",
-          permit.finaled ? `final ${formatFullDate(permit.finaled)}` : "",
+          hasText(date) ? formatFullDate(date) : "",
+          hasText(permit.finaled) ? `final ${formatFullDate(permit.finaled)}` : "",
         ]),
-    permit.valuationUsd ? `valued ${formatUsd(permit.valuationUsd)}` : "",
+    isPositive(permit.valuationUsd) ? `valued ${formatUsd(permit.valuationUsd)}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -395,9 +404,9 @@ export function systemRows(permits: readonly Permit[], today: string | null): Sy
       label: SYSTEM_LABELS[system],
       latest,
       value:
-        `${date ? date.slice(0, 4) : "—"}${date && today ? ` (${formatAge(date, today)})` : ""}` +
-        ` · ${permitLabel(latest)}${status ? ` · ${status}` : ""}`,
-      note: latest.description ? clip(cityText(latest.description), 80) : "",
+        `${hasText(date) ? date.slice(0, 4) : "—"}${hasText(date) && hasText(today) ? ` (${formatAge(date, today)})` : ""}` +
+        ` · ${permitLabel(latest)}${status !== "" ? ` · ${status}` : ""}`,
+      note: latest.description !== "" ? clip(cityText(latest.description), 80) : "",
     };
   });
 }
@@ -435,7 +444,7 @@ export function groundRows(data: PropertyData): GroundRow[] {
         zoning
           ? [
               `${zoning.zone} · ${zoning.zoneDescription}`,
-              zoning.plan && `Plan: ${zoning.plan}`,
+              zoning.plan !== "" ? `Plan: ${zoning.plan}` : "",
               ...zoning.extras,
             ]
               .filter(Boolean)
@@ -465,7 +474,7 @@ export function groundRows(data: PropertyData): GroundRow[] {
       value: words(data.schools, (schools) =>
         schools
           ? [
-              `${schools.elementary}${schools.elementaryGrades ? ` (${schools.elementaryGrades})` : ""}`,
+              `${schools.elementary}${schools.elementaryGrades !== "" ? ` (${schools.elementaryGrades})` : ""}`,
               schools.middle !== schools.elementary ? schools.middle : "",
               schools.high,
             ]

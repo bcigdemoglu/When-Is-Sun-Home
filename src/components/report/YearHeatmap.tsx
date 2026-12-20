@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 
 import { horizonBinFor } from "@/lib/analysis";
 import {
@@ -6,7 +14,6 @@ import {
   type DayAnalysis,
   type HorizonProfile,
   type Observer,
-  type SunStateCode,
   type SunYearGrid,
   type YearAnalysis,
 } from "@/lib/types";
@@ -19,6 +26,7 @@ import {
   formatHourTick,
   MONTHS_LONG,
 } from "./format";
+import { at } from "./guards";
 import {
   buildHeatmapPixels,
   cellAtPoint,
@@ -102,9 +110,9 @@ export function YearHeatmap({
   minuteOfDay,
   observer,
   onSelectDateTime,
-}: YearHeatmapProps) {
+}: YearHeatmapProps): JSX.Element {
   const { hour12 } = useReport();
-  const [sizeRef, size] = useElementSize<HTMLDivElement>();
+  const [sizeRef, size] = useElementSize();
   const [hover, setHover] = useState<HoverCell | null>(null);
   const gesture = useRef(IDLE_GESTURE);
   const [tableOpen, setTableOpen] = useState(false);
@@ -161,7 +169,7 @@ export function YearHeatmap({
     const action = step("up", event);
     if (action === "tap") {
       const cell = cellFromEvent(event);
-      if (cell && year) onSelectDateTime(year.days[cell.dayIndex].date, cell.minute, "heatmap");
+      if (cell && year) onSelectDateTime(at(year.days, cell.dayIndex).date, cell.minute, "heatmap");
     }
     // A lifted finger leaves no hover behind; a mouse is still over the chart.
     if (isFingerPointer(event)) setHover(null);
@@ -185,10 +193,11 @@ export function YearHeatmap({
 
   const selectedState =
     year && selectedDay !== null
-      ? year.state[
+      ? at(
+          year.state,
           selectedDay * year.slotsPerDay +
-            Math.min(year.slotsPerDay - 1, Math.floor(minuteOfDay / year.stepMinutes))
-        ]
+            Math.min(year.slotsPerDay - 1, Math.floor(minuteOfDay / year.stepMinutes)),
+        )
       : null;
 
   // A day's total: the selected day reads like every other card (see `dayTotals`).
@@ -205,7 +214,7 @@ export function YearHeatmap({
         }
       : null);
   const shownState =
-    year && shown ? year.state[shown.dayIndex * year.slotsPerDay + shown.slot] : null;
+    year && shown ? at(year.state, shown.dayIndex * year.slotsPerDay + shown.slot) : null;
 
   return (
     <ReportCard
@@ -217,7 +226,7 @@ export function YearHeatmap({
           <SkeletonText width="12rem" />
         ) : shown ? (
           <>
-            {formatDate(year.days[shown.dayIndex].date, { weekday: true })} {"\u00b7"}{" "}
+            {formatDate(at(year.days, shown.dayIndex).date, { weekday: true })} {"\u00b7"}{" "}
             {formatClock(shown.minute, hour12)}
           </>
         ) : (
@@ -234,7 +243,7 @@ export function YearHeatmap({
         ) : shown && shownState !== null ? (
           <>
             <span className="block truncate" data-testid="heatmap-readout">
-              <StateSwatch state={shownState as SunStateCode} className="mr-1.5 translate-y-px" />
+              <StateSwatch state={shownState} className="mr-1.5 translate-y-px" />
               {stateShort(shownState, blockerAt(grid, horizon, shown.dayIndex, shown.slot))}
             </span>
             <span className="block truncate" data-testid="heatmap-day-total">
@@ -259,7 +268,7 @@ export function YearHeatmap({
         aria-busy={!ready}
         onKeyDown={onKeyDown}
       >
-        {!ready || !geometry || !year || !model ? (
+        {!ready || geometry === null ? (
           <SkeletonBlock className="absolute inset-0" />
         ) : (
           <>
@@ -317,19 +326,17 @@ export function YearHeatmap({
                 containerHeight={size.height}
               >
                 <div className="font-semibold text-ink tabular-nums">
-                  {formatDate(year.days[hover.dayIndex].date, { weekday: true })} {"\u00b7"}{" "}
+                  {formatDate(at(year.days, hover.dayIndex).date, { weekday: true })} {"\u00b7"}{" "}
                   {formatClock(hover.minute, hour12)}
                 </div>
                 <div className="mt-1 flex items-start gap-1.5 text-ink">
                   <StateSwatch
-                    state={
-                      year.state[hover.dayIndex * year.slotsPerDay + hover.slot] as SunStateCode
-                    }
+                    state={at(year.state, hover.dayIndex * year.slotsPerDay + hover.slot)}
                     className="mt-0.5"
                   />
                   <span>
                     {statePhrase(
-                      year.state[hover.dayIndex * year.slotsPerDay + hover.slot],
+                      at(year.state, hover.dayIndex * year.slotsPerDay + hover.slot),
                       blockerAt(grid, horizon, hover.dayIndex, hover.slot),
                     )}
                   </span>
@@ -371,7 +378,9 @@ export function YearHeatmap({
           className="-mx-1 inline-flex min-h-11 cursor-pointer items-center rounded px-1 text-xs font-medium text-ink-2 underline decoration-line underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
           aria-expanded={tableOpen}
           aria-controls={tableId}
-          onClick={() => setTableOpen((open) => !open)}
+          onClick={() => {
+            setTableOpen((open) => !open);
+          }}
         >
           {tableOpen ? "Hide the monthly numbers" : "Show the monthly numbers as a table"}
         </button>
@@ -391,7 +400,7 @@ function blockerAt(
   slot: number,
 ): number | undefined {
   if (!grid || !horizon) return undefined;
-  const bin = horizonBinFor(horizon, grid.azimuthDeg[dayIndex * grid.slotsPerDay + slot]);
+  const bin = horizonBinFor(horizon, at(grid.azimuthDeg, dayIndex * grid.slotsPerDay + slot));
   return bin < 0 ? undefined : horizon.blockerIndex[bin];
 }
 
@@ -453,8 +462,7 @@ function HeatmapCanvas({ year, geometry }: { year: YearAnalysis; geometry: Heatm
 
     let entry = cache.current;
     if (
-      !entry ||
-      entry.year !== year ||
+      entry?.year !== year ||
       entry.startMinute !== startMinute ||
       entry.endMinute !== endMinute ||
       entry.colorsKey !== colors.key

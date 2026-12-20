@@ -233,7 +233,7 @@ export function settingsToSearchParams(s: Settings): URLSearchParams {
   if (s.place) {
     p.set(K.lat, formatCoord(s.place.lat));
     p.set(K.lng, formatCoord(s.place.lng));
-    if (s.place.name) p.set(K.name, s.place.name);
+    if (s.place.name !== undefined && s.place.name !== "") p.set(K.name, s.place.name);
   }
   if (s.date !== null) p.set(K.date, s.date);
   if (s.minuteOfDay !== null) p.set(K.time, minuteOfDayToHHMM(s.minuteOfDay));
@@ -291,7 +291,7 @@ export function buildShareUrl(
     if (encoded !== "") params.set(SUMMARY_URL_KEY, encoded);
   }
   const query = params.toString();
-  return path + (query ? `?${query}` : "") + hash;
+  return path + (query !== "" ? `?${query}` : "") + hash;
 }
 
 // ─── Decode ────────────────────────────────────────────────────────────────
@@ -499,6 +499,7 @@ export function decodeSummaryParam(value: string, year: number): PlaceSummary | 
     const match = SUMMARY_PATTERN.exec(value);
     if (!match) return null;
     const [, head, sunPart, daylightPart] = match;
+    if (head === undefined || sunPart === undefined || daylightPart === undefined) return null;
 
     const int = (text: string, from: number, width: number) =>
       parseInt(text.slice(from, from + width), 36);
@@ -594,7 +595,8 @@ export const MONTH_NAMES = [
 /** Hours with one decimal and the unit: "6.4 h", "10.0 h". */
 export function formatSunHours(hours: number): string {
   const value = Number.isFinite(hours) ? Math.round(hours * 10) / 10 : 0;
-  return `${(value || 0).toFixed(1)} h`;
+  // `toFixed` already writes -0 as "0.0".
+  return `${value.toFixed(1)} h`;
 }
 
 function formatDuration(minutes: number): string {
@@ -637,11 +639,18 @@ export function shareText(
 ): { title: string; text: string } {
   const name = (typeof label === "string" ? normalizePlaceName(label) : null) ?? "This spot";
   try {
-    return describeShare(name, summary, options ?? {});
+    return describeShare(name, summary, options);
   } catch {
     // Only reachable with a malformed summary object.
     return describeShare(name, null, {});
   }
+}
+
+/** `list[month]` for a month index in [0, 11] of a twelve-month list. */
+function monthAt<T>(list: readonly T[], month: number): T {
+  const value = list[month];
+  if (value === undefined) throw new RangeError(`no month ${String(month)} in the list`);
+  return value;
 }
 
 function describeShare(
@@ -651,7 +660,7 @@ function describeShare(
 ): { title: string; text: string } {
   const usable =
     summary !== null &&
-    isMonthlyList(summary?.monthlySunHours) &&
+    isMonthlyList(summary.monthlySunHours) &&
     Number.isFinite(summary.avgSunHoursPerDay);
   if (!usable) {
     return {
@@ -661,14 +670,16 @@ function describeShare(
   }
 
   const months = summary.monthlySunHours;
-  const best = months[boundedInt(summary.bestMonth, 11)];
-  const worst = months[boundedInt(summary.worstMonth, 11)];
-  const day =
-    typeof options.date === "string" && Number.isFinite(options.daySunMinutes)
-      ? monthDay(options.date)
-      : null;
+  const bestIndex = boundedInt(summary.bestMonth, 11);
+  const worstIndex = boundedInt(summary.worstMonth, 11);
+  const best = monthAt(months, bestIndex);
+  const worst = monthAt(months, worstIndex);
+  const daySun = options.daySunMinutes;
+  const day = typeof options.date === "string" ? monthDay(options.date) : null;
   const dayPart =
-    day !== null ? ` ${formatDuration(options.daySunMinutes as number)} on ${day}.` : "";
+    day !== null && daySun !== undefined && Number.isFinite(daySun)
+      ? ` ${formatDuration(daySun)} on ${day}.`
+      : "";
 
   if (!(summary.avgSunHoursPerDay > 0) && !(best > 0)) {
     return {
@@ -678,8 +689,8 @@ function describeShare(
   }
 
   const average = formatSunHours(summary.avgSunHoursPerDay);
-  const bestName = MONTH_NAMES[boundedInt(summary.bestMonth, 11)];
-  const worstName = MONTH_NAMES[boundedInt(summary.worstMonth, 11)];
+  const bestName = monthAt(MONTH_NAMES, bestIndex);
+  const worstName = monthAt(MONTH_NAMES, worstIndex);
   // "0.0 h in January" reads like a typo; say "none".
   const least = formatSunHours(worst) === formatSunHours(0) ? "none" : formatSunHours(worst);
   const range =

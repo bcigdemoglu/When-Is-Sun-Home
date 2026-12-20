@@ -12,6 +12,10 @@ Always use `pnpm` for all commands. Never use `npm`, `yarn`, or `npx`.
 - **Format:** `pnpm format`
 - **Fetch test fixtures:** `pnpm fetch-fixture`
 
+# Code quality (non-negotiable)
+
+Every change passes `pnpm lint` (typescript-eslint strict + stylistic type-checked, zero warnings, inline `eslint-disable` ignored) and `pnpm typecheck` (strict tsconfig with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`) with each finding fixed in the code itself — never with `any`, a non-null `!`, an `as` cast that silences the checker, a `@ts-` comment, or a weakened rule, flag or test; a rule changes only in `eslint.config.mjs`, for the whole code base, with the reason written next to it.
+
 # Architecture notes
 
 - `src/lib/types.ts` is the contract between layers; read it first.

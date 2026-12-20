@@ -29,7 +29,7 @@ export interface PacerOptions {
   /** Longest rest between two emissions, ms. */
   maxRestMs?: number;
   /** Deliver the latest value to the consumer. */
-  onEmit(): void;
+  onEmit: () => void;
   /** Resolves when the consumer has shown what was emitted. */
   settle: Settle;
   /** Clock, ms. Default `performance.now()`. */
@@ -104,10 +104,14 @@ export function createPacer(options: PacerOptions): Pacer {
 export const settleAfterTwoFrames: Settle = (done) => {
   if (typeof requestAnimationFrame !== "function") {
     const timer = setTimeout(done, 32);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+    };
   }
   let frame = requestAnimationFrame(() => {
     frame = requestAnimationFrame(done);
   });
-  return () => cancelAnimationFrame(frame);
+  return () => {
+    cancelAnimationFrame(frame);
+  };
 };

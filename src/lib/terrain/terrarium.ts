@@ -50,12 +50,19 @@ export function decodeTerrarium(tile: DecodedTile): Float32Array {
   const elevations = new Float32Array(pixels);
   for (let i = 0; i < pixels; i++) {
     const o = 4 * i;
+    const red = data[o];
+    const green = data[o + 1];
+    const blue = data[o + 2];
+    // `data` holds exactly 4 bytes per pixel (checked above).
+    if (red === undefined || green === undefined || blue === undefined) {
+      throw new RangeError(`decodeTerrarium: pixel ${i} is missing`);
+    }
     if (data[o + 3] !== 255) {
       throw new Error(
         "decodeTerrarium: tile has transparent pixels; its colours cannot be trusted",
       );
     }
-    const elevation = data[o] * 256 + data[o + 1] + data[o + 2] / 256 - 32_768;
+    const elevation = red * 256 + green + blue / 256 - 32_768;
     if (elevation < MIN_PLAUSIBLE_M || elevation > MAX_PLAUSIBLE_M) {
       throw new Error(`decodeTerrarium: implausible elevation ${elevation} m; not Terrarium data`);
     }

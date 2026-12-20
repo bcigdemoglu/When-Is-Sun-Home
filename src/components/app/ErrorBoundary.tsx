@@ -16,13 +16,13 @@ interface ErrorBoundaryState {
 
 /** Catches render-time errors below it so one broken part cannot blank the whole app. */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { failed: false, error: null };
+  override state: ErrorBoundaryState = { failed: false, error: null };
 
   static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
     return { failed: true, error };
   }
 
-  componentDidCatch(error: unknown, info: ErrorInfo): void {
+  override componentDidCatch(error: unknown, info: ErrorInfo): void {
     this.props.onError?.(error, info);
   }
 
@@ -30,7 +30,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     this.setState({ failed: false, error: null });
   };
 
-  render(): ReactNode {
+  override render(): ReactNode {
     if (this.state.failed) return this.props.fallback(this.state.error, this.reset);
     return this.props.children;
   }

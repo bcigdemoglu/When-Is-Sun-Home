@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type JSX } from "react";
 import { createPortal } from "react-dom";
 import { useToasts } from "./toast";
 import { useTopModal } from "./topLayer";
@@ -22,7 +22,7 @@ import { useTopModal } from "./topLayer";
  * interrupt. A toast is a solid surface from its first frame: it slides in,
  * it never fades.
  */
-export function Toaster({ className = "" }: { className?: string }) {
+export function Toaster({ className = "" }: { className?: string }): JSX.Element {
   const toasts = useToasts((state) => state.toasts);
   const dismiss = useToasts((state) => state.dismiss);
   const host = useTopModal();
@@ -44,7 +44,7 @@ export function Toaster({ className = "" }: { className?: string }) {
     raise();
     // Another popover opening goes on top of this one: step back over it.
     const onToggle = (event: Event) => {
-      const opened = (event as ToggleEvent).newState === "open";
+      const opened = "newState" in event && event.newState === "open";
       if (opened && event.target !== element) raise();
     };
     document.addEventListener("toggle", onToggle, true);

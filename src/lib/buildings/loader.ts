@@ -25,7 +25,13 @@
 import type { BuildingCollection } from "@/lib/types";
 import { fetchBuildingsFromApi } from "./api";
 import { getCachedBuildingsEntry, setCachedBuildings, type BuildingDataSource } from "./cache";
-import { abortErrorFrom, fetchBuildings, isAbortError } from "./overpass";
+import {
+  abortErrorFrom,
+  fetchBuildings,
+  isAbortError,
+  isAborted,
+  throwIfAborted,
+} from "./overpass";
 import { TILE_COVER_RADIUS_M, TILE_KEEP_RADIUS_M, type FetchArea } from "./tiles";
 import { fetchBuildingsFromTiles } from "./vectorTiles";
 
@@ -66,11 +72,17 @@ export class BuildingsUnavailableError extends Error {
 
   constructor(attempts: readonly FailedAttempt[]) {
     const detail = attempts
-      .map(({ source, error }) => `${source}: ${error instanceof Error ? error.message : error}`)
+      .map(
+        ({ source, error }) =>
+          `${source}: ${error instanceof Error ? error.message : String(error)}`,
+      )
       .join("; ");
-    super(`Building data could not be loaded (${detail || "no source could be tried"})`, {
-      cause: attempts[0]?.error,
-    });
+    super(
+      `Building data could not be loaded (${detail !== "" ? detail : "no source could be tried"})`,
+      {
+        cause: attempts[0]?.error,
+      },
+    );
     this.name = "BuildingsUnavailableError";
     this.attempts = attempts;
   }
@@ -78,7 +90,7 @@ export class BuildingsUnavailableError extends Error {
 
 export interface LoadBuildingsOptions {
   /** Aborting rejects with an AbortError and stops the chain. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /**
    * The user asked for a refresh: skip the IndexedDB cache and re-read the
    * tile index. The cached copy is left alone unless the refresh succeeds.
@@ -122,7 +134,7 @@ function watchPage() {
     /** Resolves once the page is visible; rejects with an AbortError if `signal` fires first. */
     visible(signal: AbortSignal | undefined): Promise<void> {
       return new Promise<void>((resolve, reject) => {
-        if (signal?.aborted) {
+        if (signal?.aborted === true) {
           reject(abortErrorFrom(signal));
           return;
         }
@@ -135,9 +147,10 @@ function watchPage() {
           cleanUp();
           resolve();
         };
-        const onAbort = () => {
+        // Only ever added to `signal`, so it runs only when there is one.
+        const onAbort = function (this: AbortSignal) {
           cleanUp();
-          reject(abortErrorFrom(signal as AbortSignal));
+          reject(abortErrorFrom(this));
         };
         const cleanUp = () => {
           page.removeEventListener("visibilitychange", onChange);
@@ -153,13 +166,14 @@ function watchPage() {
 /** Resolves after `ms`; rejects with an AbortError as soon as `signal` fires. */
 function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
+    if (signal?.aborted === true) {
       reject(abortErrorFrom(signal));
       return;
     }
-    const onAbort = () => {
+    // Only ever added to `signal`, so it runs only when there is one.
+    const onAbort = function (this: AbortSignal) {
       clearTimeout(timer);
-      reject(abortErrorFrom(signal as AbortSignal));
+      reject(abortErrorFrom(this));
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
@@ -251,7 +265,7 @@ async function loadFromNetwork(
   const attempts: FailedAttempt[] = [];
   for (const { source, run } of stages) {
     if (sources && !sources.includes(source)) continue;
-    if (signal?.aborted) throw abortErrorFrom(signal);
+    throwIfAborted(signal);
     // The primary source is always tried; a fallback only with time to spare.
     if (attempts.length > 0 && remaining() < MIN_STAGE_MS) break;
 
@@ -261,7 +275,7 @@ async function loadFromNetwork(
       if (useCache) void setCachedBuildings(area.key, buildings, source);
       return { buildings, source, origin: source };
     } catch (error) {
-      if (signal?.aborted || isAbortError(error)) throw error;
+      if (isAborted(signal) || isAbortError(error)) throw error;
       attempts.push({ source, error, ms: Date.now() - startedAt });
     }
   }

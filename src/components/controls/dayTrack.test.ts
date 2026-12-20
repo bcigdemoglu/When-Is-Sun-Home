@@ -5,7 +5,7 @@ import { dayTrackBackground, stateRuns } from "./dayTrack";
 function samples(states: (m: number) => SunStateCode, skip?: (m: number) => boolean): DaySample[] {
   const out: DaySample[] = [];
   for (let minute = 0; minute < 1440; minute++) {
-    if (skip?.(minute)) continue;
+    if (skip?.(minute) === true) continue;
     out.push({ minute, state: states(minute), azimuthDeg: 0, altitudeDeg: 0 });
   }
   return out;

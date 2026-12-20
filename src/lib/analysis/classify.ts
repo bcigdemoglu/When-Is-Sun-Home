@@ -5,6 +5,7 @@ import { angularDistanceDeg } from "@/lib/geo/local";
 import { horizonBinFor } from "@/lib/horizon/profile";
 import { sunPositionAt } from "@/lib/solar/position";
 import { addDays, zonedToUtcMs } from "@/lib/solar/timezone";
+import { float32At, int32At } from "@/lib/arrays";
 import {
   SunState,
   TERRAIN_BLOCKER,
@@ -45,7 +46,7 @@ export function classifySun(
   if (!isInViewCone(azimuthDeg, observer)) return SunState.OutOfView;
   if (horizon !== null) {
     const bin = horizonBinFor(horizon, azimuthDeg);
-    if (bin >= 0 && altitudeDeg < horizon.elevationDeg[bin]) return SunState.Blocked;
+    if (bin >= 0 && altitudeDeg < float32At(horizon.elevationDeg, bin)) return SunState.Blocked;
   }
   return SunState.Sun;
 }
@@ -84,12 +85,12 @@ export function sunInstantAt(
   const instant: SunInstant = { azimuthDeg, altitudeDeg, state };
   if (state === SunState.Blocked && horizon !== null) {
     const bin = horizonBinFor(horizon, azimuthDeg);
-    const buildingIndex = horizon.blockerIndex[bin];
+    const buildingIndex = int32At(horizon.blockerIndex, bin);
     instant.blocker = {
       kind: buildingIndex === TERRAIN_BLOCKER ? "terrain" : "building",
       buildingIndex,
-      distanceM: horizon.blockerDistanceM[bin],
-      elevationDeg: horizon.elevationDeg[bin],
+      distanceM: float32At(horizon.blockerDistanceM, bin),
+      elevationDeg: float32At(horizon.elevationDeg, bin),
     };
   }
   return instant;

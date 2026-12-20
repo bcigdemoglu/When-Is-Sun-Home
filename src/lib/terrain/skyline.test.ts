@@ -4,8 +4,10 @@ import { describe, expect, test } from "vitest";
 import { real } from "@/lib/geo/testing";
 import type { ElevationGrid, Terrain } from "@/lib/types";
 
+import { at } from "@/lib/arrays";
 import { elevationGridFrom } from "./elevation";
 import { computeTerrainSkyline, CURVATURE_DROP_PER_M2 } from "./skyline";
+import { defined } from "./testing";
 
 const ORIGIN = { lat: 37.79, lng: -122.43 };
 const DEG = Math.PI / 180;
@@ -42,17 +44,32 @@ function refGround(grid: ElevationGrid, x: number, y: number): number | null {
   const r = Math.min(grid.height - 2, Math.floor(gy));
   const fx = gx - c;
   const fy = gy - r;
-  const at = (row: number, col: number) => grid.data[row * grid.width + col];
+  const i = r * grid.width + c;
+  const southWest = grid.data[i];
+  const southEast = grid.data[i + 1];
+  const northWest = grid.data[i + grid.width];
+  const northEast = grid.data[i + grid.width + 1];
+  if (
+    southWest === undefined ||
+    southEast === undefined ||
+    northWest === undefined ||
+    northEast === undefined
+  ) {
+    throw new RangeError(`refGround: no grid node around (${x}, ${y})`);
+  }
   return (
-    at(r, c) * (1 - fx) * (1 - fy) +
-    at(r, c + 1) * fx * (1 - fy) +
-    at(r + 1, c) * (1 - fx) * fy +
-    at(r + 1, c + 1) * fx * fy
+    southWest * (1 - fx) * (1 - fy) +
+    southEast * fx * (1 - fy) +
+    northWest * (1 - fx) * fy +
+    northEast * fx * fy
   );
 }
 
 function refTerrainGround(terrain: Terrain, x: number, y: number): number | null {
-  return refGround(terrain.near, x, y) ?? (terrain.far ? refGround(terrain.far, x, y) : null);
+  return (
+    refGround(terrain.near, x, y) ??
+    (terrain.far !== undefined ? refGround(terrain.far, x, y) : null)
+  );
 }
 
 /** Highest elevation angle (degrees, ≥ 0) of the ground along one azimuth. */
@@ -65,7 +82,9 @@ function refSkylineDeg(
   startM: number,
   stepM: number,
 ): number {
-  const eye = refTerrainGround(terrain, observerX, observerY)! + observerHeightM;
+  const eye =
+    defined(refTerrainGround(terrain, observerX, observerY), "ground under the observer") +
+    observerHeightM;
   const earthRadius = 6_371_000;
   let best = 0;
   for (let d = startM; ; d += stepM) {
@@ -101,12 +120,12 @@ describe("computeTerrainSkyline", () => {
     for (const azimuth of [0.25, 30.25, 60.25, 89.25, 300.25, 359.75]) {
       // Along azimuth θ the ground climbs at gradient·cos θ.
       const expected = gradient * Math.cos(azimuth * DEG);
-      expect(skyline.slope[binOf(azimuth)]).toBeCloseTo(expected, 5);
+      expect(at(skyline.slope, binOf(azimuth))).toBeCloseTo(expected, 5);
     }
-    expect(angleDeg(skyline.slope[binOf(0)])).toBeCloseTo(11.31, 1);
+    expect(angleDeg(at(skyline.slope, binOf(0)))).toBeCloseTo(11.31, 1);
     for (const azimuth of [90.25, 135, 180, 225, 269.75]) {
-      expect(skyline.slope[binOf(azimuth)]).toBe(0);
-      expect(skyline.distanceM[binOf(azimuth)]).toBe(0);
+      expect(at(skyline.slope, binOf(azimuth))).toBe(0);
+      expect(at(skyline.distanceM, binOf(azimuth))).toBe(0);
     }
   });
 
@@ -122,9 +141,11 @@ describe("computeTerrainSkyline", () => {
       const expected =
         gradient * Math.cos(0.25 * DEG) - height / edge - CURVATURE_DROP_PER_M2 * edge;
       // The march stops within one 10 m step of the edge, then refines towards it.
-      expect(skyline.slope[north]).toBeLessThanOrEqual(expected + 1e-9);
-      expect(skyline.slope[north]).toBeGreaterThan(expected - height / 990 + height / 1000 - 1e-6);
-      expect(skyline.distanceM[north]).toBeGreaterThan(990);
+      expect(at(skyline.slope, north)).toBeLessThanOrEqual(expected + 1e-9);
+      expect(at(skyline.slope, north)).toBeGreaterThan(
+        expected - height / 990 + height / 1000 - 1e-6,
+      );
+      expect(at(skyline.distanceM, north)).toBeGreaterThan(990);
     }
   });
 
@@ -135,24 +156,24 @@ describe("computeTerrainSkyline", () => {
     );
     const skyline = computeTerrainSkyline({ near: ridge }, 0, 0, 0, BINS);
     const south = binOf(180);
-    expect(angleDeg(skyline.slope[south])).toBeCloseTo(11.31, 1);
-    expect(skyline.distanceM[south]).toBeGreaterThan(495);
-    expect(skyline.distanceM[south]).toBeLessThan(515);
+    expect(angleDeg(at(skyline.slope, south))).toBeCloseTo(11.31, 1);
+    expect(at(skyline.distanceM, south)).toBeGreaterThan(495);
+    expect(at(skyline.distanceM, south)).toBeLessThan(515);
     // Oblique rays meet it farther away: 500 / cos(20°) = 532 m → 10.6°.
-    expect(angleDeg(skyline.slope[binOf(200)])).toBeCloseTo(
+    expect(angleDeg(at(skyline.slope, binOf(200)))).toBeCloseTo(
       Math.atan2(100, 500 / Math.cos(20.25 * DEG)) / DEG,
       0,
     );
     // It ends at x = ±300 m → azimuth 180° ± atan(300/500) = ±31°.
-    expect(skyline.slope[binOf(180 + 29)]).toBeGreaterThan(0.1);
-    expect(skyline.slope[binOf(180 - 29)]).toBeGreaterThan(0.1);
-    expect(skyline.slope[binOf(180 + 34)]).toBe(0);
-    expect(skyline.slope[binOf(180 - 34)]).toBe(0);
+    expect(at(skyline.slope, binOf(180 + 29))).toBeGreaterThan(0.1);
+    expect(at(skyline.slope, binOf(180 - 29))).toBeGreaterThan(0.1);
+    expect(at(skyline.slope, binOf(180 + 34))).toBe(0);
+    expect(at(skyline.slope, binOf(180 - 34))).toBe(0);
     // Nothing anywhere else.
-    for (const azimuth of [0, 45, 90, 270, 315]) expect(skyline.slope[binOf(azimuth)]).toBe(0);
+    for (const azimuth of [0, 45, 90, 270, 315]) expect(at(skyline.slope, binOf(azimuth))).toBe(0);
     // An observer 30 m up sees it 30 m lower: atan(70 / 500) = 7.97°.
     const raised = computeTerrainSkyline({ near: ridge }, 0, 0, 30, BINS);
-    expect(angleDeg(raised.slope[south])).toBeCloseTo(7.97, 1);
+    expect(angleDeg(at(raised.slope, south))).toBeCloseTo(7.97, 1);
     // From above the ridge (120 m) it is below the horizontal: open sky.
     const above = computeTerrainSkyline({ near: ridge }, 0, 0, 120, BINS);
     expect(above.slope.every((s) => s === 0)).toBe(true);
@@ -165,8 +186,8 @@ describe("computeTerrainSkyline", () => {
     expect(skyline.distanceM.every((d) => d === 0)).toBe(true);
     // From the valley beside it the same hill does block (towards it only).
     const below = computeTerrainSkyline({ near: hill }, 800, 0, 0, BINS);
-    expect(below.slope[binOf(270)]).toBeGreaterThan(0.2);
-    expect(below.slope[binOf(90)]).toBe(0);
+    expect(at(below.slope, binOf(270))).toBeGreaterThan(0.2);
+    expect(at(below.slope, binOf(90))).toBe(0);
   });
 
   test("ground within a few metres of the observer is ignored", () => {
@@ -177,7 +198,7 @@ describe("computeTerrainSkyline", () => {
     // The same bump 20 m away is a (small) obstruction: atan(3/18.5) ≈ 9°.
     const farther = squareGrid(60, 1, (x, y) => (Math.hypot(x - 20, y) < 1.5 ? 3 : 0));
     expect(
-      angleDeg(computeTerrainSkyline({ near: farther }, 0, 0, 0, BINS).slope[binOf(90)]),
+      angleDeg(at(computeTerrainSkyline({ near: farther }, 0, 0, 0, BINS).slope, binOf(90))),
     ).toBeGreaterThan(8);
   });
 
@@ -191,14 +212,14 @@ describe("computeTerrainSkyline", () => {
     const east = binOf(90);
     const west = binOf(270);
     // 5 km: the curvature drop is 0.87·5000²/2R = 1.7 m → atan(498.3/5000) = 5.69°.
-    expect(angleDeg(skyline.slope[east])).toBeCloseTo(5.69, 1);
-    expect(skyline.distanceM[east]).toBeGreaterThan(4900);
-    expect(skyline.distanceM[east]).toBeLessThan(5450);
+    expect(angleDeg(at(skyline.slope, east))).toBeCloseTo(5.69, 1);
+    expect(at(skyline.distanceM, east)).toBeGreaterThan(4900);
+    expect(at(skyline.distanceM, east)).toBeLessThan(5450);
     // 20 km: the drop is 27.3 m → atan(472.7/20000) = 1.354°, not the 1.432° of a flat Earth.
     expect(CURVATURE_DROP_PER_M2 * 20_000 ** 2).toBeCloseTo(27.3, 1);
-    expect(angleDeg(skyline.slope[west])).toBeGreaterThan(1.3);
-    expect(angleDeg(skyline.slope[west])).toBeLessThan(1.36);
-    expect(skyline.slope[binOf(0)]).toBe(0);
+    expect(angleDeg(at(skyline.slope, west))).toBeGreaterThan(1.3);
+    expect(angleDeg(at(skyline.slope, west))).toBeLessThan(1.36);
+    expect(at(skyline.slope, binOf(0))).toBe(0);
     // Without the far grid there is nothing to see.
     expect(computeTerrainSkyline({ near }, 0, 0, 0, BINS).slope.every((s) => s === 0)).toBe(true);
   });
@@ -213,7 +234,7 @@ describe("computeTerrainSkyline", () => {
     for (const height of [1, 5, 20, 80]) {
       const next = computeTerrainSkyline({ near: hills }, 100, -50, height, BINS);
       for (let bin = 0; bin < BINS; bin++) {
-        if (next.slope[bin] > previous.slope[bin])
+        if (at(next.slope, bin) > at(previous.slope, bin))
           throw new Error(`bin ${bin} rose at ${height} m`);
       }
       previous = next;
@@ -269,7 +290,7 @@ describe("computeTerrainSkyline", () => {
               8,
               1,
             );
-            const actual = angleDeg(skyline.slope[bin]);
+            const actual = angleDeg(at(skyline.slope, bin));
             // Both look for the highest point of the same bilinear surface
             // along the same ray; the implementation marches coarsely and then
             // homes in on the best sample, the reference checks every metre.
@@ -280,19 +301,25 @@ describe("computeTerrainSkyline", () => {
               throw new Error(`bin ${bin}: skyline ${actual}°, dense reference ${reference}°`);
             }
             if (actual === 0) {
-              if (skyline.distanceM[bin] !== 0)
+              if (at(skyline.distanceM, bin) !== 0)
                 throw new Error(`bin ${bin}: distance without slope`);
             } else {
               // The reported distance reproduces the reported slope.
-              const d = skyline.distanceM[bin];
+              const d = at(skyline.distanceM, bin);
               const ground = refTerrainGround(
                 terrain,
                 observerX + d * Math.sin((bin + 0.5) * 0.5 * DEG),
                 observerY + d * Math.cos((bin + 0.5) * 0.5 * DEG),
-              )!;
-              const eye = refTerrainGround(terrain, observerX, observerY)! + observerHeightM;
+              );
+              if (ground === null)
+                throw new Error(`bin ${bin}: the reported point is off the grid`);
+              const eye =
+                defined(
+                  refTerrainGround(terrain, observerX, observerY),
+                  "ground under the observer",
+                ) + observerHeightM;
               const slope = (ground - CURVATURE_DROP_PER_M2 * d * d - eye) / d;
-              if (Math.abs(slope - skyline.slope[bin]) > 1e-6) {
+              if (Math.abs(slope - at(skyline.slope, bin)) > 1e-6) {
                 throw new Error(`bin ${bin}: distance ${d} m does not reproduce the slope`);
               }
             }

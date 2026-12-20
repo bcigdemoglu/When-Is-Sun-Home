@@ -119,7 +119,7 @@ export function daylightEnds(samples: readonly DaySample[]): {
   let last: DaySample | null = null;
   for (const sample of samples) {
     if (sample.state === SunState.Night || !(sample.altitudeDeg > 0)) continue;
-    if (first === null) first = sample;
+    first ??= sample;
     last = sample;
   }
   return { first, last };

@@ -21,7 +21,10 @@ export interface MapTheme {
 
 function readTheme(scheme: MapTheme["scheme"]): MapTheme {
   const style = getComputedStyle(document.documentElement);
-  const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+  const token = (name: string, fallback: string): string => {
+    const value = style.getPropertyValue(name).trim();
+    return value !== "" ? value : fallback;
+  };
   const opacity = Number.parseFloat(token("--map-shadow-opacity", "0.3"));
   return {
     scheme,

@@ -30,19 +30,18 @@ export async function loadCanopyGrid(
   window: CanopyWindow,
   options: CanopyLoadOptions = {},
 ): Promise<CanopyGrid> {
-  const { signal, fetchImpl, pause, area, labels = false, waits = TREE_RETRY_WAITS_MS } = options;
+  const { area, labels = false, waits = TREE_RETRY_WAITS_MS } = options;
   const tiles = buildingTilesOfWindow(window);
-  const fetchOptions = { signal, fetchImpl, pause };
   const [heights, template] = await Promise.all([
-    fetchPicture(canopyWindowUrl(window), waits, false, fetchOptions),
-    loadTileTemplate({ signal, fetchImpl }),
+    fetchPicture(canopyWindowUrl(window), waits, false, options),
+    loadTileTemplate(options),
   ]);
   // The same addresses the map and the sun computation read the buildings
   // from: where they have, these come from the browser's cache.
   const buildings = await Promise.all(
     tiles.map(async ({ tile, frame }) => ({
       frame,
-      data: (await fetchPicture(tileUrl(template, tile), waits, false, fetchOptions)).data,
+      data: (await fetchPicture(tileUrl(template, tile), waits, false, options)).data,
     })),
   );
   const decoded = canDecodePng() ? undefined : await decodeTileInBrowser(new Blob([heights.data]));

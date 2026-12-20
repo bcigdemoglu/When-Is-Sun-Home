@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type JSX } from "react";
 import { createPortal } from "react-dom";
 import { withSectionHash } from "@/components/report/sections";
 import { Button } from "@/components/ui/Button";
@@ -35,7 +35,7 @@ export function ShareButton({
   variant,
   section,
   className = "",
-}: ShareButtonProps) {
+}: ShareButtonProps): JSX.Element {
   const [open, setOpen] = useState(false);
   const small = variant === "icon-sm";
   const wrapperRef = useRef<HTMLSpanElement>(null);

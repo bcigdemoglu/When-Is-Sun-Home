@@ -26,16 +26,21 @@ export type OverpassErrorKind = "rate-limited" | "timeout" | "http" | "malformed
 export class OverpassError extends Error {
   readonly kind: OverpassErrorKind;
   /** HTTP status, when the server answered at all. */
-  readonly status?: number;
+  readonly status: number | undefined;
   /** The endpoint that produced the error. */
-  readonly endpoint?: string;
+  readonly endpoint: string | undefined;
   /** Seconds the server asked us to wait (`Retry-After`), when it said so. */
-  readonly retryAfterS?: number;
+  readonly retryAfterS: number | undefined;
 
   constructor(
     kind: OverpassErrorKind,
     message: string,
-    details: { status?: number; endpoint?: string; retryAfterS?: number; cause?: unknown } = {},
+    details: {
+      status?: number | undefined;
+      endpoint?: string | undefined;
+      retryAfterS?: number | undefined;
+      cause?: unknown;
+    } = {},
   ) {
     super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.name = "OverpassError";
@@ -46,11 +51,18 @@ export class OverpassError extends Error {
   }
 }
 
+/**
+ * Whether `signal` has aborted. A function rather than `signal?.aborted`
+ * inline: the flag changes behind an `await`, which TypeScript's narrowing
+ * of an earlier check cannot know.
+ */
+export function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
 export function isAbortError(error: unknown): boolean {
   return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "AbortError"
+    typeof error === "object" && error !== null && "name" in error && error.name === "AbortError"
   );
 }
 
@@ -172,12 +184,38 @@ function parseEnvelope(json: unknown): z.infer<typeof overpassResponseSchema> {
   if (remark !== undefined) {
     // A remark means the result set may be truncated, so it must not be used.
     const kind = classifyErrorText(remark);
-    if (kind) throw new OverpassError(kind, `Overpass: ${remark.trim()}`);
+    if (kind !== null) throw new OverpassError(kind, `Overpass: ${remark.trim()}`);
   }
   return envelope.data;
 }
 
 // ─── Geometry helpers ──────────────────────────────────────────────────────
+
+/** Item `i` of a list; `i` must be in bounds (a broken invariant throws). */
+function itemAt<T>(items: readonly T[], i: number): T {
+  const item = items[i];
+  if (item === undefined) throw new RangeError(`No item ${i} in a list of ${items.length}`);
+  return item;
+}
+
+/** The x (longitude) of a position. Every GeoJSON position has one. */
+function xOf(position: Position): number {
+  const x = position[0];
+  if (x === undefined) throw new RangeError("A position without coordinates");
+  return x;
+}
+
+/** The y (latitude) of a position. Every GeoJSON position has one. */
+function yOf(position: Position): number {
+  const y = position[1];
+  if (y === undefined) throw new RangeError("A position without a second coordinate");
+  return y;
+}
+
+/** A copy of the first two coordinates of a position. */
+function copyPosition(position: Position): Position {
+  return [xOf(position), yOf(position)];
+}
 
 /**
  * Signed area of a ring in coordinate units² (shoelace formula).
@@ -186,9 +224,9 @@ function parseEnvelope(json: unknown): z.infer<typeof overpassResponseSchema> {
 export function signedRingArea(ring: readonly Position[]): number {
   let sum = 0;
   for (let i = 0, n = ring.length; i < n; i++) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[(i + 1) % n];
-    sum += x1 * y2 - x2 * y1;
+    const a = itemAt(ring, i);
+    const b = itemAt(ring, (i + 1) % n);
+    sum += xOf(a) * yOf(b) - xOf(b) * yOf(a);
   }
   return sum / 2;
 }
@@ -210,10 +248,12 @@ export function normalizeRing(
 ): Position[] | null {
   const ring: Position[] = [];
   for (const p of points) {
-    if (ring.length === 0 || !samePosition(ring[ring.length - 1], p)) ring.push([p[0], p[1]]);
+    const last = ring.at(-1);
+    if (last === undefined || !samePosition(last, p)) ring.push(copyPosition(p));
   }
   if (ring.length < 3) return null;
-  if (!samePosition(ring[0], ring[ring.length - 1])) ring.push([ring[0][0], ring[0][1]]);
+  const first = itemAt(ring, 0);
+  if (!samePosition(first, itemAt(ring, ring.length - 1))) ring.push(copyPosition(first));
   if (ring.length < 4) return null;
 
   const area = signedRingArea(ring);
@@ -236,7 +276,7 @@ function toPositions(geometry: readonly { lat: number; lon: number }[]): Positio
 }
 
 function positionKey(p: Position): string {
-  return `${p[0]},${p[1]}`;
+  return `${xOf(p)},${yOf(p)}`;
 }
 
 /**
@@ -256,51 +296,51 @@ export function stitchRings(segments: readonly (readonly Position[])[]): Positio
 
   for (const segment of segments) {
     if (segment.length < 2) continue;
-    if (segment.length >= 4 && samePosition(segment[0], segment[segment.length - 1])) {
-      rings.push(segment.map((p) => [p[0], p[1]]));
-    } else {
-      open.push(segment.map((p) => [p[0], p[1]]));
-    }
+    const closed =
+      segment.length >= 4 && samePosition(itemAt(segment, 0), itemAt(segment, segment.length - 1));
+    (closed ? rings : open).push(segment.map(copyPosition));
   }
 
-  // Endpoint → indices of open segments touching it.
-  const byEndpoint = new Map<string, number[]>();
-  const addEndpoint = (p: Position, index: number) => {
+  // Endpoint → open segments touching it.
+  const byEndpoint = new Map<string, Position[][]>();
+  const addEndpoint = (p: Position, segment: Position[]): void => {
     const key = positionKey(p);
     const list = byEndpoint.get(key);
-    if (list) list.push(index);
-    else byEndpoint.set(key, [index]);
+    if (list) list.push(segment);
+    else byEndpoint.set(key, [segment]);
   };
-  open.forEach((segment, index) => {
-    addEndpoint(segment[0], index);
-    addEndpoint(segment[segment.length - 1], index);
-  });
+  for (const segment of open) {
+    addEndpoint(itemAt(segment, 0), segment);
+    addEndpoint(itemAt(segment, segment.length - 1), segment);
+  }
 
-  const used = new Array<boolean>(open.length).fill(false);
+  const used = new Set<Position[]>();
   const takeSegmentAt = (p: Position): Position[] | null => {
-    for (const index of byEndpoint.get(positionKey(p)) ?? []) {
-      if (!used[index]) {
-        used[index] = true;
-        return open[index];
+    for (const segment of byEndpoint.get(positionKey(p)) ?? []) {
+      if (!used.has(segment)) {
+        used.add(segment);
+        return segment;
       }
     }
     return null;
   };
+  const isClosed = (chain: Position[]): boolean =>
+    samePosition(itemAt(chain, 0), itemAt(chain, chain.length - 1));
 
-  for (let start = 0; start < open.length; start++) {
-    if (used[start]) continue;
-    used[start] = true;
-    const chain = open[start].slice();
+  for (const start of open) {
+    if (used.has(start)) continue;
+    used.add(start);
+    const chain = start.slice();
 
-    while (!samePosition(chain[0], chain[chain.length - 1])) {
-      const tail = chain[chain.length - 1];
+    while (!isClosed(chain)) {
+      const tail = itemAt(chain, chain.length - 1);
       const next = takeSegmentAt(tail);
-      if (!next) break;
-      const oriented = samePosition(next[0], tail) ? next : next.slice().reverse();
-      for (let i = 1; i < oriented.length; i++) chain.push(oriented[i]);
+      if (next === null) break;
+      const oriented = samePosition(itemAt(next, 0), tail) ? next : next.slice().reverse();
+      for (let i = 1; i < oriented.length; i++) chain.push(itemAt(oriented, i));
     }
 
-    if (chain.length >= 4 && samePosition(chain[0], chain[chain.length - 1])) rings.push(chain);
+    if (chain.length >= 4 && isClosed(chain)) rings.push(chain);
   }
 
   return rings;
@@ -308,11 +348,16 @@ export function stitchRings(segments: readonly (readonly Position[])[]): Positio
 
 /** Even-odd ray cast. Points exactly on the boundary may land on either side. */
 function pointInRing(point: Position, ring: readonly Position[]): boolean {
-  const [x, y] = point;
+  const x = xOf(point);
+  const y = yOf(point);
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
+    const pi = itemAt(ring, i);
+    const pj = itemAt(ring, j);
+    const xi = xOf(pi);
+    const yi = yOf(pi);
+    const xj = xOf(pj);
+    const yj = yOf(pj);
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
@@ -325,7 +370,7 @@ function pointInRing(point: Position, ring: readonly Position[]): boolean {
 function ringContainsRing(outer: readonly Position[], inner: readonly Position[]): boolean {
   let inside = 0;
   const count = inner.length - 1; // the closing position repeats the first
-  for (let i = 0; i < count; i++) if (pointInRing(inner[i], outer)) inside++;
+  for (let i = 0; i < count; i++) if (pointInRing(itemAt(inner, i), outer)) inside++;
   return inside * 2 > count;
 }
 
@@ -337,39 +382,47 @@ export function assemblePolygons(
   const polygons = outerRings
     .map((points) => normalizeRing(points, "ccw"))
     .filter((ring): ring is Position[] => ring !== null)
-    .map((outer) => ({ outer, area: Math.abs(signedRingArea(outer)), holes: [] as Position[][] }));
-  if (polygons.length === 0) return null;
+    .map((outer) => ({
+      outer,
+      area: Math.abs(signedRingArea(outer)),
+      holes: new Array<Position[]>(),
+    }));
+  const [first, ...more] = polygons;
+  if (first === undefined) return null;
 
   for (const points of innerRings) {
     const hole = normalizeRing(points, "cw");
-    if (!hole) continue;
+    if (hole === null) continue;
     // The smallest containing outer wins, which is right for nested outlines
     // (a building standing in the courtyard of another part of the relation).
     let owner: (typeof polygons)[number] | null = null;
     for (const polygon of polygons) {
-      if ((!owner || polygon.area < owner.area) && ringContainsRing(polygon.outer, hole)) {
+      if ((owner === null || polygon.area < owner.area) && ringContainsRing(polygon.outer, hole)) {
         owner = polygon;
       }
     }
     owner?.holes.push(hole);
   }
 
-  if (polygons.length === 1) {
-    return { type: "Polygon", coordinates: [polygons[0].outer, ...polygons[0].holes] };
-  }
+  if (more.length === 0) return { type: "Polygon", coordinates: [first.outer, ...first.holes] };
   return { type: "MultiPolygon", coordinates: polygons.map((p) => [p.outer, ...p.holes]) };
 }
 
 // ─── Parsing ───────────────────────────────────────────────────────────────
 
+/** Tags with a `building=*` value. */
+type BuildingTags = OsmTags & { building: string };
+
 /** A mappable, above-ground `building=*` outline. */
-function isUsableBuilding(tags: OsmTags | undefined): tags is OsmTags {
+function isUsableBuilding(tags: OsmTags | undefined): tags is BuildingTags {
   if (!tags) return false;
-  const building = tags.building?.trim().toLowerCase();
-  if (!building || building === "no") return false;
-  if (tags.location?.trim().toLowerCase() === "underground") return false;
-  const tunnel = tags.tunnel?.trim().toLowerCase();
-  if (tunnel && tunnel !== "no" && Number(tags.layer) < 0) return false;
+  const building = tags["building"]?.trim().toLowerCase();
+  if (building === undefined || building === "" || building === "no") return false;
+  if (tags["location"]?.trim().toLowerCase() === "underground") return false;
+  const tunnel = tags["tunnel"]?.trim().toLowerCase();
+  if (tunnel !== undefined && tunnel !== "" && tunnel !== "no" && Number(tags["layer"]) < 0) {
+    return false;
+  }
   return true;
 }
 
@@ -382,8 +435,8 @@ function buildingProperties(id: string, tags: OsmTags): BuildingProperties {
     levels,
     kind: buildingKind(tags),
   };
-  const name = tags.name?.trim();
-  if (name) properties.name = name;
+  const name = tags["name"]?.trim();
+  if (name !== undefined && name !== "") properties.name = name;
   return properties;
 }
 
@@ -447,7 +500,8 @@ export function parseOverpassResponse(json: unknown): BuildingCollection {
   for (const relation of relations) {
     const id = `relation/${relation.id}`;
     if (seen.has(id) || !isUsableBuilding(relation.tags)) continue;
-    if (relation.tags.type !== undefined && relation.tags.type !== "multipolygon") continue;
+    const relationType = relation.tags["type"];
+    if (relationType !== undefined && relationType !== "multipolygon") continue;
     const { geometry, outerWayIds } = relationGeometry(relation);
     if (!geometry) continue;
     seen.add(id);
@@ -456,11 +510,12 @@ export function parseOverpassResponse(json: unknown): BuildingCollection {
     // Mappers sometimes tag the outline way as well as (or instead of) the
     // relation. The way is dropped below as a duplicate, so keep what it
     // knows: its tags fill the gaps in the relation's.
-    let tags = relation.tags;
-    const outlineTags = outerWayIds.length === 1 ? wayTags.get(outerWayIds[0]) : undefined;
+    let tags: OsmTags = relation.tags;
+    const onlyOuterId = outerWayIds.length === 1 ? outerWayIds[0] : undefined;
+    const outlineTags = onlyOuterId === undefined ? undefined : wayTags.get(onlyOuterId);
     if (isUsableBuilding(outlineTags)) {
       tags = { ...outlineTags, ...relation.tags };
-      if (buildingKind(relation.tags) === "yes") tags.building = outlineTags.building;
+      if (buildingKind(relation.tags) === "yes") tags["building"] = outlineTags.building;
     }
     features.push({ type: "Feature", properties: buildingProperties(id, tags), geometry });
   }
@@ -514,10 +569,13 @@ export function footprintAreaM2(geometry: Polygon | MultiPolygon): number {
   return Math.max(0, area);
 }
 
+/** The median of a non-empty list. */
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return sorted.length % 2 === 1
+    ? itemAt(sorted, mid)
+    : (itemAt(sorted, mid - 1) + itemAt(sorted, mid)) / 2;
 }
 
 /**
@@ -580,7 +638,7 @@ export function refineDefaultHeights(collection: BuildingCollection): BuildingCo
 
 export interface FetchBuildingsOptions {
   /** Aborting rejects with an AbortError and stops the endpoint fallback. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /** Interpreter URLs, tried in order. */
   endpoints?: readonly string[];
   fetchImpl?: typeof fetch;
@@ -594,16 +652,26 @@ export interface FetchBuildingsOptions {
   budgetMs?: number;
 }
 
-/** The AbortError to reject with when `signal` has aborted. */
-export function abortErrorFrom(signal: AbortSignal): unknown {
-  return isAbortError(signal.reason)
-    ? signal.reason
+/** Throw the AbortError `abortErrorFrom` gives when `signal` has aborted. */
+export function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) throw abortErrorFrom(signal);
+}
+
+/**
+ * The AbortError to reject with when `signal` has aborted: its own reason
+ * when that is an AbortError (as `AbortSignal.abort()` and a bare
+ * `controller.abort()` give), a new one otherwise.
+ */
+export function abortErrorFrom(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  return reason instanceof Error && isAbortError(reason)
+    ? reason
     : new DOMException("The operation was aborted.", "AbortError");
 }
 
 /** `Retry-After` as whole seconds (it may be a number or an HTTP date), if usable. */
 function parseRetryAfter(value: string | null): number | undefined {
-  if (!value) return undefined;
+  if (value === null) return undefined;
   const text = value.trim();
   const seconds = /^\d+$/.test(text)
     ? Number(text)
@@ -614,7 +682,7 @@ function parseRetryAfter(value: string | null): number | undefined {
 function errorForStatus(response: Response, body: string, endpoint: string): OverpassError {
   const { status } = response;
   const detail = excerpt(body);
-  const message = `Overpass answered HTTP ${status}${detail ? `: ${detail}` : ""}`;
+  const message = `Overpass answered HTTP ${status}${detail !== "" ? `: ${detail}` : ""}`;
   if (status === 429) {
     const retryAfterS = parseRetryAfter(response.headers.get("retry-after"));
     return new OverpassError("rate-limited", message, { status, endpoint, retryAfterS });
@@ -625,6 +693,14 @@ function errorForStatus(response: Response, body: string, endpoint: string): Ove
   return new OverpassError("http", message, { status, endpoint });
 }
 
+/**
+ * Does nothing. Handles a rejection that is reported elsewhere (the race in
+ * `queryEndpoint`), so that it does not count as unhandled.
+ */
+function ignoreRejection(): void {
+  // Deliberately empty.
+}
+
 /** Run one query against one endpoint. Resolves with the validated envelope's raw JSON. */
 async function queryEndpoint(
   endpoint: string,
@@ -633,23 +709,22 @@ async function queryEndpoint(
   timeoutMs: number,
   callerSignal: AbortSignal | undefined,
 ): Promise<unknown> {
-  if (callerSignal?.aborted) throw abortErrorFrom(callerSignal);
+  throwIfAborted(callerSignal);
 
   const controller = new AbortController();
-  let timedOut = false;
-  let rejectOnAbort: (reason: unknown) => void = () => {};
+  // Replaced at once: a promise's executor runs synchronously.
+  let rejectOnAbort: (reason: unknown) => void = ignoreRejection;
   // Settles the moment either signal fires, even if `fetchImpl` ignores it.
   const aborted = new Promise<never>((_, reject) => {
     rejectOnAbort = reject;
   });
-  aborted.catch(() => {});
+  aborted.catch(ignoreRejection);
 
   const onCallerAbort = () => {
     controller.abort();
     if (callerSignal) rejectOnAbort(abortErrorFrom(callerSignal));
   };
   const timer = setTimeout(() => {
-    timedOut = true;
     controller.abort();
     rejectOnAbort(
       new OverpassError("timeout", `Overpass did not answer within ${timeoutMs} ms`, { endpoint }),
@@ -716,7 +791,9 @@ async function queryEndpoint(
     return await Promise.race([request(), aborted]);
   } catch (error) {
     // Abort and timeout surface from `fetch` as a generic failure; report what really happened.
-    if (callerSignal?.aborted) throw abortErrorFrom(callerSignal);
+    throwIfAborted(callerSignal);
+    // The caller's signal is not aborted, so only the timer can have aborted ours.
+    const timedOut = controller.signal.aborted;
     if (timedOut && !(error instanceof OverpassError && error.kind === "timeout")) {
       throw new OverpassError("timeout", `Overpass did not answer within ${timeoutMs} ms`, {
         endpoint,
@@ -751,7 +828,7 @@ export async function fetchOverpassJson(
   const deadline = options.budgetMs === undefined ? Infinity : Date.now() + options.budgetMs;
   let lastError: OverpassError | null = null;
   for (const endpoint of endpoints) {
-    if (signal?.aborted) throw abortErrorFrom(signal);
+    throwIfAborted(signal);
     const remainingMs = deadline - Date.now();
     if (remainingMs < MIN_ENDPOINT_TIME_MS) {
       lastError ??= new OverpassError("timeout", "No time left to ask Overpass");

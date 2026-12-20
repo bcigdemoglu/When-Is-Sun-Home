@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import type { JSX } from "react";
 import { App } from "@/components/app/App";
 import { ReadingCopy } from "@/components/app/ReadingCopy";
 import { ReportBlocks } from "@/components/app/ReportBlocks";
@@ -38,12 +39,14 @@ export async function generateMetadata({ searchParams }: HomeProps): Promise<Met
       robots: { index: false, follow: true },
       alternates: {
         canonical: "/",
-        ...(query && {
-          types: {
-            "text/markdown": `/api/report.md?${query}`,
-            "application/json": `/api/report?${query}`,
-          },
-        }),
+        ...(query !== null && query !== ""
+          ? {
+              types: {
+                "text/markdown": `/api/report.md?${query}`,
+                "application/json": `/api/report?${query}`,
+              },
+            }
+          : {}),
       },
       openGraph: {
         type: "website",
@@ -72,7 +75,7 @@ export const maxDuration = 30;
  * (an agent, a script) also gets the report itself as plain HTML, rendered
  * here — the same blocks as `/api/report.md` (see `lib/report/page.ts`).
  */
-export default async function Home({ searchParams }: HomeProps) {
+export default async function Home({ searchParams }: HomeProps): Promise<JSX.Element> {
   const blocks = await readingCopyFor(toUrlSearchParams(await searchParams), await headers());
   return (
     <>

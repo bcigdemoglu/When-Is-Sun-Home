@@ -4,6 +4,7 @@
  * selected day on every card, and swipes that scroll instead of selecting.
  */
 import { FIXTURE_QUERY, expect, test } from "./fixtures";
+import { nth } from "./helpers/present";
 
 test.describe("Sun report", () => {
   test.beforeEach(async ({ app, mocks, isPhone }) => {
@@ -118,13 +119,15 @@ test.describe("Sun report", () => {
     for (const [fx, fy] of [
       [0.25, 0.5],
       [0.85, 0.35],
-    ]) {
+    ] as const) {
       const before = await report.heatmapValue.textContent();
       await report.pressHeatmap(fx, fy);
       await expect(report.heatmapValue).not.toHaveText(before ?? "");
 
       // "Thu, Apr 2 · 1:00 PM"
-      const [day, clock] = ((await report.heatmapValue.textContent()) ?? "").split(" · ");
+      const parts = ((await report.heatmapValue.textContent()) ?? "").split(" · ");
+      const day = nth(parts, 0);
+      const clock = nth(parts, 1);
       expect(day).toMatch(/^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}$/);
       expect(clock).toMatch(/^\d{1,2}:\d{2} [AP]M$/);
 

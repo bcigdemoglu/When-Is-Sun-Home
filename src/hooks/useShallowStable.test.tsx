@@ -30,10 +30,11 @@ describe("useShallowStable", () => {
   });
 
   it("hands out the new object as soon as a field changes, and then keeps that one", () => {
+    const initialProps: { status: string; source?: string } = { status: "loading" };
     const { result, rerender } = renderHook(
-      ({ status, source }: { status: string; source?: string }) =>
+      ({ status, source }: typeof initialProps) =>
         useShallowStable(source === undefined ? { status } : { status, source }),
-      { initialProps: { status: "loading" } as { status: string; source?: string } },
+      { initialProps },
     );
     const loading = result.current;
     rerender({ status: "ready", source: "tiles" });

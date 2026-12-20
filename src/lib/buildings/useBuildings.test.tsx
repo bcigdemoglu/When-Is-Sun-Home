@@ -6,11 +6,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { at, defined, instanceOf } from "@/lib/geo/testing";
 import type { BuildingCollection, LatLng } from "@/lib/types";
 import { clearBuildingCache, getCachedBuildingsEntry, setCachedBuildings } from "./cache";
 import { BuildingsUnavailableError } from "./loader";
 import { OVERPASS_ENDPOINTS, parseOverpassResponse } from "./overpass";
-import { tileWithBuildings } from "./testing";
+import { requestUrl, tileWithBuildings } from "./testing";
 import { AREA_LAT_STEP_DEG, fetchAreaFor } from "./tiles";
 import {
   buildingSourceLabel,
@@ -58,9 +59,9 @@ const respond =
 /** Never answers, but honours the abort signal like the real fetch. */
 const hang: Reply = (_url, init) =>
   new Promise<Response>((_, reject) => {
-    init?.signal?.addEventListener("abort", () =>
-      reject(new DOMException("The operation was aborted.", "AbortError")),
-    );
+    init?.signal?.addEventListener("abort", () => {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    });
   });
 
 /** Tiles holding one building per given height, next to the centre of the pin's area. */
@@ -86,7 +87,8 @@ function kindOf(url: string): Kind {
   if (url.startsWith("/api/buildings")) return "api";
   return "overpass";
 }
-const calls = (kind: Kind) => fetchMock.mock.calls.filter(([url]) => kindOf(String(url)) === kind);
+const calls = (kind: Kind) =>
+  fetchMock.mock.calls.filter(([url]) => kindOf(requestUrl(url)) === kind);
 
 function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
@@ -104,7 +106,9 @@ const heights = (result: { current: { buildings: BuildingCollection | null } }) 
 
 /** The cache write is fire-and-forget; wait for it to land. */
 async function waitForCached(key: string) {
-  await waitFor(async () => expect(await getCachedBuildingsEntry(key)).not.toBeNull());
+  await waitFor(async () => {
+    expect(await getCachedBuildingsEntry(key)).not.toBeNull();
+  });
 }
 
 beforeEach(async () => {
@@ -115,9 +119,10 @@ beforeEach(async () => {
   api = respond(apiBody(2));
   overpass = respond(overpassBody(4));
   fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-    const url = String(input);
-    if (kindOf(url) === "tilejson") return new Response(TILEJSON);
-    return { tile: tiles, api, overpass }[kindOf(url) as Exclude<Kind, "tilejson">](url, init);
+    const url = requestUrl(input);
+    const kind = kindOf(url);
+    if (kind === "tilejson") return new Response(TILEJSON);
+    return { tile: tiles, api, overpass }[kind](url, init);
   });
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -158,8 +163,8 @@ describe("buildingsQueryOptions", () => {
     ]);
   });
 
-  test("works with queryClient.fetchQuery; the data is a plain collection", async () => {
-    const buildings = await queryClient.fetchQuery(buildingsQueryOptions(PIN));
+  test("works with queryClient.query; the data is a plain collection", async () => {
+    const buildings = await queryClient.query(buildingsQueryOptions(PIN));
     expect(buildings.type).toBe("FeatureCollection");
     expect(buildings.features).toHaveLength(3);
   });
@@ -182,7 +187,9 @@ describe("useBuildings", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(fetchMock).not.toHaveBeenCalled();
     // Harmless.
-    act(() => result.current.refetch());
+    act(() => {
+      result.current.refetch();
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -196,7 +203,9 @@ describe("useBuildings", () => {
       sourceLabel: null,
     });
 
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     // The untagged building (5 m in the tile) is our 7 m default.
     expect(heights(result)).toEqual([10, 20, 7]);
     expect(result.current.stats).toEqual({ total: 3, tagged: 2, levels: 0, default: 1 });
@@ -213,7 +222,7 @@ describe("useBuildings", () => {
     expect(calls("tilejson")).toHaveLength(1);
     expect(
       calls("tile")
-        .map(([url]) => String(url).replace(/^.*\/14\//, ""))
+        .map(([url]) => requestUrl(url).replace(/^.*\/14\//, ""))
         .sort(),
     ).toEqual(["2619/6331.pbf", "2619/6332.pbf", "2620/6331.pbf", "2620/6332.pbf"]);
     expect(calls("api")).toHaveLength(0);
@@ -228,7 +237,9 @@ describe("useBuildings", () => {
 
   test("the contract other code relies on is unchanged", async () => {
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(Object.keys(result.current).sort()).toEqual([
       "buildings",
       "error",
@@ -241,7 +252,7 @@ describe("useBuildings", () => {
       "stats",
       "status",
     ]);
-    expect(Object.keys(result.current.stats!).sort()).toEqual([
+    expect(Object.keys(defined(result.current.stats)).sort()).toEqual([
       "default",
       "levels",
       "tagged",
@@ -251,7 +262,9 @@ describe("useBuildings", () => {
 
   test("moving the pin inside its cell does not refetch", async () => {
     const { result, rerender } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     const first = result.current.buildings;
     const requests = fetchMock.mock.calls.length;
 
@@ -267,8 +280,12 @@ describe("useBuildings", () => {
   test("a second component on the same area shares the request", async () => {
     const a = renderBuildings(PIN);
     const b = renderBuildings({ lat: AREA.center.lat + 0.0001, lng: AREA.center.lng });
-    await waitFor(() => expect(a.result.current.status).toBe("ready"));
-    await waitFor(() => expect(b.result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(a.result.current.status).toBe("ready");
+    });
+    await waitFor(() => {
+      expect(b.result.current.status).toBe("ready");
+    });
     expect(calls("tile")).toHaveLength(4);
     expect(b.result.current.buildings).toBe(a.result.current.buildings);
     expect(b.result.current.source).toBe("tiles");
@@ -279,7 +296,9 @@ describe("useBuildings", () => {
     await setCachedBuildings(AREA.key, saved, "tiles");
 
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(result.current.buildings).toEqual(saved);
     expect(result.current).toMatchObject({
       source: "cache",
@@ -291,7 +310,9 @@ describe("useBuildings", () => {
 
   test("moving to the next cell keeps the old buildings as a placeholder while loading", async () => {
     const { result, rerender } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     const first = result.current.buildings;
 
     tiles = tilesWith([30, 40], NEIGHBOUR);
@@ -307,7 +328,9 @@ describe("useBuildings", () => {
     expect(result.current.buildings).toBe(first);
     expect(result.current.stats?.total).toBe(3);
 
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(result.current.isPlaceholder).toBe(false);
     expect(heights(result)).toEqual([30, 40]);
     expect(result.current.source).toBe("tiles");
@@ -324,7 +347,9 @@ describe("useBuildings", () => {
 
   test("jumping far away does not show the old city's buildings", async () => {
     const { result, rerender } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
 
     tiles = tilesWith([15], BERLIN);
     rerender({ place: BERLIN });
@@ -334,13 +359,17 @@ describe("useBuildings", () => {
       stats: null,
       isPlaceholder: false,
     });
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(heights(result)).toEqual([15]);
   });
 
   test("removing the place goes back to idle with no buildings", async () => {
     const { result, rerender } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     rerender({ place: null });
     expect(result.current).toMatchObject({
       status: "idle",
@@ -353,13 +382,17 @@ describe("useBuildings", () => {
   test("unmounting aborts the requests in flight; nothing else is tried", async () => {
     tiles = hang;
     const { result, unmount } = renderBuildings(PIN);
-    await waitFor(() => expect(calls("tile")).toHaveLength(4));
+    await waitFor(() => {
+      expect(calls("tile")).toHaveLength(4);
+    });
     expect(result.current.status).toBe("loading");
-    const signals = calls("tile").map(([, init]) => init?.signal as AbortSignal);
+    const signals = calls("tile").map(([, init]) => defined(init?.signal));
     expect(signals.some((signal) => signal.aborted)).toBe(false);
 
     unmount();
-    await waitFor(() => expect(signals.every((signal) => signal.aborted)).toBe(true));
+    await waitFor(() => {
+      expect(signals.every((signal) => signal.aborted)).toBe(true);
+    });
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(calls("tile")).toHaveLength(4);
     expect(calls("api")).toHaveLength(0);
@@ -369,13 +402,14 @@ describe("useBuildings", () => {
 
   test("end to end with the real Pacific Heights tiles", async () => {
     tiles = (url) => {
-      const [, x, y] = /\/14\/(\d+)\/(\d+)\.pbf$/.exec(url)!;
-      return new Response(
-        new Uint8Array(readFileSync(path.join(FIXTURES, `openfreemap/14/${x}/${y}.pbf`))),
-      );
+      const match = defined(/\/14\/(\d+)\/(\d+)\.pbf$/.exec(url), "tile URL");
+      const file = `openfreemap/14/${at(match, 1)}/${at(match, 2)}.pbf`;
+      return new Response(new Uint8Array(readFileSync(path.join(FIXTURES, file))));
     };
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(result.current.stats).toEqual({ total: 3632, tagged: 2834, levels: 0, default: 798 });
     expect(result.current.source).toBe("tiles");
     await waitForCached(AREA.key);
@@ -387,7 +421,9 @@ describe("useBuildings: when the tiles cannot be had", () => {
   test("the API route stands in, and the result says so", async () => {
     tiles = respond("oops", 500);
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(result.current.buildings?.features).toHaveLength(2);
     expect(result.current).toMatchObject({
       error: null,
@@ -403,7 +439,9 @@ describe("useBuildings: when the tiles cannot be had", () => {
     tiles = respond("oops", 500);
     api = respond('{"error":"http","message":"blocked"}', 502);
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(result.current.buildings?.features).toHaveLength(4);
     expect(result.current).toMatchObject({
       source: "overpass",
@@ -421,7 +459,9 @@ describe("useBuildings: when the tiles cannot be had", () => {
       "overpass",
     );
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(result.current).toMatchObject({
       source: "cache",
       originalSource: "overpass",
@@ -435,10 +475,12 @@ describe("useBuildings: when the tiles cannot be had", () => {
     overpass = respond("busy", 429);
     const { result } = renderBuildings(PIN);
 
-    await waitFor(() => expect(result.current.status).toBe("error"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("error");
+    });
     expect(result.current.error).toBeInstanceOf(BuildingsUnavailableError);
     expect(
-      (result.current.error as BuildingsUnavailableError).attempts.map((a) => a.source),
+      instanceOf(result.current.error, BuildingsUnavailableError).attempts.map((a) => a.source),
     ).toEqual(["tiles", "api", "overpass"]);
     expect(result.current).toMatchObject({
       buildings: null,
@@ -459,11 +501,17 @@ describe("useBuildings: when the tiles cannot be had", () => {
     api = respond("down", 500);
     overpass = respond("down", 500);
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("error"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("error");
+    });
 
     tiles = tilesWith([12]);
-    act(() => result.current.refetch());
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    act(() => {
+      result.current.refetch();
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(result.current.error).toBeNull();
     expect(heights(result)).toEqual([12]);
     expect(result.current.source).toBe("tiles");
@@ -474,54 +522,76 @@ describe("useBuildings: when the tiles cannot be had", () => {
 describe("useBuildings: refetch()", () => {
   test("re-reads the tiles, past the saved copy, and replaces it", async () => {
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     await waitForCached(AREA.key);
     expect(calls("tilejson")).toHaveLength(1);
 
     tiles = tilesWith([21, 22, 23, 24]);
-    act(() => result.current.refetch());
-    await waitFor(() => expect(result.current.buildings?.features).toHaveLength(4));
+    act(() => {
+      result.current.refetch();
+    });
+    await waitFor(() => {
+      expect(result.current.buildings?.features).toHaveLength(4);
+    });
     expect(result.current).toMatchObject({ status: "ready", source: "tiles", error: null });
     // The tile index is asked again (a newer build may be out); Overpass is not involved.
     expect(calls("tilejson")).toHaveLength(2);
     expect(calls("tile")).toHaveLength(8);
     expect(calls("api")).toHaveLength(0);
     expect(calls("overpass")).toHaveLength(0);
-    await waitFor(async () =>
-      expect((await getCachedBuildingsEntry(AREA.key))?.data.features).toHaveLength(4),
-    );
+    await waitFor(async () => {
+      expect((await getCachedBuildingsEntry(AREA.key))?.data.features).toHaveLength(4);
+    });
   });
 
   test("from a saved copy: the source changes from cache to tiles", async () => {
     await setCachedBuildings(AREA.key, parseOverpassResponse(JSON.parse(overpassBody(7))), "api");
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(result.current.source).toBe("cache");
 
-    act(() => result.current.refetch());
-    await waitFor(() => expect(result.current.source).toBe("tiles"));
+    act(() => {
+      result.current.refetch();
+    });
+    await waitFor(() => {
+      expect(result.current.source).toBe("tiles");
+    });
     expect(heights(result)).toEqual([10, 20, 7]);
     expect(result.current.sourceLabel).toBe("OpenFreeMap vector tiles");
   });
 
   test("a failed refetch() keeps the buildings and the saved copy", async () => {
     const { result } = renderBuildings(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     await waitForCached(AREA.key);
 
     tiles = respond("down", 500);
     api = respond("down", 500);
     overpass = respond("down", 500);
-    act(() => result.current.refetch());
-    await waitFor(() => expect(result.current.error).toBeInstanceOf(BuildingsUnavailableError));
+    act(() => {
+      result.current.refetch();
+    });
+    await waitFor(() => {
+      expect(result.current.error).toBeInstanceOf(BuildingsUnavailableError);
+    });
     expect(result.current.status).toBe("ready");
     expect(result.current.buildings?.features).toHaveLength(3);
     expect((await getCachedBuildingsEntry(AREA.key))?.data.features).toHaveLength(3);
 
     // The next refetch still bypasses the saved copy, and now succeeds.
     tiles = tilesWith([50]);
-    act(() => result.current.refetch());
-    await waitFor(() => expect(heights(result)).toEqual([50]));
+    act(() => {
+      result.current.refetch();
+    });
+    await waitFor(() => {
+      expect(heights(result)).toEqual([50]);
+    });
     expect(result.current.error).toBeNull();
   });
 });

@@ -30,7 +30,9 @@ test.describe("Bottom sheet (phone)", () => {
     // stylesheet still passes every text assertion: this one it fails.)
     const layout = await app.sheetScroller.evaluate((scroller) => {
       const style = getComputedStyle(scroller);
-      const sheet = getComputedStyle(scroller.querySelector(".sheet") as HTMLElement);
+      const sheetElement = scroller.querySelector(".sheet");
+      if (sheetElement === null) throw new Error("The scroller holds no sheet");
+      const sheet = getComputedStyle(sheetElement);
       return {
         position: style.position,
         overflowY: style.overflowY,
@@ -47,7 +49,8 @@ test.describe("Bottom sheet (phone)", () => {
         // …and the map must live INSIDE the scroller, not underneath it.
         holdsTheMap: scroller.firstElementChild?.classList.contains("sheet-map") === true,
         mapIsSticky:
-          getComputedStyle(scroller.firstElementChild as HTMLElement).position === "sticky",
+          scroller.firstElementChild !== null &&
+          getComputedStyle(scroller.firstElementChild).position === "sticky",
         scrollable: scroller.scrollHeight > scroller.clientHeight,
         coversTheWidth: scroller.clientWidth === window.innerWidth,
         sheetBackground: sheet.backgroundColor,
@@ -283,7 +286,7 @@ test.describe("Bottom sheet (phone)", () => {
             if (element.closest(".sr-only, [aria-hidden='true'], svg, canvas")) continue;
             if (scrollsSideways(element.parentElement)) continue;
             culprits.push(
-              `${element.tagName.toLowerCase()}.${element.className.toString().slice(0, 40)} [${Math.round(box.left)}..${Math.round(box.right)}]`,
+              `${element.tagName.toLowerCase()}.${(element.getAttribute("class") ?? "").slice(0, 40)} [${Math.round(box.left)}..${Math.round(box.right)}]`,
             );
           }
         }

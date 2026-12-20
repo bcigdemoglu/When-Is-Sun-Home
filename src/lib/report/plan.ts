@@ -62,6 +62,21 @@ export function after<T, U>(
   return then(state.value);
 }
 
+/** One settled step: its id and its state, kept together. */
+type Settled<S> = { [K in keyof S]: { id: K; state: Loadable<S[K]> } }[keyof S];
+
+function settle<S, K extends keyof S>(
+  states: Partial<States<S>>,
+  entry: { id: K; state: Loadable<S[K]> },
+): void {
+  states[entry.id] = entry.state;
+}
+
+/** Every step of the plan has settled (checked, not assumed). */
+function isComplete<I, S>(plan: Plan<I, S>, states: Partial<States<S>>): states is States<S> {
+  return plan.every((step) => states[step.id] !== undefined);
+}
+
 /**
  * Run a whole plan: every step as soon as the steps it reads have settled,
  * questions in parallel (the fetcher's queue decides how many at once). A
@@ -74,24 +89,24 @@ export async function runPlan<I, S>(
   signal: AbortSignal,
 ): Promise<States<S>> {
   const states: Partial<States<S>> = {};
-  const running = new Map<keyof S, Promise<{ id: keyof S; state: Loadable<unknown> }>>();
+  const running = new Map<keyof S, Promise<Settled<S>>>();
 
   for (;;) {
     let settled = false;
     for (const step of plan) {
-      if (step.id in states || running.has(step.id)) continue;
+      if (states[step.id] !== undefined || running.has(step.id)) continue;
       const decision = step.decide(input, states);
       if (isAsk(decision)) {
-        const id = step.id;
+        const { id } = step;
         running.set(
           id,
           decision.run(fetchJson, signal).then(
-            (value) => ({ id, state: { state: "ready", value } as Loadable<unknown> }),
-            () => ({ id, state: FAILED as Loadable<unknown> }),
+            (value): Settled<S> => ({ id, state: { state: "ready", value } }),
+            (): Settled<S> => ({ id, state: FAILED }),
           ),
         );
       } else if (decision.state !== "loading") {
-        (states as Record<keyof S, Loadable<unknown>>)[step.id] = decision;
+        settle(states, { id: step.id, state: decision });
         settled = true;
       }
     }
@@ -99,10 +114,11 @@ export async function runPlan<I, S>(
     if (running.size === 0) break;
     const done = await Promise.race(running.values());
     running.delete(done.id);
-    (states as Record<keyof S, Loadable<unknown>>)[done.id] = done.state;
+    settle(states, done);
   }
   // A step still waiting here waits for nothing that will come: it is not here.
   for (const step of plan)
-    if (!(step.id in states)) (states as Record<keyof S, Loadable<unknown>>)[step.id] = NONE;
-  return states as States<S>;
+    if (states[step.id] === undefined) settle(states, { id: step.id, state: NONE });
+  if (!isComplete(plan, states)) throw new Error("A plan step was left without a state");
+  return states;
 }

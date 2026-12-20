@@ -1,9 +1,17 @@
 import { readFileSync } from "node:fs";
 import type { MultiPolygon, Polygon, Position } from "geojson";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
 import type { BuildingCollection, BuildingFeature } from "@/lib/types";
+import { at, defined, instanceOf } from "@/lib/geo/testing";
 import { isAbortError, signedRingArea } from "./overpass";
-import { box, encodeBuildingTile as encodeTile, type XY } from "./testing";
+import {
+  box,
+  encodeBuildingTile as encodeTile,
+  legacyFixtureSchema,
+  requestUrl,
+  type XY,
+} from "./testing";
 import { fetchAreaFor } from "./tiles";
 import {
   BuildingTilesError,
@@ -95,7 +103,7 @@ const rectAt = (
 ): [number, number, number, number] => [...world(dx1, dy1), ...world(dx2, dy2)];
 
 /** World units → [lng, lat], unrounded. */
-function toLngLat([x, y]: XY): Position {
+function toLngLat([x, y]: XY): [number, number] {
   return [tileXToLng(x / 4096, Z), tileYToLat(y / 4096, Z)];
 }
 
@@ -103,11 +111,17 @@ function polygonsOf(geometry: Polygon | MultiPolygon): Position[][][] {
   return geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
 }
 
-function pointInRing([x, y]: Position, ring: Position[]): boolean {
+/** The first two coordinates of a position. */
+function xyOf(position: Position): XY {
+  return [at(position, 0), at(position, 1)];
+}
+
+function pointInRing(point: Position, ring: Position[]): boolean {
+  const [x, y] = xyOf(point);
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
+    const [xi, yi] = xyOf(at(ring, i));
+    const [xj, yj] = xyOf(at(ring, j));
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
@@ -116,12 +130,15 @@ function pointInRing([x, y]: Position, ring: Position[]): boolean {
 function contains(feature: BuildingFeature, point: Position): boolean {
   return polygonsOf(feature.geometry).some(
     ([outer, ...holes]) =>
-      pointInRing(point, outer) && !holes.some((hole) => pointInRing(point, hole)),
+      // A polygon without rings covers nothing.
+      outer !== undefined &&
+      pointInRing(point, outer) &&
+      !holes.some((hole) => pointInRing(point, hole)),
   );
 }
 
 function bboxOf(feature: BuildingFeature): [number, number, number, number] {
-  const points = polygonsOf(feature.geometry).flatMap((rings) => rings[0]);
+  const points = polygonsOf(feature.geometry).flatMap((rings) => at(rings, 0).map(xyOf));
   return [
     Math.min(...points.map((p) => p[0])),
     Math.min(...points.map((p) => p[1])),
@@ -162,7 +179,7 @@ describe("tile maths", () => {
       [-33.8568, 151.2153],
       [0, 0],
       [69.65, 18.96],
-    ]) {
+    ] satisfies [number, number][]) {
       expect(tileXToLng(lngToTileX(lng, 14), 14)).toBeCloseTo(lng, 10);
       expect(tileYToLat(latToTileY(lat, 14), 14)).toBeCloseTo(lat, 10);
     }
@@ -200,7 +217,7 @@ describe("tile maths", () => {
         [bounds.west, bounds.south],
         [bounds.east, bounds.south],
         [centre.lng, centre.lat],
-      ]) {
+      ] satisfies [number, number][]) {
         const col = Math.floor(lngToTileX(lng, 14));
         const row = Math.floor(latToTileY(lat, 14));
         expect(tiles.some((t) => t.col === col && t.y === row)).toBe(true);
@@ -320,7 +337,7 @@ describe("decodeBuildingTiles: one tile", () => {
 
   test("tile units become longitude/latitude, rounded to 7 decimals", () => {
     const data = encodeTile([{ polygons: [[box(0, 0, 4096, 2048)]] }]);
-    const [feature] = decodeBuildingTiles([{ tile: A, data }]).features;
+    const feature = at(decodeBuildingTiles([{ tile: A, data }]).features, 0);
     const [west, south, east, north] = bboxOf(feature);
     expect(west).toBeCloseTo(tileXToLng(2620, 14), 7);
     expect(east).toBeCloseTo(tileXToLng(2621, 14), 7);
@@ -333,8 +350,9 @@ describe("decodeBuildingTiles: one tile", () => {
     const data = encodeTile([
       { polygons: [[box(100, 100, 500, 500), box(200, 200, 300, 300), box(350, 350, 450, 450)]] },
     ]);
-    const [feature] = decodeBuildingTiles([{ tile: A, data }]).features;
-    const rings = (feature.geometry as Polygon).coordinates;
+    const feature = at(decodeBuildingTiles([{ tile: A, data }]).features, 0);
+    expect(feature.geometry.type).toBe("Polygon");
+    const [rings] = polygonsOf(feature.geometry);
     expect(rings).toHaveLength(3);
     expectValidGeometry(feature.geometry);
     expect(contains(feature, toLngLat(world(150, 150)))).toBe(true);
@@ -353,7 +371,7 @@ describe("decodeBuildingTiles: one tile", () => {
 
   test("a part that starts above the ground is still a solid block from the ground", () => {
     const data = encodeTile([{ polygons: [[box(100, 100, 200, 200)]], height: 60, minHeight: 45 }]);
-    expect(decodeBuildingTiles([{ tile: A, data }]).features[0].properties.heightM).toBe(60);
+    expect(at(decodeBuildingTiles([{ tile: A, data }]).features, 0).properties.heightM).toBe(60);
   });
 
   test("lines, points and clipping debris are ignored", () => {
@@ -406,7 +424,7 @@ describe("decodeBuildingTiles: one tile", () => {
         error = e;
       }
       expect(error).toBeInstanceOf(BuildingTilesError);
-      expect((error as BuildingTilesError).kind).toBe("malformed");
+      expect(instanceOf(error, BuildingTilesError).kind).toBe("malformed");
     }
   });
 
@@ -473,22 +491,22 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
   test("a building wholly inside one tile but within the other's buffer appears once", () => {
     // 20 units from the edge, inside A. B sees it too, in its buffer.
     const tiles = tilesFor([A, B], [{ rect: rectAt(EDGE - 60, 500, EDGE - 20, 560), height: 9 }]);
-    expect(decodeBuildingTiles([tiles[0]]).features).toHaveLength(1);
+    expect(decodeBuildingTiles([at(tiles, 0)]).features).toHaveLength(1);
     // On its own, B does not claim a building that lies outside its square.
-    expect(decodeBuildingTiles([tiles[1]]).features).toHaveLength(0);
+    expect(decodeBuildingTiles([at(tiles, 1)]).features).toHaveLength(0);
     const { features } = decodeBuildingTiles(tiles);
     expect(features.map((f) => f.properties.id)).toEqual(["tile/14/2620/6331/0.0"]);
   });
 
   test("a small building on the edge is complete in both tiles and is kept once", () => {
     const tiles = tilesFor([A, B], [{ rect: rectAt(EDGE - 30, 500, EDGE + 30, 560), height: 9 }]);
-    expect(decodeBuildingTiles([tiles[0]]).features).toHaveLength(1);
-    expect(decodeBuildingTiles([tiles[1]]).features).toHaveLength(1);
+    expect(decodeBuildingTiles([at(tiles, 0)]).features).toHaveLength(1);
+    expect(decodeBuildingTiles([at(tiles, 1)]).features).toHaveLength(1);
     const { features } = decodeBuildingTiles(tiles);
     expect(features).toHaveLength(1);
-    expect(features[0].geometry.type).toBe("Polygon");
-    expect(contains(features[0], toLngLat(world(EDGE - 20, 530)))).toBe(true);
-    expect(contains(features[0], toLngLat(world(EDGE + 20, 530)))).toBe(true);
+    expect(at(features, 0).geometry.type).toBe("Polygon");
+    expect(contains(at(features, 0), toLngLat(world(EDGE - 20, 530)))).toBe(true);
+    expect(contains(at(features, 0), toLngLat(world(EDGE + 20, 530)))).toBe(true);
   });
 
   test("cut in one tile, whole in the other: the whole one is used", () => {
@@ -496,16 +514,16 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
     // and 300 units into B (so A's copy is cut off at its buffer's edge).
     const rect = rectAt(EDGE - 30, 500, EDGE + 300, 560);
     const tiles = tilesFor([A, B], [{ rect, height: 14 }]);
-    const alone = decodeBuildingTiles([tiles[0]]).features;
+    const alone = decodeBuildingTiles([at(tiles, 0)]).features;
     expect(alone).toHaveLength(1);
     // A's own copy stops at the buffer's edge.
-    expect(bboxOf(alone[0])[2]).toBeCloseTo(toLngLat(world(EDGE + 64, 0))[0], 7);
+    expect(bboxOf(at(alone, 0))[2]).toBeCloseTo(toLngLat(world(EDGE + 64, 0))[0], 7);
 
     const { features } = decodeBuildingTiles(tiles);
     expect(features).toHaveLength(1);
-    expect(features[0].properties.id).toBe("tile/14/2621/6331/0.0");
-    expect(features[0].geometry.type).toBe("Polygon");
-    const [west, , east] = bboxOf(features[0]);
+    expect(at(features, 0).properties.id).toBe("tile/14/2621/6331/0.0");
+    expect(at(features, 0).geometry.type).toBe("Polygon");
+    const [west, , east] = bboxOf(at(features, 0));
     expect(west).toBeCloseTo(toLngLat(world(EDGE - 30, 0))[0], 7);
     expect(east).toBeCloseTo(toLngLat(world(EDGE + 300, 0))[0], 7);
   });
@@ -515,14 +533,14 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
     const tiles = tilesFor([A, B], [{ rect, height: 37 }]);
     const { features } = decodeBuildingTiles(tiles);
     expect(features).toHaveLength(1);
-    const [feature] = features;
+    const feature = at(features, 0);
     expect(feature.properties).toMatchObject({
       id: "tile/14/2620/6331/0.0",
       heightM: 37,
       heightSource: "tagged",
     });
     expect(feature.geometry.type).toBe("MultiPolygon");
-    expect((feature.geometry as MultiPolygon).coordinates).toHaveLength(2);
+    expect(polygonsOf(feature.geometry)).toHaveLength(2);
     expectValidGeometry(feature.geometry);
 
     // One building for "which building is the pin in", wherever the pin is.
@@ -533,8 +551,12 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
     expect(contains(feature, toLngLat(world(EDGE - 310, 600)))).toBe(false);
     // Together the halves span the whole building.
     const [west, south, east, north] = bboxOf(feature);
-    expect([west, north]).toEqual(toLngLat(world(EDGE - 300, 500)).map((v) => +v.toFixed(7)));
-    expect([east, south]).toEqual(toLngLat(world(EDGE + 300, 700)).map((v) => +v.toFixed(7)));
+    expect([west, north]).toEqual(
+      toLngLat(world(EDGE - 300, 500)).map((v) => Number(v.toFixed(7))),
+    );
+    expect([east, south]).toEqual(
+      toLngLat(world(EDGE + 300, 700)).map((v) => Number(v.toFixed(7))),
+    );
   });
 
   test("the result does not depend on the order the tiles arrive in", () => {
@@ -555,8 +577,14 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
   test("halves with different heights are different buildings", () => {
     const rect = rectAt(EDGE - 300, 500, EDGE + 300, 700);
     const tiles = [
-      { tile: A, data: encodeTile([{ polygons: [[seenFrom(A.col, A.y, rect)!]], height: 20 }]) },
-      { tile: B, data: encodeTile([{ polygons: [[seenFrom(B.col, B.y, rect)!]], height: 25 }]) },
+      {
+        tile: A,
+        data: encodeTile([{ polygons: [[defined(seenFrom(A.col, A.y, rect))]], height: 20 }]),
+      },
+      {
+        tile: B,
+        data: encodeTile([{ polygons: [[defined(seenFrom(B.col, B.y, rect))]], height: 25 }]),
+      },
     ];
     expect(decodeBuildingTiles(tiles).features).toHaveLength(2);
   });
@@ -572,10 +600,10 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
     const { features } = decodeBuildingTiles(tiles);
     expect(features).toHaveLength(2);
     for (const feature of features) {
-      expect((feature.geometry as MultiPolygon).coordinates).toHaveLength(2);
+      expect(polygonsOf(feature.geometry)).toHaveLength(2);
     }
-    const upper = features.find((f) => contains(f, toLngLat(world(EDGE - 200, 550))))!;
-    const lower = features.find((f) => contains(f, toLngLat(world(EDGE - 200, 650))))!;
+    const upper = defined(features.find((f) => contains(f, toLngLat(world(EDGE - 200, 550)))));
+    const lower = defined(features.find((f) => contains(f, toLngLat(world(EDGE - 200, 650)))));
     expect(upper).not.toBe(lower);
     expect(contains(upper, toLngLat(world(EDGE + 200, 550)))).toBe(true);
     expect(contains(upper, toLngLat(world(EDGE + 200, 650)))).toBe(false);
@@ -589,14 +617,14 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
     const tiles = tilesFor([A, B, C, D], [{ rect, height: 50 }]);
     const { features } = decodeBuildingTiles(tiles);
     expect(features).toHaveLength(1);
-    expect((features[0].geometry as MultiPolygon).coordinates).toHaveLength(4);
+    expect(polygonsOf(at(features, 0).geometry)).toHaveLength(4);
     for (const [dx, dy] of [
       [-200, -200],
       [200, -200],
       [-200, 200],
       [200, 200],
-    ]) {
-      expect(contains(features[0], toLngLat(world(EDGE + dx, EDGE + dy)))).toBe(true);
+    ] satisfies [number, number][]) {
+      expect(contains(at(features, 0), toLngLat(world(EDGE + dx, EDGE + dy)))).toBe(true);
     }
   });
 
@@ -605,15 +633,15 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
     const rect = rectAt(500, EDGE - 300, 700, EDGE + 300);
     const { features } = decodeBuildingTiles(tilesFor([A, C], [{ rect, height: 18 }]));
     expect(features).toHaveLength(1);
-    expect((features[0].geometry as MultiPolygon).coordinates).toHaveLength(2);
+    expect(polygonsOf(at(features, 0).geometry)).toHaveLength(2);
   });
 
   test("a cut building whose other tile was not fetched is kept as far as it goes", () => {
     const rect = rectAt(EDGE - 300, 500, EDGE + 300, 700);
-    const [onlyA] = tilesFor([A], [{ rect, height: 37 }]);
+    const onlyA = at(tilesFor([A], [{ rect, height: 37 }]), 0);
     const { features } = decodeBuildingTiles([onlyA]);
     expect(features).toHaveLength(1);
-    expect(features[0].geometry.type).toBe("Polygon");
+    expect(at(features, 0).geometry.type).toBe("Polygon");
   });
 
   test("a courtyard building cut by the edge keeps its courtyard", () => {
@@ -636,12 +664,12 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
     ];
     const { features } = decodeBuildingTiles(tiles);
     expect(features).toHaveLength(1);
-    expect((features[0].geometry as MultiPolygon).coordinates).toHaveLength(2);
-    expect(contains(features[0], toLngLat(world(EDGE - 300, 800)))).toBe(true);
-    expect(contains(features[0], toLngLat(world(EDGE + 300, 800)))).toBe(true);
-    expect(contains(features[0], toLngLat(world(EDGE - 150, 800)))).toBe(false);
-    expect(contains(features[0], toLngLat(world(EDGE + 150, 800)))).toBe(false);
-    expect(contains(features[0], toLngLat(world(EDGE + 10, 500)))).toBe(true);
+    expect(polygonsOf(at(features, 0).geometry)).toHaveLength(2);
+    expect(contains(at(features, 0), toLngLat(world(EDGE - 300, 800)))).toBe(true);
+    expect(contains(at(features, 0), toLngLat(world(EDGE + 300, 800)))).toBe(true);
+    expect(contains(at(features, 0), toLngLat(world(EDGE - 150, 800)))).toBe(false);
+    expect(contains(at(features, 0), toLngLat(world(EDGE + 150, 800)))).toBe(false);
+    expect(contains(at(features, 0), toLngLat(world(EDGE + 10, 500)))).toBe(true);
   });
 
   test("a lone building near the edge is not mistaken for a cut one", () => {
@@ -662,8 +690,8 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
     const [east, south] = toLngLat(world(EDGE - 250, 1000));
     const { features } = decodeBuildingTiles(tiles, { bounds: { west, east, north, south } });
     expect(features).toHaveLength(1);
-    expect((features[0].geometry as MultiPolygon).coordinates).toHaveLength(2);
-    expect(contains(features[0], toLngLat(world(EDGE + 200, 600)))).toBe(true);
+    expect(polygonsOf(at(features, 0).geometry)).toHaveLength(2);
+    expect(contains(at(features, 0), toLngLat(world(EDGE + 200, 600)))).toBe(true);
   });
 
   test("across the antimeridian", () => {
@@ -679,7 +707,9 @@ describe("decodeBuildingTiles: buildings at tile edges", () => {
     ];
     const { features } = decodeBuildingTiles(tilesFor([last, first], [{ rect, height: 10 }]));
     expect(features).toHaveLength(1);
-    const lngs = polygonsOf(features[0].geometry).flatMap((rings) => rings[0].map((p) => p[0]));
+    const lngs = polygonsOf(at(features, 0).geometry).flatMap((rings) =>
+      at(rings, 0).map((p) => at(p, 0)),
+    );
     for (const lng of lngs) {
       expect(lng).toBeGreaterThanOrEqual(-180);
       expect(lng).toBeLessThan(180);
@@ -699,9 +729,9 @@ describe("decodeBuildingTiles: real OpenFreeMap tiles (Pacific Heights)", () => 
     // tests/fixtures/pacific-heights.buildings.json is these tiles in our own
     // format, for the 350 m around the area's centre. Regenerate both with
     // `pnpm fetch-fixture` when the conversion changes.
-    const expected = JSON.parse(
-      readFileSync(new URL("pacific-heights.buildings.json", FIXTURES), "utf8"),
-    );
+    const expected = z
+      .looseObject({ features: z.array(z.unknown()) })
+      .parse(JSON.parse(readFileSync(new URL("pacific-heights.buildings.json", FIXTURES), "utf8")));
     const middle = decodeBuildingTiles(
       AREA_TILES.map((tile) => ({ tile, data: fixtureTile(tile) })),
       { bounds: boundsOfCircle(AREA.center, 350) },
@@ -771,24 +801,19 @@ describe("decodeBuildingTiles: real OpenFreeMap tiles (Pacific Heights)", () => 
 
   test("agrees with OpenStreetMap as fetched through Overpass", () => {
     // The older, Overpass-derived fixture of the same neighbourhood.
-    const legacy = JSON.parse(
-      readFileSync(new URL("pacific-heights.legacy.geojson", FIXTURES), "utf8"),
-    ) as {
-      features: {
-        properties: { height: number; heightSource: string; name?: string };
-        geometry: Polygon;
-      }[];
-    };
+    const legacy = legacyFixtureSchema.parse(
+      JSON.parse(readFileSync(new URL("pacific-heights.legacy.geojson", FIXTURES), "utf8")),
+    );
     let found = 0;
     let sameHeight = 0;
     let measured = 0;
     let untagged = 0;
     let untaggedAsDefault = 0;
     for (const old of legacy.features) {
-      const ring = old.geometry.coordinates[0];
+      const ring = at(old.geometry.coordinates, 0);
       const centroid: Position = [
-        ring.slice(1).reduce((s, p) => s + p[0], 0) / (ring.length - 1),
-        ring.slice(1).reduce((s, p) => s + p[1], 0) / (ring.length - 1),
+        ring.slice(1).reduce((s, p) => s + at(p, 0), 0) / (ring.length - 1),
+        ring.slice(1).reduce((s, p) => s + at(p, 1), 0) / (ring.length - 1),
       ];
       const matches = collection.features.filter((f) => contains(f, centroid));
       if (matches.length === 0) continue;
@@ -829,11 +854,11 @@ describe("decodeBuildingTiles: a real building cut by two tiles", () => {
   }
 
   test("separately, each tile has its own partial copy", () => {
-    const westOnly = straddling(decodeBuildingTiles([tiles[0]]), 37);
+    const westOnly = straddling(decodeBuildingTiles([at(tiles, 0)]), 37);
     expect(westOnly).toHaveLength(1);
-    expect(westOnly[0].geometry.type).toBe("Polygon");
+    expect(at(westOnly, 0).geometry.type).toBe("Polygon");
     // Cut off at the buffer's edge, 64 units past the tile edge.
-    expect(bboxOf(westOnly[0])[2]).toBeCloseTo(tileXToLng(2621 + 64 / 4096, 14), 6);
+    expect(bboxOf(at(westOnly, 0))[2]).toBeCloseTo(tileXToLng(2621 + 64 / 4096, 14), 6);
   });
 
   test("together they are one feature, on both sides of the edge", () => {
@@ -847,9 +872,10 @@ describe("decodeBuildingTiles: a real building cut by two tiles", () => {
     const bufferDeg = (64 / 4096) * (360 / 2 ** 14);
     for (const building of merged) {
       expectValidGeometry(building.geometry);
-      const halves = (building.geometry as MultiPolygon).coordinates;
+      const halves = polygonsOf(building.geometry);
       expect(halves).toHaveLength(2);
-      const [westHalf, eastHalf] = halves.map((rings) => rings[0].map((p) => p[0]));
+      const [westHalf, eastHalf] = halves.map((rings) => at(rings, 0).map((p) => at(p, 0)));
+      if (westHalf === undefined || eastHalf === undefined) throw new Error("Expected two halves");
       // The west tile's copy stops at its buffer's edge, the east tile's
       // copy starts at its own: neither is the whole building.
       expect(Math.max(...westHalf)).toBeCloseTo(edgeLng + bufferDeg, 6);
@@ -860,10 +886,10 @@ describe("decodeBuildingTiles: a real building cut by two tiles", () => {
       // A pin in either half is in this feature, and in no other feature of
       // that height: the far half can never count as a neighbour.
       for (const rings of halves) {
-        const outer = rings[0].slice(1);
+        const outer = at(rings, 0).slice(1);
         const probe: Position = [
-          outer.reduce((sum, p) => sum + p[0], 0) / outer.length,
-          outer.reduce((sum, p) => sum + p[1], 0) / outer.length,
+          outer.reduce((sum, p) => sum + at(p, 0), 0) / outer.length,
+          outer.reduce((sum, p) => sum + at(p, 1), 0) / outer.length,
         ];
         expect(contains(building, probe)).toBe(true);
         const owners = both.features.filter(
@@ -874,8 +900,8 @@ describe("decodeBuildingTiles: a real building cut by two tiles", () => {
     }
 
     const separately =
-      decodeBuildingTiles([tiles[0]]).features.length +
-      decodeBuildingTiles([tiles[1]]).features.length;
+      decodeBuildingTiles([at(tiles, 0)]).features.length +
+      decodeBuildingTiles([at(tiles, 1)]).features.length;
     expect(both.features.length).toBeLessThan(separately);
   });
 });
@@ -911,9 +937,9 @@ describe("loadTileTemplate", () => {
   const OTHER = REAL_TEMPLATE.replace("20261101_080013_pt", "20261108_080013_pt");
 
   test("asks the TileJSON endpoint, with no custom headers", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => tileJsonResponse());
+    const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(tileJsonResponse()));
     expect(await loadTileTemplate({ fetchImpl })).toBe(REAL_TEMPLATE);
-    const [url, init] = fetchImpl.mock.calls[0];
+    const [url, init] = at(fetchImpl.mock.calls, 0);
     expect(url).toBe(OPENFREEMAP_TILEJSON_URL);
     expect(url).toBe("https://tiles.openfreemap.org/planet");
     expect(Object.keys(init ?? {})).toEqual(["signal"]);
@@ -921,22 +947,22 @@ describe("loadTileTemplate", () => {
 
   test("is remembered for an hour, then asked for again", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    const fetchImpl = vi.fn<typeof fetch>(async () => tileJsonResponse());
+    const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(tileJsonResponse()));
     await loadTileTemplate({ fetchImpl });
     vi.setSystemTime(Date.now() + 59 * 60_000);
     await loadTileTemplate({ fetchImpl });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 
     vi.setSystemTime(Date.now() + 2 * 60_000);
-    fetchImpl.mockImplementation(
-      async () => new Response(TILEJSON.replace("20261101_080013_pt", "20261108_080013_pt")),
+    fetchImpl.mockImplementation(() =>
+      Promise.resolve(new Response(TILEJSON.replace("20261101_080013_pt", "20261108_080013_pt"))),
     );
     expect(await loadTileTemplate({ fetchImpl })).toBe(OTHER);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   test("`refresh` asks again at once", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => tileJsonResponse());
+    const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(tileJsonResponse()));
     await loadTileTemplate({ fetchImpl });
     await loadTileTemplate({ fetchImpl, refresh: true });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
@@ -944,22 +970,24 @@ describe("loadTileTemplate", () => {
 
   test.each([
     ["a network error", async () => Promise.reject(new TypeError("Failed to fetch"))],
-    ["HTTP 503", async () => new Response("down", { status: 503 })],
-    ["a body that is not JSON", async () => new Response("<html>")],
-    ["an unusable TileJSON", async () => new Response('{"tiles":[]}')],
+    ["HTTP 503", () => Promise.resolve(new Response("down", { status: 503 }))],
+    ["a body that is not JSON", () => Promise.resolve(new Response("<html>"))],
+    ["an unusable TileJSON", () => Promise.resolve(new Response('{"tiles":[]}'))],
   ])("%s falls back to the last template seen", async (_, failing) => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    const fetchImpl = vi.fn<typeof fetch>(async () => tileJsonResponse());
+    const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(tileJsonResponse()));
     await loadTileTemplate({ fetchImpl });
 
     vi.setSystemTime(Date.now() + 2 * 60 * 60_000);
-    fetchImpl.mockImplementation(failing as () => Promise<Response>);
+    fetchImpl.mockImplementation(failing);
     expect(await loadTileTemplate({ fetchImpl })).toBe(REAL_TEMPLATE);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   test("with nothing to fall back on, the documented 'latest' alias is used", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("down", { status: 500 }));
+    const fetchImpl = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("down", { status: 500 })),
+    );
     expect(await loadTileTemplate({ fetchImpl })).toBe(OPENFREEMAP_LATEST_TEMPLATE);
     expect(OPENFREEMAP_LATEST_TEMPLATE).toBe(
       "https://tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf",
@@ -968,13 +996,15 @@ describe("loadTileTemplate", () => {
 
   test("after a failure the endpoint is left alone for a minute", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("down", { status: 500 }));
+    const fetchImpl = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("down", { status: 500 })),
+    );
     await loadTileTemplate({ fetchImpl });
     await loadTileTemplate({ fetchImpl });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 
     vi.setSystemTime(Date.now() + 61_000);
-    fetchImpl.mockImplementation(async () => tileJsonResponse());
+    fetchImpl.mockImplementation(() => Promise.resolve(tileJsonResponse()));
     expect(await loadTileTemplate({ fetchImpl })).toBe(REAL_TEMPLATE);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
@@ -984,9 +1014,9 @@ describe("loadTileTemplate", () => {
     const fetchImpl = vi.fn<typeof fetch>(
       (_input, init) =>
         new Promise<Response>((_, reject) => {
-          init?.signal?.addEventListener("abort", () =>
-            reject(new DOMException("Aborted", "AbortError")),
-          );
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
         }),
     );
     let template: string | undefined;
@@ -1003,20 +1033,22 @@ describe("loadTileTemplate", () => {
     const fetchImpl = vi.fn<typeof fetch>(
       (_input, init) =>
         new Promise<Response>((_, reject) => {
-          init?.signal?.addEventListener("abort", () =>
-            reject(new DOMException("Aborted", "AbortError")),
-          );
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
         }),
     );
-    const pending = loadTileTemplate({ fetchImpl, signal: controller.signal }).catch((e) => e);
+    const pending = loadTileTemplate({ fetchImpl, signal: controller.signal }).catch(
+      (e: unknown) => e,
+    );
     controller.abort();
     expect(isAbortError(await pending)).toBe(true);
     // An abort is not a failure of the endpoint: the next call asks again.
-    fetchImpl.mockImplementation(async () => tileJsonResponse());
+    fetchImpl.mockImplementation(() => Promise.resolve(tileJsonResponse()));
     expect(await loadTileTemplate({ fetchImpl })).toBe(REAL_TEMPLATE);
 
     const already = await loadTileTemplate({ fetchImpl, signal: AbortSignal.abort() }).catch(
-      (e) => e,
+      (e: unknown) => e,
     );
     expect(isAbortError(already)).toBe(true);
   });
@@ -1026,17 +1058,24 @@ describe("loadTileTemplate", () => {
 
 type Reply = (url: string, init?: RequestInit) => Response | Promise<Response>;
 
+/** The z/x/y at the end of a tile URL. */
+function tileOfUrl(url: string): { z: number; x: number; y: number } {
+  const match = defined(/(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(url), "tile URL");
+  return { z: Number(at(match, 1)), x: Number(at(match, 2)), y: Number(at(match, 3)) };
+}
+
 /** A fetch that serves the fixture TileJSON and tiles; `overrides` replace single URLs' answers. */
 function fixtureFetch(overrides: { match: RegExp; reply: Reply }[] = []) {
   return vi.fn<typeof fetch>(async (input, init) => {
-    const url = String(input);
+    const url = requestUrl(input);
     const override = overrides.find(({ match }) => match.test(url));
     if (override) return override.reply(url, init);
     if (url === OPENFREEMAP_TILEJSON_URL) return new Response(TILEJSON);
-    const tile = /\/planet\/[^/]+\/(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(url);
-    if (!tile) return new Response("not found", { status: 404 });
+    if (!/\/planet\/[^/]+\/\d+\/\d+\/\d+\.pbf$/.test(url)) {
+      return new Response("not found", { status: 404 });
+    }
     try {
-      const bytes = fixtureTile({ z: +tile[1], x: +tile[2], y: +tile[3] });
+      const bytes = fixtureTile(tileOfUrl(url));
       return new Response(new Uint8Array(bytes), {
         headers: { "content-type": "application/vnd.mapbox-vector-tile" },
       });
@@ -1047,13 +1086,13 @@ function fixtureFetch(overrides: { match: RegExp; reply: Reply }[] = []) {
 }
 
 const tileCalls = (mock: ReturnType<typeof fixtureFetch>) =>
-  mock.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith(".pbf"));
+  mock.mock.calls.map(([url]) => requestUrl(url)).filter((url) => url.endsWith(".pbf"));
 
 const hang: Reply = (_url, init) =>
   new Promise<Response>((_, reject) => {
-    init?.signal?.addEventListener("abort", () =>
-      reject(new DOMException("The operation was aborted.", "AbortError")),
-    );
+    init?.signal?.addEventListener("abort", () => {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    });
   });
 
 async function failure(promise: Promise<unknown>): Promise<unknown> {
@@ -1072,7 +1111,7 @@ describe("fetchBuildingsFromTiles", () => {
     expect(buildings).toEqual(decodeArea());
     expect(buildings.features).toHaveLength(1600);
 
-    expect(fetchImpl.mock.calls[0][0]).toBe(OPENFREEMAP_TILEJSON_URL);
+    expect(at(fetchImpl.mock.calls, 0)[0]).toBe(OPENFREEMAP_TILEJSON_URL);
     expect(tileCalls(fetchImpl).sort()).toEqual([
       "https://tiles.openfreemap.org/planet/20261101_080013_pt/14/2619/6331.pbf",
       "https://tiles.openfreemap.org/planet/20261101_080013_pt/14/2619/6332.pbf",
@@ -1094,8 +1133,7 @@ describe("fetchBuildingsFromTiles", () => {
       most = Math.max(most, open);
       await new Promise((resolve) => setTimeout(resolve, 5));
       open--;
-      const [, z, x, y] = /(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(url)!;
-      return new Response(new Uint8Array(fixtureTile({ z: +z, x: +x, y: +y })));
+      return new Response(new Uint8Array(fixtureTile(tileOfUrl(url))));
     };
     await fetchBuildingsFromTiles(AREA.center, AREA.radiusM, {
       fetchImpl: fixtureFetch([{ match: /\.pbf$/, reply: slow }]),
@@ -1172,7 +1210,7 @@ describe("fetchBuildingsFromTiles", () => {
       {
         match: /\.pbf$/,
         reply: (url, init) => {
-          signals.push(init!.signal!);
+          signals.push(defined(init?.signal));
           return hang(url, init);
         },
       },
@@ -1192,8 +1230,7 @@ describe("fetchBuildingsFromTiles", () => {
     let failures = 0;
     const flaky: Reply = (url) => {
       if (failures++ === 0) throw new TypeError("Failed to fetch");
-      const [, z, x, y] = /(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(url)!;
-      return new Response(new Uint8Array(fixtureTile({ z: +z, x: +x, y: +y })));
+      return new Response(new Uint8Array(fixtureTile(tileOfUrl(url))));
     };
     const fetchImpl = fixtureFetch([{ match: /14\/2620\/6332\.pbf$/, reply: flaky }]);
     const buildings = await fetchBuildingsFromTiles(AREA.center, AREA.radiusM, { fetchImpl });
@@ -1258,7 +1295,7 @@ describe("fetchBuildingsFromTiles", () => {
       {
         match: /\.pbf$/,
         reply: (url, init) => {
-          signals.push(init!.signal!);
+          signals.push(defined(init?.signal));
           return hang(url, init);
         },
       },
@@ -1267,7 +1304,9 @@ describe("fetchBuildingsFromTiles", () => {
     const pending = failure(
       fetchBuildingsFromTiles(AREA.center, AREA.radiusM, { fetchImpl, signal: controller.signal }),
     );
-    await vi.waitFor(() => expect(signals).toHaveLength(4));
+    await vi.waitFor(() => {
+      expect(signals).toHaveLength(4);
+    });
     controller.abort();
     const error = await pending;
     expect(error).not.toBeInstanceOf(BuildingTilesError);

@@ -4,6 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 
 import { fromLocalMeters } from "@/lib/geo/local";
 import type { BuildingCollection, BuildingFeature, LatLng } from "@/lib/types";
@@ -66,12 +67,13 @@ export function buildingFromLocal(
   id = "way/1",
 ): BuildingFeature {
   const coordinates = polygons.map((polygon) => polygon.map((ring) => toPositions(place, ring)));
+  const [only, ...others] = coordinates;
   return {
     type: "Feature",
     properties: { id, heightM, heightSource: "tagged", levels: null, kind: "yes" },
     geometry:
-      coordinates.length === 1
-        ? { type: "Polygon", coordinates: coordinates[0] }
+      only !== undefined && others.length === 0
+        ? { type: "Polygon", coordinates: only }
         : { type: "MultiPolygon", coordinates },
   };
 }
@@ -83,10 +85,22 @@ export function collectionOf(features: BuildingFeature[]): BuildingCollection {
 /** Centre of the Pacific Heights fixture. */
 export const PACIFIC_HEIGHTS: LatLng = { lat: 37.7906, lng: -122.4294 };
 
-interface LegacyFeature {
-  properties: { id: number; height: number; levels: number | null; name?: string | null };
-  geometry: { type: "Polygon"; coordinates: number[][][] };
-}
+const legacyFixtureSchema = z.object({
+  features: z.array(
+    z.object({
+      properties: z.object({
+        id: z.number(),
+        height: z.number(),
+        levels: z.number().nullish(),
+        name: z.string().nullish(),
+      }),
+      geometry: z.object({
+        type: z.literal("Polygon"),
+        coordinates: z.array(z.array(z.array(z.number()))),
+      }),
+    }),
+  ),
+});
 
 /**
  * Real buildings within ~300 m of {@link PACIFIC_HEIGHTS} (San Francisco),
@@ -94,19 +108,21 @@ interface LegacyFeature {
  */
 export function loadPacificHeights(): BuildingCollection {
   const file = path.resolve(process.cwd(), "tests/fixtures/pacific-heights.legacy.geojson");
-  const legacy = JSON.parse(readFileSync(file, "utf8")) as { features: LegacyFeature[] };
+  const legacy = legacyFixtureSchema.parse(JSON.parse(readFileSync(file, "utf8")));
   return collectionOf(
-    legacy.features.map((feature) => ({
+    legacy.features.map(({ properties, geometry }) => ({
       type: "Feature",
       properties: {
-        id: `way/${feature.properties.id}`,
-        heightM: feature.properties.height,
+        id: `way/${properties.id}`,
+        heightM: properties.height,
         heightSource: "tagged",
-        levels: feature.properties.levels ?? null,
+        levels: properties.levels ?? null,
         kind: "yes",
-        ...(feature.properties.name ? { name: feature.properties.name } : {}),
+        ...(properties.name !== undefined && properties.name !== null && properties.name !== ""
+          ? { name: properties.name }
+          : {}),
       },
-      geometry: feature.geometry,
+      geometry,
     })),
   );
 }

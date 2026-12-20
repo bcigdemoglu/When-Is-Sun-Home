@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defined, nth } from "@/components/app/testing";
 import { useToasts } from "@/components/ui/toast";
 import { PLACES_LIMITS, placeEntryId, usePlaces } from "@/state/places";
 import { SavedPlaces } from "./SavedPlaces";
@@ -56,7 +57,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => closeRenameDialog());
+  act(() => {
+    closeRenameDialog();
+  });
   cleanup();
 });
 
@@ -87,7 +90,10 @@ describe("SavedPlaces — the list", () => {
     seed();
     setup();
     expect(within(savedSection()).getByLabelText("4 saved")).toHaveTextContent("4");
-    const [elm, alder, , pin] = rows();
+    const listed = rows();
+    const elm = nth(listed, 0);
+    const alder = nth(listed, 1);
+    const pin = nth(listed, 3);
     expect(elm).toHaveTextContent("Elm St backyard");
     expect(elm).toHaveTextContent("412 Elm Street, Noe Valley");
     expect(
@@ -108,18 +114,20 @@ describe("SavedPlaces — the list", () => {
   it("draws a 12-month sparkline on one scale for the whole list", () => {
     seed();
     setup();
-    const [elm, alder] = rows();
+    const listed = rows();
+    const elm = nth(listed, 0);
+    const alder = nth(listed, 1);
     const bars = (row: HTMLElement) =>
       Array.from(within(row).getByRole("img").querySelectorAll("rect"));
     expect(bars(elm)).toHaveLength(12);
     expect(within(elm).getByRole("img")).toHaveAccessibleName(/Jan 4\.9, Feb 6\.1.*Dec 4\.5/);
     const height = (rect: Element) => Number(rect.getAttribute("height"));
     // June of the sunniest place fills the chart (22 px)…
-    expect(height(bars(elm)[5])).toBe(22);
+    expect(height(nth(bars(elm), 5))).toBe(22);
     // …and the dim window is drawn against the same 10.9 h, not its own best.
-    expect(height(bars(alder)[5])).toBeCloseTo((1.4 / 10.9) * 22, 5);
+    expect(height(nth(bars(alder), 5))).toBeCloseTo((1.4 / 10.9) * 22, 5);
     // No sun at all still leaves a stub on the baseline.
-    expect(height(bars(alder)[0])).toBe(1.5);
+    expect(height(nth(bars(alder), 0))).toBe(1.5);
   });
 
   it("marks the place that is on screen", () => {
@@ -167,8 +175,10 @@ describe("SavedPlaces — the list", () => {
   it("updates when the store changes underneath it", () => {
     seed();
     setup();
-    act(() => usePlaces.getState().recordVisit(PIN, YARD, DIM));
-    expect(rows()[3]).toHaveTextContent("Best Jun 1.4 · Least Jan 0");
+    act(() => {
+      usePlaces.getState().recordVisit(PIN, YARD, DIM);
+    });
+    expect(nth(rows(), 3)).toHaveTextContent("Best Jun 1.4 · Least Jan 0");
   });
 });
 
@@ -183,9 +193,9 @@ describe("SavedPlaces — notes", () => {
     await user.keyboard("Dark but quiet");
     expect(screen.getByText("14 / 280")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save note" }));
-    expect(usePlaces.getState().saved[1].note).toBe("Dark but quiet");
+    expect(nth(usePlaces.getState().saved, 1).note).toBe("Dark but quiet");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(rows()[1]).toHaveTextContent("“Dark but quiet”");
+    expect(nth(rows(), 1)).toHaveTextContent("“Dark but quiet”");
   });
 
   it("edits a note in place: Enter saves, Escape leaves it alone, empty removes it", async () => {
@@ -198,21 +208,21 @@ describe("SavedPlaces — notes", () => {
     const field = screen.getByRole("textbox", { name: "Note for Elm St backyard" });
     expect(field).toHaveValue("South-facing lawn");
     await user.keyboard(", big oak{Enter}");
-    expect(usePlaces.getState().saved[0].note).toBe("South-facing lawn, big oak");
+    expect(nth(usePlaces.getState().saved, 0).note).toBe("South-facing lawn, big oak");
 
     await open();
     await user.keyboard(" and more{Escape}");
-    expect(usePlaces.getState().saved[0].note).toBe("South-facing lawn, big oak");
+    expect(nth(usePlaces.getState().saved, 0).note).toBe("South-facing lawn, big oak");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 
     await open();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(usePlaces.getState().saved[0].note).toBe("South-facing lawn, big oak");
+    expect(nth(usePlaces.getState().saved, 0).note).toBe("South-facing lawn, big oak");
 
     await open();
     await user.clear(screen.getByRole("textbox"));
     await user.keyboard("{Enter}");
-    expect(usePlaces.getState().saved[0].note).toBeUndefined();
+    expect(nth(usePlaces.getState().saved, 0).note).toBeUndefined();
     expect(screen.getByRole("button", { name: "Add a note to Elm St backyard" })).toBeVisible();
   });
 
@@ -265,7 +275,7 @@ describe("SavedPlaces — edit mode", () => {
     await user.click(screen.getByRole("button", { name: "Move 7 Oak Avenue up" }));
     await user.click(screen.getByRole("button", { name: "Move 7 Oak Avenue up" }));
     expect(savedLabels()[0]).toBe("7 Oak Avenue");
-    expect(rows()[0]).toHaveTextContent("7 Oak Avenue");
+    expect(nth(rows(), 0)).toHaveTextContent("7 Oak Avenue");
   });
 
   it("the ends cannot move further, and say so without losing focus", async () => {
@@ -294,10 +304,12 @@ describe("SavedPlaces — edit mode", () => {
       message: "Removed “Elm St backyard” from saved places",
       action: { label: "Undo" },
     });
-    expect(usePlaces.getState().recent[0].label).toBe("Elm St backyard");
-    act(() => toasts().at(-1)!.action!.onAction());
+    expect(nth(usePlaces.getState().recent, 0).label).toBe("Elm St backyard");
+    act(() => {
+      defined(nth(toasts(), -1).action, "an action on the latest toast").onAction();
+    });
     expect(savedLabels()[0]).toBe("Elm St backyard");
-    expect(usePlaces.getState().saved[0]).toMatchObject({ note: "South-facing lawn" });
+    expect(nth(usePlaces.getState().saved, 0)).toMatchObject({ note: "South-facing lawn" });
   });
 
   it("leaves edit mode by itself when the last place is removed", async () => {
@@ -372,7 +384,9 @@ describe("SavedPlaces — compare", () => {
     const { user } = setup();
     await user.click(tick(/Elm St/));
     await user.click(tick(/Alder Rd/));
-    act(() => usePlaces.getState().unsave(placeEntryId(ALDER)));
+    act(() => {
+      usePlaces.getState().unsave(placeEntryId(ALDER));
+    });
     expect(compareButton()).not.toBeInTheDocument();
     expect(screen.getByText("Tick one more place to compare")).toBeInTheDocument();
   });
@@ -380,11 +394,16 @@ describe("SavedPlaces — compare", () => {
   const openCompare = async (names: RegExp[]) => {
     const utils = setup();
     for (const name of names) await utils.user.click(tick(name));
-    await utils.user.click(compareButton()!);
+    await utils.user.click(defined(compareButton(), "the compare button"));
     return utils;
   };
   const row = (name: string | RegExp) =>
-    within(screen.getByRole("rowheader", { name }).closest('[role="row"]') as HTMLElement);
+    within(
+      defined(
+        screen.getByRole("rowheader", { name }).closest<HTMLElement>('[role="row"]'),
+        "the row of that header",
+      ),
+    );
   const cells = (name: string | RegExp) =>
     row(name)
       .getAllByRole("cell")
@@ -434,10 +453,12 @@ describe("SavedPlaces — compare", () => {
     const charts = row("Through the year").getAllByRole("img");
     expect(charts).toHaveLength(2);
     const june = (chart: HTMLElement) =>
-      Number(chart.querySelector('rect[data-month="5"]')!.getAttribute("height"));
+      Number(
+        defined(chart.querySelector('rect[data-month="5"]'), "a June bar").getAttribute("height"),
+      );
     // The largest month of the two (5.2 h) fills the 48 px; the other is drawn against it.
-    expect(june(charts[1])).toBe(48);
-    expect(june(charts[0])).toBeCloseTo((1.4 / 5.2) * 48, 5);
+    expect(june(nth(charts, 1))).toBe(48);
+    expect(june(nth(charts, 0))).toBeCloseTo((1.4 / 5.2) * 48, 5);
   });
 
   it("flips summer and winter for a place south of the equator", async () => {
@@ -482,7 +503,9 @@ describe("SavedPlaces — compare", () => {
   it("falls back to the list when fewer than two compared places remain", async () => {
     seed();
     await openCompare([/Elm St/, /Alder Rd/]);
-    act(() => usePlaces.getState().unsave(placeEntryId(ELM)));
+    act(() => {
+      usePlaces.getState().unsave(placeEntryId(ELM));
+    });
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(savedSection()).toBeInTheDocument();
   });

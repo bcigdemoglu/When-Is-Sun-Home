@@ -7,6 +7,7 @@
  */
 import { angularDistanceDeg, normalizeDeg } from "@/lib/geo/local";
 import { dateFromDayIndex, isLeapYear } from "@/lib/solar/timezone";
+import { at } from "@/lib/arrays";
 import {
   SunState,
   TERRAIN_BLOCKER,
@@ -44,7 +45,7 @@ export function analyzeYear(
   }
 
   const state = new Uint8Array(cellCount); // zero-filled = Night
-  const days: DaySummary[] = new Array(dayCount);
+  const days: DaySummary[] = [];
 
   const coneLimited = observer.mode === "window" && observer.fovDeg < 360;
   const facingDeg = observer.facingDeg;
@@ -52,6 +53,8 @@ export function analyzeYear(
 
   const skyline = horizon === null ? null : horizon.elevationDeg;
   const blockers = horizon === null ? null : horizon.blockerIndex;
+  const cellOutOfBounds = (index: number): RangeError =>
+    new RangeError(`analyzeYear: no sun position for cell ${index}`);
   const binCount = horizon === null ? 0 : horizon.binCount;
   const lastBin = binCount - 1;
 
@@ -66,10 +69,13 @@ export function analyzeYear(
 
     for (let slot = 0; slot < slotsPerDay; slot++) {
       const index = row + slot;
+      // Checked inline, not through a helper: this runs for every cell of
+      // the year, and both arrays have `cellCount` entries (checked above).
       const altitude = altitudeDeg[index];
+      let azimuth = azimuthDeg[index];
+      if (altitude === undefined || azimuth === undefined) throw cellOutOfBounds(index);
       if (!(altitude > 0)) continue; // Night (also NaN)
 
-      let azimuth = azimuthDeg[index];
       if (!(azimuth >= 0 && azimuth < 360)) azimuth = normalizeDeg(azimuth);
 
       if (coneLimited && angularDistanceDeg(azimuth, facingDeg) > halfFovDeg) {
@@ -78,13 +84,17 @@ export function analyzeYear(
         continue;
       }
 
-      if (skyline !== null) {
+      if (skyline !== null && blockers !== null) {
         let bin = Math.floor((azimuth * binCount) / 360);
         if (bin > lastBin) bin = lastBin;
-        if (altitude < skyline[bin]) {
+        const skylineDeg = skyline[bin];
+        if (skylineDeg === undefined) {
+          throw new RangeError(`analyzeYear: skyline has no bin ${bin} (azimuth ${azimuth})`);
+        }
+        if (altitude < skylineDeg) {
           state[index] = SunState.Blocked;
           blockedSlots++;
-          if (blockers![bin] === TERRAIN_BLOCKER) terrainBlockedSlots++;
+          if (blockers[bin] === TERRAIN_BLOCKER) terrainBlockedSlots++;
           continue;
         }
       }
@@ -95,7 +105,7 @@ export function analyzeYear(
       lastSunSlot = slot;
     }
 
-    days[day] = {
+    days.push({
       dayIndex: day,
       date: dateFromDayIndex(year, day),
       sunMinutes: sunSlots * stepMinutes,
@@ -105,7 +115,7 @@ export function analyzeYear(
       outOfViewMinutes: outOfViewSlots * stepMinutes,
       firstSunMinute: firstSunSlot < 0 ? null : firstSunSlot * stepMinutes,
       lastSunMinute: lastSunSlot < 0 ? null : (lastSunSlot + 1) * stepMinutes,
-    };
+    });
   }
 
   return {
@@ -125,15 +135,15 @@ function summarizeMonths(year: number, days: DaySummary[]): MonthSummary[] {
   const lengths = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   const months: MonthSummary[] = [];
   let start = 0;
-  for (let month = 0; month < 12; month++) {
-    const end = Math.min(start + lengths[month], days.length);
+  for (const [month, length] of lengths.entries()) {
+    const end = Math.min(start + length, days.length);
     const dayCount = Math.max(0, end - start);
     let sunMinutes = 0;
     let daylightMinutes = 0;
     let minSun = Infinity;
     let maxSun = -Infinity;
     for (let d = start; d < end; d++) {
-      const day = days[d];
+      const day = at(days, d);
       sunMinutes += day.sunMinutes;
       daylightMinutes += day.daylightMinutes;
       if (day.sunMinutes < minSun) minSun = day.sunMinutes;
@@ -158,13 +168,12 @@ function summarizeYear(days: DaySummary[]): AnnualSummary {
   let daylightMinutes = 0;
   let bestDayIndex = 0;
   let worstDayIndex = 0;
-  for (let d = 0; d < days.length; d++) {
-    const day = days[d];
+  for (const [d, day] of days.entries()) {
     sunMinutes += day.sunMinutes;
     daylightMinutes += day.daylightMinutes;
     // Strict comparisons: the earliest day wins a tie.
-    if (day.sunMinutes > days[bestDayIndex].sunMinutes) bestDayIndex = d;
-    if (day.sunMinutes < days[worstDayIndex].sunMinutes) worstDayIndex = d;
+    if (day.sunMinutes > at(days, bestDayIndex).sunMinutes) bestDayIndex = d;
+    if (day.sunMinutes < at(days, worstDayIndex).sunMinutes) worstDayIndex = d;
   }
   return {
     totalSunHours: sunMinutes / 60,

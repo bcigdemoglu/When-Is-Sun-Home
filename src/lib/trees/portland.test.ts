@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   TAXLOT_FIELDS,
   addressLabel,
@@ -87,11 +88,19 @@ describe("where the city's records are", () => {
     expect(species.get("groupByFieldsForStatistics")).toBe("SPECIES");
     expect(species.get("distance")).toBe("400");
     expect(species.get("resultOffset")).toBeNull();
-    const statistics = JSON.parse(species.get("outStatistics") ?? "[]");
-    expect(
-      statistics.map((s: { outStatisticFieldName: string }) => s.outStatisticFieldName),
-    ).toEqual(["n", "d0", "d1", "d2", "d3", "dsum", "dmax"]);
-    expect(statistics[1].onStatisticField).toBe("CASE WHEN DIAMETER < 6 THEN 1 ELSE 0 END");
+    const statistics = z
+      .array(z.object({ outStatisticFieldName: z.string(), onStatisticField: z.string() }))
+      .parse(JSON.parse(species.get("outStatistics") ?? "[]"));
+    expect(statistics.map((s) => s.outStatisticFieldName)).toEqual([
+      "n",
+      "d0",
+      "d1",
+      "d2",
+      "d3",
+      "dsum",
+      "dmax",
+    ]);
+    expect(statistics[1]?.onStatisticField).toBe("CASE WHEN DIAMETER < 6 THEN 1 ELSE 0 END");
     const traits = new URL(areaStreetTreesUrl(HOUSE, "traits")).searchParams;
     expect(traits.get("groupByFieldsForStatistics")).toBe("MATURE_SIZE,FUNCTIONAL_TYPE,Condition");
   });
@@ -200,14 +209,14 @@ describe("answers", () => {
       address: "2124 NE 36TH AVE",
       scientific: "Acer platanoides",
       common: "Norway maple",
-      condition: expect.any(String),
       matureSize: "Medium",
       functionalType: "Broadleaf deciduous",
       siteType: "Strip",
       siteWidthFt: 6,
       neighborhood: "GRANT PARK",
-      inventoried: expect.stringMatching(/^2024-\d\d-\d\d$/),
     });
+    expect(typeof first?.condition).toBe("string");
+    expect(first?.inventoried).toMatch(/^2024-\d\d-\d\d$/);
     expect(trees.map((tree) => tree.diameterIn).sort()).toEqual([27.7, 30.3]);
     expect(trees.map((tree) => tree.wires).sort()).toEqual(["High voltage", "Other"]);
   });
@@ -239,9 +248,10 @@ describe("answers", () => {
 
   it("reads lots: address, area and outline only", () => {
     const [lot] = parseTaxlots(fixture("taxlot"));
+    if (lot === undefined) throw new Error("Expected the test house's lot");
     expect(lot.address).toEqual({ number: 2124, street: "NE 36TH AVE" });
     expect(lot.areaSqFt).toBe(4950);
-    expect(lot.rings[0].length).toBeGreaterThanOrEqual(4);
+    expect(lot.rings[0]?.length).toBeGreaterThanOrEqual(4);
     expect(Object.keys(lot).sort()).toEqual(["address", "areaSqFt", "rings"]);
     const blockLots = parseTaxlots(fixture("block-lots"));
     expect(blockLots.length).toBeGreaterThan(0);
@@ -250,10 +260,11 @@ describe("answers", () => {
   it("reads heritage trees and the neighborhood", () => {
     const heritage = parseHeritageTrees(fixture("heritage"));
     expect(heritage.length).toBeGreaterThan(0);
-    expect(heritage[0]).toMatchObject({ common: expect.any(String), heightFt: expect.any(Number) });
+    expect(typeof heritage[0]?.common).toBe("string");
+    expect(typeof heritage[0]?.heightFt).toBe("number");
     const hood = parseNeighborhood(fixture("neighborhood"));
     expect(hood?.name).toBe("Grant Park");
-    expect(hood?.rings[0].length).toBeGreaterThan(3);
+    expect(hood?.rings[0]?.length).toBeGreaterThan(3);
     expect(parseNeighborhood({ features: [] })).toBeNull();
   });
 });

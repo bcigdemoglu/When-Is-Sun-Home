@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type JSX } from "react";
 import { CloseIcon } from "@/components/ui/icons";
 import { selectSavedCount, usePlaces } from "@/state/places";
 import {
@@ -17,7 +17,7 @@ const onServer = () => "" as const;
  * iPad in Safari (not from the Home Screen), with at least one saved place.
  * See `homeScreenHint.ts` for why.
  */
-export function HomeScreenHint({ className = "" }: { className?: string }) {
+export function HomeScreenHint({ className = "" }: { className?: string }): JSX.Element | null {
   const savedCount = usePlaces(selectSavedCount);
   const device = useSyncExternalStore(subscribeHomeScreenHint, homeScreenHintSnapshot, onServer);
   if (device === "" || savedCount < 1) return null;

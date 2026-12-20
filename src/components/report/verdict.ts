@@ -5,6 +5,7 @@
  */
 import { SunState, type ObserverMode, type YearAnalysis } from "@/lib/types";
 
+import { at } from "./guards";
 import { formatClockApprox, formatHours, formatPercent, MONTHS_LONG } from "./format";
 import { monthSpans } from "./heatmap";
 import { hemisphereOf, median, monthDetails, type MonthDetail } from "./summary";
@@ -46,8 +47,8 @@ export function verdictFacts(
   details: readonly MonthDetail[] = monthDetails(year),
 ): VerdictFacts {
   const { state, dayCount, slotsPerDay, stepMinutes } = year;
-  const dawn: (number | null)[] = new Array(dayCount).fill(null);
-  const dusk: (number | null)[] = new Array(dayCount).fill(null);
+  const dawn = new Array<number | null>(dayCount).fill(null);
+  const dusk = new Array<number | null>(dayCount).fill(null);
   let before = 0;
   let sun = 0;
   let blocked = 0;
@@ -58,7 +59,7 @@ export function verdictFacts(
     let first = -1;
     let last = -1;
     for (let slot = 0; slot < slotsPerDay; slot++) {
-      if (state[row + slot] !== SunState.Night) {
+      if (at(state, row + slot) !== SunState.Night) {
         if (first < 0) first = slot;
         last = slot;
       }
@@ -68,7 +69,7 @@ export function verdictFacts(
     dusk[day] = (last + 1) * stepMinutes;
     const middle = (first + last + 1) / 2;
     for (let slot = first; slot <= last; slot++) {
-      const code = state[row + slot];
+      const code = at(state, row + slot);
       if (code === SunState.Sun) {
         sun++;
         // A slot straddling the middle counts half towards the morning.
@@ -87,8 +88,8 @@ export function verdictFacts(
     const dawns: number[] = [];
     const dusks: number[] = [];
     for (let day = span.startDay; day < end; day++) {
-      const a = dawn[day];
-      const b = dusk[day];
+      const a = at(dawn, day);
+      const b = at(dusk, day);
       if (a !== null && b !== null) {
         dawns.push(a);
         dusks.push(b);
@@ -117,8 +118,8 @@ export function verdictFacts(
   let bestMonth = 0;
   let worstMonth = 0;
   for (const m of months) {
-    if (m.avgSunHours > months[bestMonth].avgSunHours) bestMonth = m.month;
-    if (m.avgSunHours < months[worstMonth].avgSunHours) worstMonth = m.month;
+    if (m.avgSunHours > at(months, bestMonth).avgSunHours) bestMonth = m.month;
+    if (m.avgSunHours < at(months, worstMonth).avgSunHours) worstMonth = m.month;
   }
 
   return {
@@ -188,8 +189,8 @@ export function monthRangePhrase(months: readonly number[]): string {
       bestLength = length;
     }
   }
-  const first = MONTHS_LONG[bestStart];
-  const last = MONTHS_LONG[(bestStart + bestLength - 1) % 12];
+  const first = at(MONTHS_LONG, bestStart);
+  const last = at(MONTHS_LONG, (bestStart + bestLength - 1) % 12);
   if (bestLength === 1) return `in ${first}`;
   if (bestLength === 2) return `in ${first} and ${last}`;
   return `from ${first} to ${last}`;
@@ -260,10 +261,12 @@ function capitalize(text: string): string {
  */
 function timesSentence(facts: VerdictFacts, options: VerdictOptions, subject: string): string {
   const [summer, winter] = solsticeMonths(options.lat);
-  const a = sunSpan(facts.months[summer], options.hour12);
-  const b = sunSpan(facts.months[winter], options.hour12);
-  const inSummer = `in ${MONTHS_LONG[summer]}`;
-  const inWinter = `in ${MONTHS_LONG[winter]}`;
+  const summerName = at(MONTHS_LONG, summer);
+  const winterName = at(MONTHS_LONG, winter);
+  const a = sunSpan(at(facts.months, summer), options.hour12);
+  const b = sunSpan(at(facts.months, winter), options.hour12);
+  const inSummer = `in ${summerName}`;
+  const inWinter = `in ${winterName}`;
   let body: string;
   if (a && b) {
     body =
@@ -272,8 +275,8 @@ function timesSentence(facts: VerdictFacts, options: VerdictOptions, subject: st
         : `${a.full} ${inSummer}, and ${b.bare ?? b.full} ${inWinter}`;
   } else if (a) body = `${a.full} ${inSummer}, and none ${inWinter}`;
   else if (b) body = `${b.full} ${inWinter}, and none ${inSummer}`;
-  else body = `only outside ${MONTHS_LONG[summer]} and ${MONTHS_LONG[winter]}`;
-  return subject ? `${subject} ${body}.` : `${capitalize(body)}.`;
+  else body = `only outside ${summerName} and ${winterName}`;
+  return subject !== "" ? `${subject} ${body}.` : `${capitalize(body)}.`;
 }
 
 /** "The sun does not set in June and July, and does not rise in December." or null. */
@@ -281,20 +284,20 @@ function polarSentence(facts: VerdictFacts): string | null {
   const noSet = facts.months.filter((m) => m.avgDaylightHours >= 23).map((m) => m.month);
   const noRise = facts.months.filter((m) => m.avgDaylightHours <= 0.5).map((m) => m.month);
   const parts: string[] = [];
-  if (noSet.length) parts.push(`does not set ${monthRangePhrase(noSet)}`);
-  if (noRise.length) parts.push(`does not rise ${monthRangePhrase(noRise)}`);
-  return parts.length ? `The sun ${parts.join(", and ")}.` : null;
+  if (noSet.length > 0) parts.push(`does not set ${monthRangePhrase(noSet)}`);
+  if (noRise.length > 0) parts.push(`does not rise ${monthRangePhrase(noRise)}`);
+  return parts.length > 0 ? `The sun ${parts.join(", and ")}.` : null;
 }
 
 function extremesSentence(facts: VerdictFacts): string {
-  const best = facts.months[facts.bestMonth];
-  const worst = facts.months[facts.worstMonth];
+  const best = at(facts.months, facts.bestMonth);
+  const worst = at(facts.months, facts.worstMonth);
   if (best.avgSunHours - worst.avgSunHours < 0.5) {
     return `About ${formatHours(best.avgSunHours)} h a day in every month.`;
   }
-  return `${formatHours(best.avgSunHours)} h a day in ${MONTHS_LONG[best.month]}, ${formatHours(
+  return `${formatHours(best.avgSunHours)} h a day in ${at(MONTHS_LONG, best.month)}, ${formatHours(
     worst.avgSunHours,
-  )} h in ${MONTHS_LONG[worst.month]}.`;
+  )} h in ${at(MONTHS_LONG, worst.month)}.`;
 }
 
 /** Classify and word the verdict. */
@@ -302,9 +305,9 @@ export function composeVerdict(facts: VerdictFacts, options: VerdictOptions): Ve
   const kind = classifyVerdict(facts);
   const window = options.mode === "window";
   const noun = window ? "window" : "spot";
-  const blockers = options.hasTerrain ? "Buildings and hills" : "Buildings";
-  const best = facts.months[facts.bestMonth];
-  const worst = facts.months[facts.worstMonth];
+  const blockers = options.hasTerrain === true ? "Buildings and hills" : "Buildings";
+  const best = at(facts.months, facts.bestMonth);
+  const worst = at(facts.months, facts.worstMonth);
   const polar = polarSentence(facts);
   const sentences: string[] = [];
 
@@ -337,7 +340,7 @@ export function composeVerdict(facts: VerdictFacts, options: VerdictOptions): Ve
       const when = monthRangePhrase(sunny);
       const span = sunSpan(best, options.hour12)?.full;
       sentences.push(window ? "This window is mostly out of the sun." : "Mostly shaded.");
-      if (span) {
+      if (span !== undefined) {
         const range = when === "all year" || when === "" ? "" : `, ${when}`;
         sentences.push(`Direct sun only ${span}${range}.`);
       }
@@ -349,16 +352,16 @@ export function composeVerdict(facts: VerdictFacts, options: VerdictOptions): Ve
         .filter((m) => m.avgSunHours >= best.avgSunHours * 0.5)
         .map((m) => m.month);
       const dark = facts.months.filter((m) => m.avgSunHours < 0.5).map((m) => m.month);
-      const peak = `up to ${formatHours(best.avgSunHours)} h a day in ${MONTHS_LONG[best.month]}`;
+      const peak = `up to ${formatHours(best.avgSunHours)} h a day in ${at(MONTHS_LONG, best.month)}`;
       sentences.push(
         window
           ? `This window gets direct sun ${monthRangePhrase(sunny)}: ${peak}.`
           : `Sunny ${monthRangePhrase(sunny)}: ${peak}.`,
       );
       sentences.push(
-        dark.length
+        dark.length > 0
           ? `Almost none ${monthRangePhrase(dark)}.`
-          : `Only ${formatHours(worst.avgSunHours)} h a day in ${MONTHS_LONG[worst.month]}.`,
+          : `Only ${formatHours(worst.avgSunHours)} h a day in ${at(MONTHS_LONG, worst.month)}.`,
       );
       break;
     }
@@ -379,9 +382,10 @@ export function composeVerdict(facts: VerdictFacts, options: VerdictOptions): Ve
 
     case "bright":
       sentences.push(
-        `Bright all year: at least ${formatHours(worst.avgSunHours)} h of direct sun a day, even in ${
-          MONTHS_LONG[worst.month]
-        }.`,
+        `Bright all year: at least ${formatHours(worst.avgSunHours)} h of direct sun a day, even in ${at(
+          MONTHS_LONG,
+          worst.month,
+        )}.`,
         timesSentence(facts, options, ""),
       );
       break;
@@ -401,7 +405,8 @@ export function composeVerdict(facts: VerdictFacts, options: VerdictOptions): Ve
   }
 
   // Polar night is worth saying whatever the pattern.
-  if (polar && kind !== "open" && kind !== "none" && sentences.length < 2) sentences.push(polar);
+  if (polar !== null && kind !== "open" && kind !== "none" && sentences.length < 2)
+    sentences.push(polar);
 
   return { kind, sentences, text: sentences.join(" ") };
 }

@@ -3,7 +3,9 @@ import { describe, expect, test } from "vitest";
 
 import { toLocalMeters } from "@/lib/geo/local";
 import { real } from "@/lib/geo/testing";
+import type { LatLng } from "@/lib/types";
 
+import { defined } from "./testing";
 import {
   latToTileY,
   lngToTileX,
@@ -14,8 +16,14 @@ import {
   tileUrl,
   tileXToLng,
   tileYToLat,
+  type TerrainCoverage,
   type TileBlock,
 } from "./tiles";
+
+/** The coverage of a place the test knows to have one. */
+function coverageOf(place: LatLng): TerrainCoverage {
+  return defined(terrainCoverageFor(place), `the coverage of ${place.lat}, ${place.lng}`);
+}
 
 const SF = { lat: 37.7906, lng: -122.4294 };
 
@@ -107,7 +115,7 @@ describe("Web-Mercator tile maths", () => {
 
 describe("terrainCoverageFor", () => {
   test("San Francisco: 2 × 2 tiles at z14 plus 3 × 3 at z11", () => {
-    const coverage = terrainCoverageFor(SF)!;
+    const coverage = coverageOf(SF);
     expect(coverage.key).toBe("v1:14/2620/6332");
     expect(coverage.near).toEqual({ zoom: 14, x0: 2619, y0: 6331, cols: 2, rows: 2 });
     expect(coverage.far).toEqual({ zoom: 11, x0: 326, y0: 790, cols: 3, rows: 3 });
@@ -127,29 +135,30 @@ describe("terrainCoverageFor", () => {
   });
 
   test("nearby pins share the same coverage; it only changes across a tile's mid-line", () => {
-    const base = terrainCoverageFor(SF)!;
+    const base = coverageOf(SF);
     // ±150 m in every direction stays in the same block here.
-    for (const [dLat, dLng] of [
+    const offsets: [dLat: number, dLng: number][] = [
       [0.0013, 0],
       [-0.0013, 0],
       [0, 0.0017],
       [0, -0.0017],
       [0.001, -0.001],
-    ]) {
-      expect(terrainCoverageFor({ lat: SF.lat + dLat, lng: SF.lng + dLng })!).toEqual(base);
+    ];
+    for (const [dLat, dLng] of offsets) {
+      expect(coverageOf({ lat: SF.lat + dLat, lng: SF.lng + dLng })).toEqual(base);
     }
     // Two kilometres east is past a mid-line: a different block.
-    expect(terrainCoverageFor({ lat: SF.lat, lng: SF.lng + 0.023 })!.key).not.toBe(base.key);
+    expect(coverageOf({ lat: SF.lat, lng: SF.lng + 0.023 }).key).not.toBe(base.key);
   });
 
   test("the zoom adapts to latitude so tiles stay 1.2–2.4 km / 8–16 km wide", () => {
-    expect(terrainCoverageFor({ lat: 0, lng: 10 })!.near.zoom).toBe(15);
-    expect(terrainCoverageFor({ lat: 37.8, lng: 10 })!.near.zoom).toBe(14);
-    expect(terrainCoverageFor({ lat: 59.9, lng: 10 })!.near.zoom).toBe(14);
-    expect(terrainCoverageFor({ lat: 69.6, lng: 19 })!.near.zoom).toBe(13);
-    expect(terrainCoverageFor({ lat: 0, lng: 10 })!.far.zoom).toBe(12);
-    expect(terrainCoverageFor({ lat: 37.8, lng: 10 })!.far.zoom).toBe(11);
-    expect(terrainCoverageFor({ lat: 69.6, lng: 19 })!.far.zoom).toBe(10);
+    expect(coverageOf({ lat: 0, lng: 10 }).near.zoom).toBe(15);
+    expect(coverageOf({ lat: 37.8, lng: 10 }).near.zoom).toBe(14);
+    expect(coverageOf({ lat: 59.9, lng: 10 }).near.zoom).toBe(14);
+    expect(coverageOf({ lat: 69.6, lng: 19 }).near.zoom).toBe(13);
+    expect(coverageOf({ lat: 0, lng: 10 }).far.zoom).toBe(12);
+    expect(coverageOf({ lat: 37.8, lng: 10 }).far.zoom).toBe(11);
+    expect(coverageOf({ lat: 69.6, lng: 19 }).far.zoom).toBe(10);
   });
 
   test("no coverage for the poles or nonsense coordinates", () => {
@@ -161,7 +170,7 @@ describe("terrainCoverageFor", () => {
   });
 
   test("across the antimeridian the tile columns wrap", () => {
-    const fiji = terrainCoverageFor({ lat: -16.8, lng: 179.9999 })!;
+    const fiji = coverageOf({ lat: -16.8, lng: 179.9999 });
     const n = 2 ** fiji.near.zoom;
     const columns = new Set(tilesOf(fiji.near).map((t) => t.x));
     expect(columns).toEqual(new Set([n - 1, 0]));
@@ -172,7 +181,7 @@ describe("terrainCoverageFor", () => {
       expect(tile.y).toBeLessThan(2 ** tile.z);
     }
     // The same block is chosen from just the other side.
-    expect(terrainCoverageFor({ lat: -16.8, lng: -179.9999 })!.key).toBe(fiji.key);
+    expect(coverageOf({ lat: -16.8, lng: -179.9999 }).key).toBe(fiji.key);
     expect(Math.abs(Math.abs(fiji.origin.lng) - 180)).toBeLessThan(1e-9);
   });
 
@@ -180,7 +189,7 @@ describe("terrainCoverageFor", () => {
     fc.assert(
       fc.property(real(-83.9, 83.9), real(-179.99, 179.99), (lat, lng) => {
         const place = { lat, lng };
-        const coverage = terrainCoverageFor(place)!;
+        const coverage = coverageOf(place);
         expect(tilesOf(coverage.near)).toHaveLength(4);
         expect(tilesOf(coverage.far)).toHaveLength(9);
         // 13 distinct, valid tiles.
@@ -209,7 +218,7 @@ describe("terrainCoverageFor", () => {
 
         // The coverage is a pure function of its key: recomputing it from the
         // frame origin's neighbourhood gives the same tiles.
-        const again = terrainCoverageFor(place)!;
+        const again = coverageOf(place);
         expect(again).toEqual(coverage);
       }),
       { numRuns: 300 },

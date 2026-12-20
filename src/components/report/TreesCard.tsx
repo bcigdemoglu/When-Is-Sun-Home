@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, type JSX, type ReactNode } from "react";
 
 import type { TreeSurvey } from "@/components/map/trees";
 import type { StreetTreeSummary } from "@/lib/trees/metrics";
 import type { Place } from "@/lib/types";
 
 import { formatCount } from "./format";
+import { at, hasText, isPositive } from "./guards";
 import { SectionTitle, SkeletonText } from "./parts";
 import { Facts, Figures, Loaded, Part, useOpened } from "./sectionParts";
 import { REPORT_SECTION_IDS } from "./sections";
@@ -65,7 +66,7 @@ interface TreesCardProps {
  * records and Oregon's laser survey. Information only: trees are never part
  * of the sun hours, which the card says once, at the bottom.
  */
-export function TreesCard({ place }: TreesCardProps) {
+export function TreesCard({ place }: TreesCardProps): JSX.Element {
   const headingId = useId();
   const placeKey = `${place.lat.toFixed(5)},${place.lng.toFixed(5)}`;
   const { ref, opened } = useOpened(placeKey);
@@ -136,7 +137,7 @@ export function TreesCard({ place }: TreesCardProps) {
 interface PartProps {
   report: TreeReport;
   survey: TreeSurvey | null;
-  onRetry(): void;
+  onRetry: () => void;
 }
 
 /** A bar of shares in tree-token colours, with its legend in words. */
@@ -192,11 +193,11 @@ function TreeEntry({
   const origin = originText(tree.scientific);
   return (
     <li className="rounded-xl bg-surface-2 p-3">
-      {heading && <p className="mb-1 text-xs/4 font-medium text-ink-2">{heading}</p>}
+      {hasText(heading) && <p className="mb-1 text-xs/4 font-medium text-ink-2">{heading}</p>}
       <p className="text-[15px]/[22px] font-semibold text-ink">{sentenceCase(tree.common)}</p>
-      {tree.scientific && <p className="text-xs/4 text-ink-2 italic">{tree.scientific}</p>}
-      {height && <p className="mt-1 text-[13px]/5 font-medium text-ink">{height}</p>}
-      {origin && <p className="text-xs/4 text-ink-2">{origin}</p>}
+      {tree.scientific !== "" && <p className="text-xs/4 text-ink-2 italic">{tree.scientific}</p>}
+      {height !== "" && <p className="mt-1 text-[13px]/5 font-medium text-ink">{height}</p>}
+      {origin !== "" && <p className="text-xs/4 text-ink-2">{origin}</p>}
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
         {facts.map(([label, value]) => (
           <div key={label} className="min-w-0">
@@ -274,7 +275,7 @@ function BackyardPart({ report, survey, onRetry }: PartProps) {
             const yard = canopy.backyard;
             const lotLine = canopy.lot ? (
               <p className="mt-2 text-[13px]/5 text-ink-2">
-                Whole lot{lotSqFt ? ` (${formatSquareFeet(lotSqFt)})` : ""}:{" "}
+                Whole lot{isPositive(lotSqFt) ? ` (${formatSquareFeet(lotSqFt)})` : ""}:{" "}
                 <span className="text-ink">{canopyValue(canopy.lot)} canopy cover</span>
                 {canopy.lot.tallestFt !== null && <>, tallest {formatFeet(canopy.lot.tallestFt)}</>}
               </p>
@@ -356,7 +357,7 @@ function StreetTreeFacts({
           label="Trunk diameter"
           parts={DIAMETER_CLASS_LABELS.map((name, i) => ({
             name,
-            share: summary.diameterClasses[i] / summary.measured,
+            share: at(summary.diameterClasses, i) / summary.measured,
           }))}
         />
       )}
@@ -540,7 +541,7 @@ function AreaPart({ report, onRetry }: PartProps) {
                     {trees.map((tree) => (
                       <li key={`${tree.lat},${tree.lng}`}>
                         <span className="text-ink">{sentenceCase(tree.common)}</span>
-                        {tree.scientific && (
+                        {tree.scientific !== "" && (
                           <span className="text-ink-2 italic"> {tree.scientific}</span>
                         )}
                         <span className="block text-ink-2">{heritageLine(tree)} </span>

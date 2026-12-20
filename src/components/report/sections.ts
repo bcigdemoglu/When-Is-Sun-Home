@@ -68,5 +68,5 @@ export function sectionFromHash(hash: string | null | undefined): ReportSection 
 export function withSectionHash(href: string, slug: string | null): string {
   const hashAt = href.indexOf("#");
   const base = hashAt >= 0 ? href.slice(0, hashAt) : href;
-  return slug ? `${base}#${slug}` : base;
+  return slug !== null && slug !== "" ? `${base}#${slug}` : base;
 }

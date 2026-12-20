@@ -10,6 +10,7 @@
  */
 import { FIXTURE_BUILDING_COUNT, LISTING, NO_BUILDINGS_NOTE, expect, test } from "./fixtures";
 import { watchListingSites } from "./helpers/mockMapData";
+import { nth } from "./helpers/present";
 
 const SF_HOUSE_URL = /lat=37\.79120&lng=-122\.43010&n=2220\+Clay\+Street/;
 
@@ -22,7 +23,7 @@ test.describe("Listing links", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   });
 
-  test.afterEach(async ({ page }) => {
+  test.afterEach(({ page }) => {
     expect(listingSiteRequests, "requests sent to a listing site").toEqual([]);
     // Nor is the link ever put in the page's own address.
     expect(page.url()).not.toMatch(/zillow|redfin|realtor|trulia|zpid/i);
@@ -81,8 +82,7 @@ test.describe("Listing links", () => {
     page,
   }) => {
     // Hold Photon's answer back to see the state in between.
-    let release: () => void = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
+    const { promise: held, resolve: release } = Promise.withResolvers<undefined>();
     await page.route(/^https:\/\/photon\.komoot\.io\/api/, async (route) => {
       await held;
       await route.fallback();
@@ -98,7 +98,7 @@ test.describe("Listing links", () => {
     await expect(search.chooseOnMap).toBeVisible();
     await expect(page).not.toHaveURL(/lat=/);
 
-    release();
+    release(undefined);
     await search.expectClosed();
     await expect(app.placeTitle).toHaveText(LISTING.zillowPlace);
   });
@@ -454,9 +454,10 @@ test.describe("Listing links — small screens", () => {
         }
         expect(boxes.map((box) => box.height)).toEqual([56, 56, 44]);
         // Stacked in order, the third wholly on screen.
-        expect(boxes[1].y).toBeGreaterThan(boxes[0].y + boxes[0].height);
-        expect(boxes[2].y).toBeGreaterThanOrEqual(boxes[1].y + boxes[1].height);
-        expect(boxes[2].y + boxes[2].height).toBeLessThanOrEqual(viewport.height);
+        const [first, second, third] = [nth(boxes, 0), nth(boxes, 1), nth(boxes, 2)];
+        expect(second.y).toBeGreaterThan(first.y + first.height);
+        expect(third.y).toBeGreaterThanOrEqual(second.y + second.height);
+        expect(third.y + third.height).toBeLessThanOrEqual(viewport.height);
         // The map still shows between the pill and the sheet.
         const pill = await search.pill.boundingBox();
         const sheet = await app.sheet.boundingBox();

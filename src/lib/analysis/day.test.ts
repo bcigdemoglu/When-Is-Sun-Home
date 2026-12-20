@@ -6,6 +6,8 @@ import { buildingFromLocal, collectionOf, rect } from "@/lib/horizon/testing";
 import { sunPositionAt, sunTimesFor } from "@/lib/solar/position";
 import { dateFromDayIndex, dayIndexFromDate } from "@/lib/solar/timezone";
 import { computeSunYearGrid } from "@/lib/solar/yearGrid";
+import { at } from "@/lib/arrays";
+import { defined } from "@/lib/terrain/testing";
 import { SunState, type LatLng, type Observer, type SunStateCode } from "@/lib/types";
 
 import { classifySun } from "./classify";
@@ -116,7 +118,7 @@ describe("analyzeDay", () => {
     expect(day.stepMinutes).toBe(1);
     expect(day.samples).toHaveLength(1440);
     expect(day.windows).toHaveLength(1);
-    const [window] = day.windows;
+    const window = at(day.windows, 0);
     expect(window.endMinute - window.startMinute).toBe(day.sunMinutes);
     expect(day.sunMinutes).toBe(day.daylightMinutes);
     // ≈ 14 h 37 min with the sun's centre above the geometric horizon.
@@ -130,13 +132,13 @@ describe("analyzeDay", () => {
     expect(day.sunriseMinute).toBe(times.sunriseMinute);
     expect(day.sunsetMinute).toBe(times.sunsetMinute);
     expect(day.solarNoonMinute).toBe(times.solarNoonMinute);
-    expect(Math.abs(window.startMinute - day.sunriseMinute!)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(window.endMinute - day.sunsetMinute!)).toBeLessThanOrEqual(0.5);
-    expect(
-      Math.abs(day.daylightMinutes - (day.sunsetMinute! - day.sunriseMinute!)),
-    ).toBeLessThanOrEqual(1);
-    expect(day.solarNoonMinute!).toBeGreaterThan(window.startMinute);
-    expect(day.solarNoonMinute!).toBeLessThan(window.endMinute);
+    const sunrise = defined(day.sunriseMinute, "sunrise");
+    const sunset = defined(day.sunsetMinute, "sunset");
+    expect(Math.abs(window.startMinute - sunrise)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(window.endMinute - sunset)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(day.daylightMinutes - (sunset - sunrise))).toBeLessThanOrEqual(1);
+    expect(day.solarNoonMinute).toBeGreaterThan(window.startMinute);
+    expect(day.solarNoonMinute).toBeLessThan(window.endMinute);
   });
 
   test("samples carry the start minute and the position at the step's midpoint", () => {
@@ -145,7 +147,7 @@ describe("analyzeDay", () => {
     expect(day.samples).toHaveLength(144);
     expect(day.samples.map((s) => s.minute)).toEqual(Array.from({ length: 144 }, (_, i) => i * 10));
     // Step starting 12:00 PDT is sampled at 12:05 PDT = 19:05 UTC.
-    const noonStep = day.samples[72];
+    const noonStep = at(day.samples, 72);
     expect(noonStep.minute).toBe(720);
     const expected = sunPositionAt(SF.lat, SF.lng, new Date("2026-06-21T19:05:00Z"));
     expect(noonStep.azimuthDeg).toBe(expected.azimuthDeg);
@@ -171,8 +173,9 @@ describe("analyzeDay", () => {
     expect(count(O)).toBe(0);
     // Morning sun, hidden behind the slab, afternoon sun: two windows.
     expect(day.windows).toHaveLength(2);
-    expect(day.windows[0].endMinute).toBeLessThan(day.solarNoonMinute!);
-    expect(day.windows[1].startMinute).toBeGreaterThan(day.solarNoonMinute!);
+    const solarNoon = defined(day.solarNoonMinute, "solar noon");
+    expect(at(day.windows, 0).endMinute).toBeLessThan(solarNoon);
+    expect(at(day.windows, 1).startMinute).toBeGreaterThan(solarNoon);
     const total = day.windows.reduce((sum, w) => sum + (w.endMinute - w.startMinute), 0);
     expect(total).toBe(day.sunMinutes);
     // Every sample inside a window is Sun, every sample outside is not.
@@ -189,9 +192,10 @@ describe("analyzeDay", () => {
     const all = analyzeDay(SF, "2026-06-21", ZONE, null, yard());
     expect(east.daylightMinutes).toBe(all.daylightMinutes);
     expect(east.windows).toHaveLength(1);
-    expect(east.windows[0].startMinute).toBe(all.windows[0].startMinute);
+    expect(at(east.windows, 0).startMinute).toBe(at(all.windows, 0).startMinute);
     // The sun crosses due south at solar noon, leaving an east-facing cone.
-    expect(Math.abs(east.windows[0].endMinute - all.solarNoonMinute!)).toBeLessThan(3);
+    const solarNoon = defined(all.solarNoonMinute, "solar noon");
+    expect(Math.abs(at(east.windows, 0).endMinute - solarNoon)).toBeLessThan(3);
     expect(east.samples.filter((s) => s.state === O).length).toBe(
       all.daylightMinutes - east.sunMinutes,
     );
@@ -206,8 +210,14 @@ describe("analyzeDay", () => {
     expect(minutes.has(179)).toBe(false);
     expect(minutes.has(180)).toBe(true);
     // The step before the gap and the step after it are one real minute apart.
-    const before = day.samples.find((s) => s.minute === 119)!;
-    const after = day.samples.find((s) => s.minute === 180)!;
+    const before = defined(
+      day.samples.find((s) => s.minute === 119),
+      "the step at 01:59",
+    );
+    const after = defined(
+      day.samples.find((s) => s.minute === 180),
+      "the step at 03:00",
+    );
     expect(Math.abs(after.azimuthDeg - before.azimuthDeg)).toBeLessThan(0.5);
     expect(day.windows).toHaveLength(1);
     // Daylight is unaffected (the change happens at night).
@@ -219,12 +229,18 @@ describe("analyzeDay", () => {
     const day = analyzeDay(SF, "2026-11-01", ZONE, null, yard());
     expect(day.samples).toHaveLength(1440);
     // 01:30 → first occurrence, 01:30:30 PDT = 08:30:30 UTC.
-    const sample = day.samples.find((s) => s.minute === 90)!;
+    const sample = defined(
+      day.samples.find((s) => s.minute === 90),
+      "the step at 01:30",
+    );
     expect(sample.altitudeDeg).toBe(
       sunPositionAt(SF.lat, SF.lng, new Date("2026-11-01T08:30:30Z")).altitudeDeg,
     );
     // 02:00 is PST again: 10:00:30 UTC.
-    const later = day.samples.find((s) => s.minute === 120)!;
+    const later = defined(
+      day.samples.find((s) => s.minute === 120),
+      "the step at 02:00",
+    );
     expect(later.altitudeDeg).toBe(
       sunPositionAt(SF.lat, SF.lng, new Date("2026-11-01T10:00:30Z")).altitudeDeg,
     );
@@ -271,18 +287,20 @@ describe("analyzeDay", () => {
         if (row[sample.minute / 5] !== sample.state) differences++;
       }
       expect(differences, date).toBeLessThanOrEqual(1);
-      expect(Math.abs(day.sunMinutes - year.days[index].sunMinutes), date).toBeLessThanOrEqual(5);
-      expect(Math.abs(day.daylightMinutes - year.days[index].daylightMinutes)).toBeLessThanOrEqual(
+      expect(Math.abs(day.sunMinutes - at(year.days, index).sunMinutes), date).toBeLessThanOrEqual(
         5,
       );
+      expect(
+        Math.abs(day.daylightMinutes - at(year.days, index).daylightMinutes),
+      ).toBeLessThanOrEqual(5);
       // windowsFromStates works on a year row too.
       const rowWindows = windowsFromStates(row, 5);
       if (differences === 0) {
         const gapFree = day.samples.length === 288;
         if (gapFree) expect(rowWindows).toEqual(day.windows);
-        expect(rowWindows[0]?.startMinute ?? null).toBe(year.days[index].firstSunMinute);
+        expect(rowWindows[0]?.startMinute ?? null).toBe(at(year.days, index).firstSunMinute);
         expect(rowWindows[rowWindows.length - 1]?.endMinute ?? null).toBe(
-          year.days[index].lastSunMinute,
+          at(year.days, index).lastSunMinute,
         );
       }
     }
@@ -331,7 +349,7 @@ describe("analyzeDay", () => {
           expect(total).toBe(day.sunMinutes);
           expect(day.samples.length).toBeLessThanOrEqual(1440 / step);
           for (let i = 1; i < day.samples.length; i++) {
-            expect(day.samples[i].minute).toBeGreaterThan(day.samples[i - 1].minute);
+            expect(at(day.samples, i).minute).toBeGreaterThan(at(day.samples, i - 1).minute);
           }
         },
       ),

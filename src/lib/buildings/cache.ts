@@ -106,7 +106,9 @@ function guarded<T>(operation: () => Promise<T>, fallback: T, timeoutMs: number)
       settle(fallback);
       return;
     }
-    pending.then(settle, () => settle(fallback));
+    pending.then(settle, () => {
+      settle(fallback);
+    });
   });
 }
 
@@ -114,8 +116,10 @@ function isBuildingCollection(value: unknown): value is BuildingCollection {
   return (
     typeof value === "object" &&
     value !== null &&
-    (value as { type?: unknown }).type === "FeatureCollection" &&
-    Array.isArray((value as { features?: unknown }).features)
+    "type" in value &&
+    value.type === "FeatureCollection" &&
+    "features" in value &&
+    Array.isArray(value.features)
   );
 }
 
@@ -127,7 +131,8 @@ interface Meta {
 function readMeta(value: unknown): Meta | null {
   if (typeof value === "number") return { savedAt: value, source: null };
   if (typeof value !== "object" || value === null) return null;
-  const { savedAt, source } = value as { savedAt?: unknown; source?: unknown };
+  const savedAt = "savedAt" in value ? value.savedAt : undefined;
+  const source = "source" in value ? value.source : undefined;
   if (typeof savedAt !== "number") return null;
   const known = source === "tiles" || source === "api" || source === "overpass";
   return { savedAt, source: known ? source : null };
@@ -231,11 +236,9 @@ async function pruneNow(): Promise<void> {
   const now = Date.now();
 
   const fresh: { areaKey: string; savedAt: number }[] = [];
-  for (let i = 0; i < metaKeys.length; i++) {
+  for (const [i, metaKey] of metaKeys.entries()) {
     const meta = freshMeta(metas[i], now);
-    if (meta) {
-      fresh.push({ areaKey: metaKeys[i].slice(META_PREFIX.length), savedAt: meta.savedAt });
-    }
+    if (meta) fresh.push({ areaKey: metaKey.slice(META_PREFIX.length), savedAt: meta.savedAt });
   }
   fresh.sort((a, b) => b.savedAt - a.savedAt);
   const keep = new Set(fresh.slice(0, BUILDING_CACHE_MAX_AREAS).map((entry) => entry.areaKey));

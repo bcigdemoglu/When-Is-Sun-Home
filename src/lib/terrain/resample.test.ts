@@ -3,9 +3,10 @@ import { describe, expect, test } from "vitest";
 import { fromLocalMeters, toLocalMeters } from "@/lib/geo/local";
 import type { ElevationGrid, LatLng } from "@/lib/types";
 
+import { at } from "@/lib/arrays";
 import { elevationAt } from "./elevation";
 import { buildMosaic, resampleMosaic } from "./resample";
-import { syntheticTiles } from "./testing";
+import { defined, syntheticTiles } from "./testing";
 import { terrainCoverageFor, tileGroundWidthM, type TileBlock } from "./tiles";
 
 const TILE = 256;
@@ -24,7 +25,7 @@ function worstError(
       const p = fromLocalMeters(grid.origin, x, y);
       worst = Math.max(
         worst,
-        Math.abs(grid.data[row * grid.width + col] - elevation(p.lat, p.lng)),
+        Math.abs(at(grid.data, row * grid.width + col) - elevation(p.lat, p.lng)),
       );
     }
   }
@@ -56,7 +57,7 @@ describe("buildMosaic", () => {
 
 describe("resampleMosaic", () => {
   const SF: LatLng = { lat: 37.7906, lng: -122.4294 };
-  const coverage = terrainCoverageFor(SF)!;
+  const coverage = defined(terrainCoverageFor(SF), "the coverage of SF");
   // A sloping plane in geographic coordinates: +50 m per 0.01° east, +80 m per
   // 0.01° north (0.057 m/m and 0.072 m/m: steep enough that an offset of half
   // a pixel, 3.8 m, would show up as a 0.2 m error).
@@ -162,7 +163,7 @@ describe("resampleMosaic", () => {
       { lat: -16.8, lng: 179.9999 },
       { lat: 64.5, lng: -179.9999 },
     ]) {
-      const c = terrainCoverageFor(place)!;
+      const c = defined(terrainCoverageFor(place), `the coverage of ${place.lat}, ${place.lng}`);
       const slope = (lat: number, lng: number) => {
         // Continuous across ±180°: measure longitude from the origin.
         const dLng = ((lng - c.origin.lng + 540) % 360) - 180;

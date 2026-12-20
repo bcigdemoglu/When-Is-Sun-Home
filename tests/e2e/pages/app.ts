@@ -2,6 +2,9 @@ import { expect, type Locator } from "@playwright/test";
 import { PageObject } from "./base";
 
 export type Detent = "peek" | "half" | "full";
+const DETENTS: readonly Detent[] = ["peek", "half", "full"];
+const isDetent = (value: string | null): value is Detent =>
+  DETENTS.some((detent) => detent === value);
 
 /**
  * For `expect.poll` on things that settle within a few frames (a scroll
@@ -79,7 +82,7 @@ export class AppPage extends PageObject {
 
   /** Open the app. `query` is everything after "/?" (see `FIXTURE_QUERY`). */
   async open(query = ""): Promise<void> {
-    await this.page.goto(query ? `/?${query}` : "/");
+    await this.page.goto(query !== "" ? `/?${query}` : "/");
     // The skeleton ("Loading") gives way once the saved settings and the URL are read.
     await expect(this.page.getByRole("status", { name: "Loading", exact: true })).toHaveCount(0);
   }
@@ -118,9 +121,15 @@ export class AppPage extends PageObject {
    */
   async sheetGeometry(): Promise<{ top: number; scrollTop: number } & Record<Detent, number>> {
     return this.sheetScroller.evaluate((scroller) => {
-      const style = (scroller as HTMLElement).style;
-      const px = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
-      const handle = scroller.querySelector(".sheet-handle") as HTMLElement;
+      if (!(scroller instanceof HTMLElement))
+        throw new Error("The sheet scroller is not an element");
+      const { style } = scroller;
+      const px = (name: string) => {
+        const value = Number.parseFloat(style.getPropertyValue(name));
+        return Number.isNaN(value) ? 0 : value;
+      };
+      const handle = scroller.querySelector(".sheet-handle");
+      if (handle === null) throw new Error("The sheet has no handle");
       const box = scroller.getBoundingClientRect();
       return {
         top: Math.round(handle.getBoundingClientRect().top),
@@ -136,7 +145,9 @@ export class AppPage extends PageObject {
   async expectSheetSettled(): Promise<void> {
     await expect
       .poll(async () => {
-        const detent = (await this.sheetScroller.getAttribute("data-detent")) as Detent;
+        const detent = await this.sheetScroller.getAttribute("data-detent");
+        // No detent reported (yet) is not "settled".
+        if (!isDetent(detent)) return Number.POSITIVE_INFINITY;
         const geometry = await this.sheetGeometry();
         return Math.abs(geometry.top - geometry[detent]);
       }, OFTEN)
@@ -197,7 +208,7 @@ export class AppPage extends PageObject {
         timestamp,
       });
     }
-    if (!options.fling) {
+    if (options.fling !== true) {
       for (let rest = 0; rest < 4; rest++) {
         timestamp += 0.1;
         await session.send("Input.dispatchTouchEvent", {

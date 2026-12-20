@@ -27,7 +27,7 @@ export type { PropertyLot } from "@/lib/report/propertyPlan";
 
 export interface PropertyData extends PlanData {
   /** Ask again for whatever failed. */
-  retry(): void;
+  retry: () => void;
 }
 
 /** This section's own queue to the city's server. */
@@ -38,8 +38,13 @@ type PropertyStep<K extends keyof PropertyRecords> = Step<
   PropertyRecords,
   K
 >;
-const step = <K extends keyof PropertyRecords>(id: K) =>
-  PROPERTY_PLAN.find((candidate) => candidate.id === id) as PropertyStep<K>;
+function step<K extends keyof PropertyRecords>(id: K): PropertyStep<K> {
+  const found = PROPERTY_PLAN.find(
+    (candidate): candidate is PropertyStep<K> => candidate.id === id,
+  );
+  if (found === undefined) throw new Error(`The property plan has no step "${id}"`);
+  return found;
+}
 
 const S = {
   city: step("city"),
@@ -61,7 +66,10 @@ const S = {
 
 export function useProperty(place: Place, enabled: boolean): PropertyData {
   const { lat, lng, name } = place;
-  const input = useMemo(() => propertyInput({ lat, lng, name }), [lat, lng, name]);
+  const input = useMemo(
+    () => propertyInput({ lat, lng, ...(name !== undefined ? { name } : {}) }),
+    [lat, lng, name],
+  );
   const go = enabled;
   const f = fetchCityJson;
   // One hook per step, in the plan's order: each reads the states before it.
@@ -116,6 +124,8 @@ export function useProperty(place: Place, enabled: boolean): PropertyData {
     waivers: waivers.state,
     lids: lids.state,
     streets: streets.state,
-    retry: () => retryFailed(steps),
+    retry: () => {
+      retryFailed(steps);
+    },
   };
 }

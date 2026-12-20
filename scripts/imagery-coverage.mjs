@@ -121,6 +121,6 @@ if (checkAt) {
   console.error(
     `check: ${asked} deep tiles asked for inside covered tiles, ${failures.length} not a full photo`,
   );
-  for (const failure of failures.slice(0, 40)) console.error("  " + failure);
+  for (const failure of failures.slice(0, 40)) console.error(`  ${failure}`);
   if (failures.length > 0) process.exitCode = 1;
 }

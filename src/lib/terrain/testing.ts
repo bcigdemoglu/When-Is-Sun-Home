@@ -5,21 +5,26 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
+import { z } from "zod";
 
-import type { ElevationGrid, LatLng, Terrain } from "@/lib/types";
+import type { ElevationGrid, Terrain } from "@/lib/types";
 
+import { at } from "@/lib/arrays";
 import { tilesOf, tileXToLng, tileYToLat, type TileBlock } from "./tiles";
 
-interface EncodedGrid {
-  origin: LatLng;
-  cellSizeM: number;
-  width: number;
-  height: number;
-  minX: number;
-  minY: number;
+const encodedGridSchema = z.object({
+  origin: z.object({ lat: z.number(), lng: z.number() }),
+  cellSizeM: z.number().positive(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  minX: z.number(),
+  minY: z.number(),
   /** base64 of little-endian Int16 decimetres. */
-  data: string;
-}
+  data: z.string(),
+});
+type EncodedGrid = z.infer<typeof encodedGridSchema>;
+
+const terrainFixtureSchema = z.object({ near: encodedGridSchema, far: encodedGridSchema });
 
 function decodeGrid(encoded: EncodedGrid): ElevationGrid {
   const bytes = Buffer.from(encoded.data, "base64");
@@ -45,7 +50,7 @@ function decodeGrid(encoded: EncodedGrid): ElevationGrid {
  */
 export function loadPacificHeightsTerrain(): Terrain {
   const file = path.resolve(process.cwd(), "tests/fixtures/terrain-pacific-heights.json");
-  const fixture = JSON.parse(readFileSync(file, "utf8")) as { near: EncodedGrid; far: EncodedGrid };
+  const fixture = terrainFixtureSchema.parse(JSON.parse(readFileSync(file, "utf8")));
   return { near: decodeGrid(fixture.near), far: decodeGrid(fixture.far) };
 }
 
@@ -72,6 +77,8 @@ export function syntheticTiles(
 
 /** PNG scanline filter types. */
 export type PngFilter = 0 | 1 | 2 | 3 | 4;
+/** Every PNG scanline filter type, in order. */
+export const PNG_FILTERS: readonly PngFilter[] = [0, 1, 2, 3, 4];
 
 /**
  * Encode RGBA pixels as a real PNG file (8-bit, non-interlaced), for feeding
@@ -88,15 +95,14 @@ export function encodePng(
     alpha?: boolean;
     idatChunks?: number;
   } = {},
-): Uint8Array {
-  const channels = options.alpha ? 4 : 3;
+): Uint8Array<ArrayBuffer> {
+  const channels = options.alpha === true ? 4 : 3;
   const stride = width * channels;
+  const { filter: filterOption } = options;
   const filterOf =
-    typeof options.filter === "function"
-      ? options.filter
-      : () => (options.filter ?? 0) as PngFilter;
-  const pixel = (x: number, y: number, c: number) =>
-    x < 0 || y < 0 ? 0 : rgba[4 * (y * width + x) + c];
+    typeof filterOption === "function" ? filterOption : (): PngFilter => filterOption ?? 0;
+  const pixel = (x: number, y: number, c: number): number =>
+    x < 0 || y < 0 ? 0 : at(rgba, 4 * (y * width + x) + c);
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++) {
     const filter = filterOf(y);
@@ -133,7 +139,7 @@ export function encodePng(
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header[8] = 8; // bit depth
-  header[9] = options.alpha ? 6 : 2; // truecolour (+ alpha)
+  header[9] = options.alpha === true ? 6 : 2; // truecolour (+ alpha)
   const compressed = deflateSync(raw);
   const parts = Math.max(1, options.idatChunks ?? 1);
   const size = Math.ceil(compressed.length / parts);
@@ -150,4 +156,13 @@ export function encodePng(
       chunk("IEND", Buffer.alloc(0)),
     ]),
   );
+}
+
+/**
+ * `value`, which the test expects to be there; throws (failing the test with
+ * a clear message) when it is null or undefined.
+ */
+export function defined<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`expected ${what} to be defined`);
+  return value;
 }

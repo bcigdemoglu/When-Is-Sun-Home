@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type JSX, type ReactNode } from "react";
 
 import type { Observer } from "@/lib/types";
 
@@ -34,7 +34,7 @@ export function AboutCard({
   pinOnBuilding,
   stepMinutes,
   timeZone,
-}: AboutCardProps) {
+}: AboutCardProps): JSX.Element {
   const [open, setOpen] = useState(false);
   const headingId = useId();
   const regionId = useId();
@@ -57,7 +57,9 @@ export function AboutCard({
         className="-mx-1 mt-1 flex min-h-11 cursor-pointer items-center gap-1 rounded px-1 text-[15px]/[22px] font-medium text-ink underline decoration-line underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
         aria-expanded={open}
         aria-controls={regionId}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          setOpen((value) => !value);
+        }}
       >
         {open ? "Hide the details" : "How it is worked out"}
         <Glyph
@@ -77,8 +79,8 @@ export function AboutCard({
             stepMinutes,
             timeZone,
           }).map(({ lead, text }) => (
-            <li key={lead || text}>
-              {lead && <strong className="font-semibold text-ink">{lead}</strong>} {text}
+            <li key={lead !== "" ? lead : text}>
+              {lead !== "" && <strong className="font-semibold text-ink">{lead}</strong>} {text}
             </li>
           ))}
         </ul>

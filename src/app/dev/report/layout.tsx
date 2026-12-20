@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
 import { Providers } from "@/components/app/Providers";
 
 export const metadata: Metadata = {
@@ -8,6 +8,6 @@ export const metadata: Metadata = {
 };
 
 /** The report's city-record sections (Trees, Property) fetch through TanStack Query. */
-export default function DevReportLayout({ children }: { children: ReactNode }) {
+export default function DevReportLayout({ children }: { children: ReactNode }): JSX.Element {
   return <Providers>{children}</Providers>;
 }

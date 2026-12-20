@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type JSX,
   type ReactNode,
 } from "react";
 import { daylightFromGrid, keyDates as findKeyDates } from "@/components/controls/dayMenu";
@@ -142,7 +143,7 @@ function ShellSkeleton() {
   );
 }
 
-function PlacesButton({ onClick, expanded }: { onClick(): void; expanded: boolean }) {
+function PlacesButton({ onClick, expanded }: { onClick: () => void; expanded: boolean }) {
   const count = usePlaces((state) => state.saved.length);
   return (
     <button
@@ -189,9 +190,13 @@ function Workspace() {
   // ── Report inputs (paced) ───────────────────────────────────────────────
   const reportStatus = report ? report.buildings.status : "idle";
   const reportStats = report ? report.buildings.stats : null;
-  const reportRetry = report ? report.buildings.refetch : null;
+  const reportLoad = report ? report.buildings : null;
+  // Called through its owner: no report yet means nothing to load again.
+  const reportRetry = useCallback(() => {
+    reportLoad?.refetch();
+  }, [reportLoad]);
   const reportBuildings = useMemo<BuildingDataStatus>(
-    () => ({ status: reportStatus, stats: reportStats, onRetry: reportRetry ?? (() => {}) }),
+    () => ({ status: reportStatus, stats: reportStats, onRetry: reportRetry }),
     [reportStatus, reportStats, reportRetry],
   );
 
@@ -223,7 +228,7 @@ function Workspace() {
     ? zoneLabel(analysis.timeZone, analysis.date, analysis.minuteOfDay)
     : "";
   const pinBuildingHeightM =
-    analysis && analysis.horizon && analysis.horizon.containingBuildingIndex >= 0
+    analysis?.horizon && analysis.horizon.containingBuildingIndex >= 0
       ? (analysis.buildings.buildings?.features[analysis.horizon.containingBuildingIndex]
           ?.properties.heightM ?? null)
       : null;
@@ -234,7 +239,7 @@ function Workspace() {
   }, []);
   // Headline numbers are only worth keeping once they are final: buildings
   // in, and the ground elevations in (or known not to be coming).
-  const measuredYear = analysis && analysis.isSettled ? analysis.year : null;
+  const measuredYear = analysis?.isSettled === true ? analysis.year : null;
   const summary = useMemo(
     () => (measuredYear ? summarizeYear(measuredYear) : null),
     [measuredYear],
@@ -243,18 +248,21 @@ function Workspace() {
   // share button, copy and paste) previews with the place's sun hours.
   useEffect(() => {
     setLinkSummary(summary);
-    return () => setLinkSummary(null);
+    return () => {
+      setLinkSummary(null);
+    };
   }, [summary]);
   const analysedPlace = analysis ? analysis.place : null;
   const analysedObserver = analysis ? analysis.observer : null;
   useEffect(() => {
     if (!analysedPlace || !analysedObserver) return;
     // Once per place / viewpoint, and again when its numbers arrive.
-    const timer = setTimeout(
-      () => usePlaces.getState().recordVisit(analysedPlace, analysedObserver, summary),
-      RECORD_VISIT_DELAY_MS,
-    );
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+      usePlaces.getState().recordVisit(analysedPlace, analysedObserver, summary);
+    }, RECORD_VISIT_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [analysedPlace, analysedObserver, summary]);
   const savedEntry = usePlaces((state) => selectSavedEntry(state, place));
   const activeId = place ? placeEntryId(place) : null;
@@ -263,7 +271,11 @@ function Workspace() {
   // its coordinates as if they were a name (the recipient's app would then
   // never look the address up). On screen, coordinates stand in.
   const placeName = place ? (savedEntry?.label ?? place.name ?? "") : "";
-  const placeLabel = place ? placeName || formatCoordinates(place.lat, place.lng) : "";
+  const placeLabel = place
+    ? placeName !== ""
+      ? placeName
+      : formatCoordinates(place.lat, place.lng)
+    : "";
 
   // ── Navigation between places ───────────────────────────────────────────
   const lat = place ? place.lat : null;
@@ -289,7 +301,9 @@ function Workspace() {
     settled: analysis ? analysis.isSettled : false,
   });
 
-  const focusSearch = () => openSearch(searchRef.current);
+  const focusSearch = () => {
+    openSearch(searchRef.current);
+  };
   const onSelect = (selection: PlaceSelection) => {
     openSelection(selection);
     setPlacesOpen(false);
@@ -331,7 +345,9 @@ function Workspace() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   // ── What covers the map (so the camera and its controls keep clear) ─────
@@ -355,7 +371,9 @@ function Workspace() {
     if (typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, [isDesktop]);
   const [sheetRest, setSheetRest] = useState<SheetRest | null>(null);
   const onSheetSettle = useCallback(
@@ -369,8 +387,7 @@ function Workspace() {
       const height = Math.round(visibleHeight);
       const roomAbove = Math.round(window.innerHeight - topInset - timeBar - visibleHeight);
       setSheetRest((previous) =>
-        previous &&
-        previous.height === height &&
+        previous?.height === height &&
         previous.detent === detent &&
         previous.roomAbove === roomAbove
           ? previous
@@ -396,7 +413,7 @@ function Workspace() {
         // The map ends where the time bar begins: only the sheet covers it.
         "--map-inset-bottom": `${peek}px`,
       };
-  const rootStyle = cssVariables as CSSProperties;
+  const rootStyle: CSSProperties = cssVariables;
   // The toasts can be rendered outside this tree (inside an open dialog), so
   // the one measurement they need lives on the document itself.
   useEffect(() => {
@@ -508,9 +525,15 @@ function Workspace() {
         place={place}
         buildings={analysis ? analysis.buildings.buildings : null}
         buildingStatus={analysis ? analysis.buildings.status : "idle"}
-        buildingCount={analysis && analysis.buildings.stats ? analysis.buildings.stats.total : null}
+        buildingCount={analysis?.buildings.stats ? analysis.buildings.stats.total : null}
         buildingsFetching={analysis ? analysis.buildings.isFetching : false}
-        onRetryBuildings={analysis ? analysis.buildings.refetch : null}
+        onRetryBuildings={
+          analysis
+            ? () => {
+                analysis.buildings.refetch();
+              }
+            : null
+        }
         sunPath={sunPath}
         instant={analysis ? analysis.instant : null}
         blockerBuildingId={analysis ? analysis.blockerBuildingId : null}
@@ -549,7 +572,9 @@ function Workspace() {
                   variant="tonal"
                   aria-haspopup="dialog"
                   aria-label={`Viewpoint: ${viewpointLabel(liveObserver)}. Change`}
-                  onClick={() => setViewpointOpen(true)}
+                  onClick={() => {
+                    setViewpointOpen(true);
+                  }}
                 >
                   <ViewpointIcon />
                   {viewpointLabel(liveObserver)}
@@ -603,7 +628,12 @@ function Workspace() {
           <div ref={searchRef} className="min-w-0 flex-1">
             {search}
           </div>
-          <PlacesButton expanded={placesOpen} onClick={() => setPlacesOpen(true)} />
+          <PlacesButton
+            expanded={placesOpen}
+            onClick={() => {
+              setPlacesOpen(true);
+            }}
+          />
         </header>
       )}
 
@@ -633,13 +663,22 @@ function Workspace() {
             <div ref={searchRef} className="min-w-0 flex-1">
               {search}
             </div>
-            <PlacesButton expanded={placesOpen} onClick={() => setPlacesOpen((open) => !open)} />
+            <PlacesButton
+              expanded={placesOpen}
+              onClick={() => {
+                setPlacesOpen((open) => !open);
+              }}
+            />
           </div>
           {/* No padding on the scroller itself: sticky rows stick to its very top. */}
           <main className="min-h-0 flex-1 overflow-y-auto px-6">
             <div className="space-y-3 py-5">
               {placesOpen ? (
-                <PlacesView onBack={() => setPlacesOpen(false)}>
+                <PlacesView
+                  onBack={() => {
+                    setPlacesOpen(false);
+                  }}
+                >
                   <HomeScreenHint className="mb-4" />
                   <SavedPlaces activeId={activeId} onOpen={onOpenEntry} />
                 </PlacesView>
@@ -687,10 +726,22 @@ function Workspace() {
             </div>
           )}
 
-          <Dialog open={viewpointOpen} onClose={() => setViewpointOpen(false)} title="Viewpoint">
+          <Dialog
+            open={viewpointOpen}
+            onClose={() => {
+              setViewpointOpen(false);
+            }}
+            title="Viewpoint"
+          >
             {viewpoint}
           </Dialog>
-          <Dialog open={placesOpen} onClose={() => setPlacesOpen(false)} title="Places">
+          <Dialog
+            open={placesOpen}
+            onClose={() => {
+              setPlacesOpen(false);
+            }}
+            title="Places"
+          >
             <HomeScreenHint className="mb-4" />
             <SavedPlaces activeId={activeId} onOpen={onOpenEntry} />
           </Dialog>
@@ -701,7 +752,7 @@ function Workspace() {
 }
 
 /** Desktop: the saved places take over the panel, with a way back. */
-function PlacesView({ onBack, children }: { onBack(): void; children: ReactNode }) {
+function PlacesView({ onBack, children }: { onBack: () => void; children: ReactNode }) {
   return (
     <section aria-label="Places">
       <Button variant="ghost" className="-ml-3 mb-2" onClick={onBack}>
@@ -723,7 +774,9 @@ function ViewpointSection({ summary, children }: { summary: string; children: Re
           type="button"
           aria-expanded={open}
           className="flex min-h-14 w-full items-center gap-3 rounded-card px-5 text-left"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            setOpen((value) => !value);
+          }}
         >
           <ViewpointIcon className="shrink-0 text-ink-2" />
           <span className="min-w-0 flex-1">
@@ -745,7 +798,7 @@ function ViewpointSection({ summary, children }: { summary: string; children: Re
  * address bar in step, and shows a skeleton until that is done so the server
  * markup and the first client render always match.
  */
-export function AppShell() {
+export function AppShell(): JSX.Element {
   // Read the old app's saved place during the first render, before the
   // hydration effect below deletes its storage key.
   const [legacyPlace] = useState(readLegacyPlace);

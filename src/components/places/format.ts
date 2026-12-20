@@ -18,7 +18,10 @@ export { viewpointLabel } from "@/components/shared/viewpoint";
 
 function monthAt(summary: PlaceSummary, month: number): { name: string; hours: number } {
   const index = Number.isInteger(month) && month >= 0 && month < 12 ? month : 0;
-  return { name: MONTHS_SHORT[index], hours: summary.monthlySunHours[index] ?? 0 };
+  const name = MONTHS_SHORT[index];
+  // Unreachable: `index` was just clamped to 0..11.
+  if (name === undefined) throw new RangeError(`No month ${String(index)}`);
+  return { name, hours: summary.monthlySunHours[index] ?? 0 };
 }
 
 /** "Best Jun 9.8 · Least Dec 1.2" */
@@ -49,8 +52,11 @@ function weightedMean(monthly: readonly number[], months: readonly number[]): nu
   let hours = 0;
   let days = 0;
   for (const month of months) {
-    hours += (monthly[month] ?? 0) * DAYS_IN_MONTH[month];
-    days += DAYS_IN_MONTH[month];
+    const monthDays = DAYS_IN_MONTH[month];
+    // Unreachable: the season tables only hold months 0..11.
+    if (monthDays === undefined) throw new RangeError(`No month ${String(month)}`);
+    hours += (monthly[month] ?? 0) * monthDays;
+    days += monthDays;
   }
   return Math.round((hours / days) * 10) / 10;
 }

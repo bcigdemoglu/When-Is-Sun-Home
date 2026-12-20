@@ -12,7 +12,8 @@
  * installs a fake `navigator.share` that logs below and reports a coarse
  * pointer), or use the browser's device toolbar.
  */
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useEffect, useState, useSyncExternalStore, type JSX } from "react";
 import { ShareButton } from "@/components/share/ShareButton";
 import { isLiveView, shareLink } from "@/components/share/shareLink";
 import { useToasts } from "@/components/ui/toast";
@@ -62,7 +63,7 @@ function Toggle({
 }: {
   label: string;
   checked: boolean;
-  onChange(checked: boolean): void;
+  onChange: (checked: boolean) => void;
 }) {
   return (
     <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-ink">
@@ -70,7 +71,9 @@ function Toggle({
         type="checkbox"
         className="size-4 accent-ink"
         checked={checked}
-        onChange={(event) => onChange(event.currentTarget.checked)}
+        onChange={(event) => {
+          onChange(event.currentTarget.checked);
+        }}
       />
       {label}
     </label>
@@ -88,14 +91,28 @@ function Field({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-export default function ShareHarnessPage() {
+/** The page's origin never changes while it is open: nothing to subscribe to. */
+function subscribeToNothing(): () => void {
+  return unsubscribeFromNothing;
+}
+function unsubscribeFromNothing(): void {
+  // Deliberately empty: `subscribeToNothing` subscribed to nothing.
+}
+
+export default function ShareHarnessPage(): JSX.Element {
   const [mode, setMode] = useState<Observer["mode"]>("yard");
   const [live, setLive] = useState(false);
   const [withSummary, setWithSummary] = useState(true);
   const [savedName, setSavedName] = useState(true);
   const [pretendPhone, setPretendPhone] = useState(false);
   const [shared, setShared] = useState<ShareData[]>([]);
-  const [origin, setOrigin] = useState("");
+  // On the server (and in the first render it hydrates) the origin is unknown:
+  // the server render must not depend on the address bar.
+  const origin = useSyncExternalStore(
+    subscribeToNothing,
+    () => window.location.origin,
+    () => "",
+  );
   const toasts = useToasts((state) => state.toasts);
 
   const label = savedName ? "Pacific Ave backyard" : (PLACE.name ?? "");
@@ -111,30 +128,29 @@ export default function ShareHarnessPage() {
     });
   }, [mode, live]);
 
-  useEffect(() => {
-    // After mount only: the server render must not depend on the address bar.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading a browser-only value once
-    setOrigin(window.location.origin);
-  }, []);
-
   // A stand-in for a phone: a share sheet that only logs, and a coarse pointer.
   useEffect(() => {
     if (!pretendPhone) return;
     const realShare = Object.getOwnPropertyDescriptor(navigator, "share");
-    const realMatchMedia = window.matchMedia;
+    const realMatchMedia = window.matchMedia.bind(window);
     Object.defineProperty(navigator, "share", {
       configurable: true,
-      value: async (data: ShareData) => {
+      value: (data: ShareData) => {
         setShared((previous) => [...previous, data]);
+        return Promise.resolve();
       },
     });
-    window.matchMedia = (query: string) =>
-      query.includes("pointer: coarse")
-        ? ({ ...realMatchMedia.call(window, query), matches: true } as MediaQueryList)
-        : realMatchMedia.call(window, query);
+    window.matchMedia = (query: string) => {
+      const list = realMatchMedia(query);
+      // The real list, its methods kept, made to match: an own value shadows the getter.
+      if (query.includes("pointer: coarse")) {
+        Object.defineProperty(list, "matches", { configurable: true, value: true });
+      }
+      return list;
+    };
     return () => {
       if (realShare) Object.defineProperty(navigator, "share", realShare);
-      else delete (navigator as { share?: unknown }).share;
+      else Reflect.deleteProperty(navigator, "share");
       window.matchMedia = realMatchMedia;
     };
   }, [pretendPhone]);
@@ -174,7 +190,9 @@ export default function ShareHarnessPage() {
             <Toggle
               label="Window (off: backyard)"
               checked={mode === "window"}
-              onChange={(on) => setMode(on ? "window" : "yard")}
+              onChange={(on) => {
+                setMode(on ? "window" : "yard");
+              }}
             />
             <Toggle label="Live (today, now)" checked={live} onChange={setLive} />
             <Toggle label="Summary ready" checked={withSummary} onChange={setWithSummary} />
@@ -228,12 +246,14 @@ export default function ShareHarnessPage() {
         </Field>
 
         <Field title="Link preview image (/og)">
-          {/* eslint-disable-next-line @next/next/no-img-element -- a server-rendered PNG, shown as is */}
-          <img
+          {/* A server-rendered PNG, shown as is: not optimized, loaded at once like a plain image. */}
+          <Image
             src={ogPath}
             alt="Link preview"
             width={1200}
             height={630}
+            unoptimized
+            loading="eager"
             className="h-auto w-full rounded-xl border border-line"
             data-testid="og-image"
           />

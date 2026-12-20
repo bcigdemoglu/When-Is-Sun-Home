@@ -11,7 +11,7 @@ export const metadata: Metadata = {
  * or clear the same browser storage the real app uses, so they must never be
  * reachable on a deployed site.
  */
-export default function DevLayout({ children }: { children: ReactNode }) {
+export default function DevLayout({ children }: { children: ReactNode }): ReactNode {
   if (process.env.NODE_ENV === "production") notFound();
   return children;
 }

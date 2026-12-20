@@ -1,16 +1,12 @@
 import { expect, type Page } from "@playwright/test";
 import { PageObject } from "./base";
+import { nth } from "../helpers/present";
 
 /** What `navigator.share` was called with. */
 export interface SharedData {
   title?: string;
   text?: string;
   url?: string;
-}
-
-interface ShareWindow {
-  __shared?: SharedData[];
-  __copied?: string[];
 }
 
 /**
@@ -23,15 +19,19 @@ export async function stubNativeShare(
   outcome: "shared" | "dismissed" | "broken" = "shared",
 ): Promise<void> {
   await page.addInitScript((result) => {
-    const store = window as unknown as { __shared?: unknown[] };
-    store.__shared = [];
+    window.__shared = [];
     Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
     Object.defineProperty(navigator, "share", {
       configurable: true,
-      value: async (data: unknown) => {
-        store.__shared?.push(data);
-        if (result === "dismissed") throw new DOMException("Share canceled", "AbortError");
-        if (result === "broken") throw new DOMException("Not allowed", "NotAllowedError");
+      value: (data: ShareData) => {
+        window.__shared?.push(data);
+        if (result === "dismissed") {
+          return Promise.reject(new DOMException("Share canceled", "AbortError"));
+        }
+        if (result === "broken") {
+          return Promise.reject(new DOMException("Not allowed", "NotAllowedError"));
+        }
+        return Promise.resolve();
       },
     });
   }, outcome);
@@ -40,13 +40,13 @@ export async function stubNativeShare(
 /** Replace the clipboard with a recorder (works without clipboard permissions). Call before the page loads. */
 export async function stubClipboard(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const store = window as unknown as { __copied?: string[] };
-    store.__copied = [];
+    window.__copied = [];
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: {
-        writeText: async (text: string) => {
-          store.__copied?.push(text);
+        writeText: (text: string) => {
+          window.__copied?.push(text);
+          return Promise.resolve();
         },
       },
     });
@@ -67,12 +67,12 @@ export class SharePage extends PageObject {
 
   /** Everything the fake share sheet received so far. */
   async shared(): Promise<SharedData[]> {
-    return this.page.evaluate(() => (window as unknown as ShareWindow).__shared ?? []);
+    return this.page.evaluate(() => window.__shared ?? []);
   }
 
   /** Everything written to the fake clipboard so far. */
   async copied(): Promise<string[]> {
-    return this.page.evaluate(() => (window as unknown as ShareWindow).__copied ?? []);
+    return this.page.evaluate(() => window.__copied ?? []);
   }
 
   /**
@@ -84,8 +84,9 @@ export class SharePage extends PageObject {
       const before = (await this.shared()).length;
       await this.button.tap();
       await expect.poll(async () => (await this.shared()).length).toBe(before + 1);
-      const url = (await this.shared())[before].url;
-      if (!url) throw new Error("navigator.share was called without a url");
+      const { url } = nth(await this.shared(), before);
+      if (url === undefined || url === "")
+        throw new Error("navigator.share was called without a url");
       return url;
     }
     if (!(await this.popover.isVisible())) await this.button.click();

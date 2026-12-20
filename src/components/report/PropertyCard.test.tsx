@@ -3,31 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { PropertyCard } from "./PropertyCard";
+import { FakeIntersectionObserver } from "./testing";
 
 const FIXTURES = path.join(__dirname, "..", "..", "..", "tests", "e2e", "fixtures", "property");
 const fixture = (name: string) => fs.readFileSync(path.join(FIXTURES, `${name}.json`), "utf8");
 
-/** An IntersectionObserver the test drives: `show()` brings every observed element into view. */
-class FakeIntersectionObserver {
-  static instances: FakeIntersectionObserver[] = [];
-  constructor(private readonly callback: IntersectionObserverCallback) {
-    FakeIntersectionObserver.instances.push(this);
-  }
-  observe() {}
-  disconnect() {}
-  show() {
-    this.callback(
-      [{ isIntersecting: true } as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver,
-    );
-  }
-}
-
 /** The city's answers at the test house, by service. */
 function answerFor(url: string): string {
-  const path = new URL(url).pathname;
+  const { pathname } = new URL(url);
   const table: [RegExp, string][] = [
     [/Taxlots\/MapServer\/0\//, "taxlot"],
     [/COP_OpenData_Property\/MapServer\/184\//, "buildings"],
@@ -45,8 +30,8 @@ function answerFor(url: string): string {
     [/PlanningDevelopment\/MapServer\/22\//, "lids"],
     [/PBOT_Assets\/MapServer\/139\//, "streets"],
   ];
-  const name = table.find(([pattern]) => pattern.test(path))?.[1];
-  if (!name) throw new Error(`unexpected request ${url}`);
+  const name = table.find(([pattern]) => pattern.test(pathname))?.[1];
+  if (name === undefined) throw new Error(`unexpected request ${url}`);
   return fixture(name);
 }
 
@@ -59,11 +44,11 @@ function renderCard(place: { lat: number; lng: number; name?: string }) {
   );
 }
 
-let fetchSpy: ReturnType<typeof vi.fn>;
+let fetchSpy: Mock<(url: string) => Promise<Response>>;
 beforeEach(() => {
   FakeIntersectionObserver.instances = [];
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
-  fetchSpy = vi.fn(async (url: string) => new Response(answerFor(String(url)), { status: 200 }));
+  fetchSpy = vi.fn((url: string) => Promise.resolve(new Response(answerFor(url), { status: 200 })));
   vi.stubGlobal("fetch", fetchSpy);
 });
 afterEach(() => {
@@ -71,7 +56,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const open = () => act(async () => FakeIntersectionObserver.instances.forEach((o) => o.show()));
+const open = () =>
+  act(() => {
+    FakeIntersectionObserver.instances.forEach((o) => {
+      o.show();
+    });
+    return Promise.resolve();
+  });
 
 describe("PropertyCard", () => {
   it("asks nothing until it is scrolled into view, then only the city, never for the owner's address", async () => {
@@ -80,10 +71,12 @@ describe("PropertyCard", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
 
     await open();
-    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(15));
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(15);
+    });
     for (const [url] of fetchSpy.mock.calls) {
-      expect(new URL(String(url)).hostname).toBe("www.portlandmaps.com");
-      expect(String(url)).not.toMatch(/OWNERADDR|OWNERCITY|OWNERSTATE|OWNERZIP/);
+      expect(new URL(url).hostname).toBe("www.portlandmaps.com");
+      expect(url).not.toMatch(/OWNERADDR|OWNERCITY|OWNERSTATE|OWNERZIP/);
     }
   });
 
@@ -129,10 +122,12 @@ describe("PropertyCard", () => {
   });
 
   it("in a suburb inside the box (Milwaukie): asks the city limits only, and says so", async () => {
-    fetchSpy.mockImplementation(async (url: string) =>
-      /Boundary\/MapServer\/10\//.test(String(url))
-        ? new Response(JSON.stringify({ features: [{ attributes: { CITYNAME: "Milwaukie" } }] }))
-        : new Response(answerFor(String(url))),
+    fetchSpy.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.includes("Boundary/MapServer/10/")
+          ? new Response(JSON.stringify({ features: [{ attributes: { CITYNAME: "Milwaukie" } }] }))
+          : new Response(answerFor(url)),
+      ),
     );
     renderCard({ lat: 45.4462, lng: -122.6393, name: "10722 SE Main St, Milwaukie" });
     await open();

@@ -132,7 +132,7 @@ export function releaseHeatmapScratch(): void {
 function hatchTileFor(ink: Rgb, scale: number): HTMLCanvasElement | null {
   const size = Math.max(4, Math.round(7 * scale));
   const key = `${ink.join(",")}|${scale}|${size}`;
-  if (hatchTile && hatchTile.key === key) return hatchTile.canvas;
+  if (hatchTile?.key === key) return hatchTile.canvas;
 
   const canvas = hatchTile?.canvas ?? canvasFactory();
   hatchTile = { canvas, key: "" };

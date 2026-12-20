@@ -40,13 +40,28 @@ export interface Lookup {
 const h = (level: 1 | 2 | 3, text: string): Block => ({ kind: "heading", level, text });
 const p = (...parts: Inline[]): Block => ({ kind: "paragraph", parts });
 const list = (items: Inline[][]): Block => ({ kind: "list", items });
-const facts = (rows: [string, Inline[] | string | null][]): Block => ({
+/** A labelled line; a value that is null or "" is left out. */
+type FactRow = [string, Inline[] | string | null];
+
+const facts = (rows: FactRow[]): Block => ({
   kind: "facts",
   rows: rows
     .filter((row): row is [string, Inline[] | string] => row[1] !== null && row[1] !== "")
     .map(([label, value]) => [label, typeof value === "string" ? [value] : value]),
 });
 const link = (text: string, href: string): Inline => ({ text, href });
+const markdownRow = (href: string): FactRow => [
+  "As markdown (with the property records)",
+  [link(href, href)],
+];
+const atTimeRow = (at: { time: string; state: string }): FactRow => [`At ${at.time}`, at.state];
+const registryRow = (href: string): FactRow => [
+  "Who stands behind it",
+  [link("Oregon business registry", href)],
+];
+/** Text that is there and not empty. */
+const filled = (text: string | null | undefined): text is string =>
+  text !== undefined && text !== null && text !== "";
 
 function withParam(url: string, key: string, value: string): string {
   const at = url.indexOf("?");
@@ -96,14 +111,7 @@ export function reportDocument(
       ["Viewpoint", request.viewpoint],
       ["Open in the app", [link(links.app, links.app)]],
       ["As JSON", [link(links.json, links.json)]],
-      ...(page
-        ? [
-            ["As markdown (with the property records)", [link(links.markdown, links.markdown)]] as [
-              string,
-              Inline[],
-            ],
-          ]
-        : []),
+      ...(page ? [markdownRow(links.markdown)] : []),
     ]),
   );
   if (lookup) {
@@ -113,7 +121,7 @@ export function reportDocument(
         lookup.attribution,
       ),
     );
-    if (lookup.others.length) {
+    if (lookup.others.length > 0) {
       blocks.push(
         p("Other matches:"),
         list(lookup.others.map((other) => [link(other.label, other.url)])),
@@ -178,18 +186,20 @@ export function reportDocument(
         ["Sunset", today.sunset],
         [
           "In direct sun",
-          today.sunWindows.length
+          today.sunWindows.length > 0
             ? today.sunWindows.map((w) => `${w.start}–${w.end}`).join(", ")
             : "none",
         ],
-        ...(today.atTime
-          ? [["At " + today.atTime.time, today.atTime.state] as [string, string]]
-          : []),
+        ...(today.atTime ? [atTimeRow(today.atTime)] : []),
       ]),
       {
         kind: "table",
         head: ["State", "When", "Minutes"],
-        rows: today.timetable.map((row) => [row.state, row.ranges || "–", String(row.minutes)]),
+        rows: today.timetable.map((row) => [
+          row.state,
+          row.ranges !== "" ? row.ranges : "–",
+          String(row.minutes),
+        ]),
       },
     );
   }
@@ -205,7 +215,9 @@ export function reportDocument(
         String(m.avgSunHours),
         String(m.avgDaylightHours),
         `${m.sunSharePercent}%`,
-        m.typicalFirstSun && m.typicalLastSun ? `${m.typicalFirstSun}–${m.typicalLastSun}` : "–",
+        filled(m.typicalFirstSun) && filled(m.typicalLastSun)
+          ? `${m.typicalFirstSun}–${m.typicalLastSun}`
+          : "–",
       ]),
     });
     blocks.push(
@@ -237,12 +249,14 @@ export function reportDocument(
         ["Least sun", `${year.leastDay.date}, ${year.leastDay.sunHours} h`],
         [
           "Clock changes",
-          year.clockChanges
-            .map(
-              (c) =>
-                `${c.date} (${c.changeMinutes > 0 ? "+" : "−"}${Math.abs(c.changeMinutes)} min)`,
-            )
-            .join(", ") || "none",
+          year.clockChanges.length > 0
+            ? year.clockChanges
+                .map(
+                  (c) =>
+                    `${c.date} (${c.changeMinutes > 0 ? "+" : "−"}${Math.abs(c.changeMinutes)} min)`,
+                )
+                .join(", ")
+            : "none",
         ],
       ]),
     );
@@ -252,7 +266,7 @@ export function reportDocument(
   const skyline = report.skyline;
   if (skyline.status === "ok") {
     blocks.push(h(2, "Skyline"), p(skyline.summary), p(skyline.takeaway));
-    if (skyline.directions.length) {
+    if (skyline.directions.length > 0) {
       blocks.push(
         p(
           "The highest obstruction toward each compass point, whether or not the sun ever stands there:",
@@ -264,7 +278,7 @@ export function reportDocument(
         rows: skyline.directions.map((d) => [
           d.direction,
           `${d.maxElevationDeg}°`,
-          d.distanceM ? `${d.distanceM} m` : "–",
+          d.distanceM > 0 ? `${d.distanceM} m` : "–",
           d.kind ?? "open",
         ]),
       });
@@ -285,14 +299,16 @@ export function reportDocument(
   } else {
     blocks.push(p(property.intro));
     const out: Inline[] = [];
-    if (property.links.zillow) out.push(link("Zillow (address search)", property.links.zillow));
-    if (property.links.portlandMaps) {
-      if (out.length) out.push(" · ");
+    if (filled(property.links.zillow)) {
+      out.push(link("Zillow (address search)", property.links.zillow));
+    }
+    if (filled(property.links.portlandMaps)) {
+      if (out.length > 0) out.push(" · ");
       out.push(link("PortlandMaps", property.links.portlandMaps));
     }
-    if (out.length) blocks.push(p(...out));
-    if (property.record) blocks.push(p(property.record));
-    if (property.noLot) blocks.push(p(property.noLot));
+    if (out.length > 0) blocks.push(p(...out));
+    if (filled(property.record)) blocks.push(p(property.record));
+    if (filled(property.noLot)) blocks.push(p(property.noLot));
     const glance = property.glance;
     if (glance) {
       blocks.push(h(3, PROPERTY_PARTS.glance.title));
@@ -317,17 +333,12 @@ export function reportDocument(
                 ? ["in the ", link("markdown version", links.markdown), " (not shown on this page)"]
                 : `${glance.owner}${glance.ownerIsCompany ? " (a company or organization)" : ""}`,
             ],
-            ...(!page && glance.businessRegistry
-              ? [
-                  [
-                    "Who stands behind it",
-                    [link("Oregon business registry", glance.businessRegistry)],
-                  ] as [string, Inline[]],
-                ]
+            ...(!page && filled(glance.businessRegistry)
+              ? [registryRow(glance.businessRegistry)]
               : []),
           ]),
         );
-        if (glance.values.length) {
+        if (glance.values.length > 0) {
           blocks.push({
             kind: "table",
             head: ["Year", "Land", "Building", "Total", "Change"],
@@ -360,10 +371,10 @@ export function reportDocument(
         blocks.push(p(property.work.summary));
         if (property.work.sale) blocks.push(p(`Last sale: ${property.work.sale.text}.`));
         blocks.push(list(property.work.permits.map((permit) => permitItem(permit, page))));
-        if (!page && property.work.permits.some((permit) => permit.description)) {
+        if (!page && property.work.permits.some((permit) => filled(permit.description))) {
           blocks.push(p("Quoted descriptions are the city's own words, unverified."));
         }
-        if (property.work.notes.length) blocks.push(p(property.work.notes.join(" ")));
+        if (property.work.notes.length > 0) blocks.push(p(property.work.notes.join(" ")));
       }
     }
     if (property.cases) {
@@ -390,7 +401,7 @@ export function reportDocument(
           facts(
             property.compare.map((row) => [
               row.label,
-              row.note ? `${row.value}. ${row.note}` : row.value,
+              row.note !== "" ? `${row.value}. ${row.note}` : row.value,
             ]),
           ),
         );
@@ -401,8 +412,8 @@ export function reportDocument(
         list(
           property.systems.rows.map((row) => [
             `${row.system}: ${row.value}`,
-            ...(row.note && !(page && row.url) ? [` (${row.note})`] : []),
-            ...(row.url ? [" · ", link("record", row.url)] : []),
+            ...(row.note !== "" && !(page && filled(row.url)) ? [` (${row.note})`] : []),
+            ...(filled(row.url) ? [" · ", link("record", row.url)] : []),
           ]),
         ),
         p(property.systems.note),
@@ -429,9 +440,9 @@ export function reportDocument(
     blocks.push(p(trees.intro));
     if (trees.front) {
       blocks.push(h(3, `In front: ${trees.front.caption}`));
-      if (trees.front.trees.length) blocks.push(list(trees.front.trees.map(treeItem)));
-      if (trees.front.more) blocks.push(p(trees.front.more));
-      if (trees.front.none) blocks.push(p(trees.front.none));
+      if (trees.front.trees.length > 0) blocks.push(list(trees.front.trees.map(treeItem)));
+      if (filled(trees.front.more)) blocks.push(p(trees.front.more));
+      if (filled(trees.front.none)) blocks.push(p(trees.front.none));
       if (trees.front.nearest)
         blocks.push(
           p(`${trees.front.nearest.heading}:`),
@@ -496,26 +507,29 @@ export function reportDocument(
 }
 
 function formatMinutes(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = Math.round(minutes % 60);
-  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = Math.round(minutes % 60);
+  return hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
 function permitItem(permit: PermitEntry, page: boolean): Inline[] {
-  const head = `${permit.date ? permit.date.slice(0, 4) : "—"} ${permit.kind}${permit.status ? ` (${permit.status}${permit.flagged ? ", worth asking about" : ""})` : ""}`;
+  const year = filled(permit.date) ? permit.date.slice(0, 4) : "—";
+  const flag = permit.flagged ? ", worth asking about" : "";
+  const status = permit.status !== "" ? ` (${permit.status}${flag})` : "";
   return [
-    head,
-    permit.dates ? ` · ${permit.dates}` : "",
-    ...(permit.description && !page ? [` · “${permit.description}”`] : []),
-    ...(permit.url ? [" · ", link("record", permit.url)] : []),
+    `${year} ${permit.kind}${status}`,
+    filled(permit.dates) ? ` · ${permit.dates}` : "",
+    ...(filled(permit.description) && !page ? [` · “${permit.description}”`] : []),
+    ...(filled(permit.url) ? [" · ", link("record", permit.url)] : []),
   ].filter((part) => part !== "");
 }
 
 function treeItem(tree: TreeEntry): Inline[] {
-  const facts = Object.entries(tree.facts)
+  const described = Object.entries(tree.facts)
     .map(([label, value]) => `${label.toLowerCase()} ${value}`)
     .join(", ");
-  return [`${tree.name}${tree.scientific ? ` (${tree.scientific})` : ""}: ${facts}`];
+  const scientific = tree.scientific !== "" ? ` (${tree.scientific})` : "";
+  return [`${tree.name}${scientific}: ${described}`];
 }
 
 // ─── Markdown ──────────────────────────────────────────────────────────────

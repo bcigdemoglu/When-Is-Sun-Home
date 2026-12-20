@@ -159,6 +159,14 @@ function titleWord(word: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
+/** The element at `index`, which the caller has already checked is in bounds. */
+function itemAt<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined)
+    throw new RangeError(`No element at ${String(index)} of ${String(items.length)}`);
+  return item;
+}
+
 /** Words for showing: as the link wrote them, or title-cased if it wrote everything small. */
 function show(words: readonly string[], smallOnly: boolean): string {
   return (smallOnly ? words.map(titleWord) : words).join(" ");
@@ -177,7 +185,8 @@ interface Tail {
 function splitTail(words: readonly string[]): Tail {
   let end = words.length;
   // "94115-1234" arrives as two words.
-  if (end >= 3 && /^\d{4}$/.test(words[end - 1]) && ZIP.test(words[end - 2])) end -= 1;
+  if (end >= 3 && /^\d{4}$/.test(itemAt(words, end - 1)) && ZIP.test(itemAt(words, end - 2)))
+    end -= 1;
   const last = words[end - 1] ?? "";
   const before = words[end - 2] ?? "";
   if (ZIP.test(last) && US_STATE_CODES.has(before.toUpperCase())) {
@@ -206,7 +215,7 @@ function stripUnits(words: readonly string[]): Units {
   const rest: string[] = [];
   let at = -1;
   for (let i = 0; i < words.length; i++) {
-    const word = words[i];
+    const word = itemAt(words, i);
     const plain = word.toLowerCase().replace(/[.,]/g, "");
     if (i >= 2) {
       if (/^#./.test(word)) {
@@ -231,9 +240,11 @@ function stripUnits(words: readonly string[]): Units {
  */
 function guessStreetEnd(afterNumber: readonly string[]): number {
   for (let i = 1; i < afterNumber.length; i++) {
-    if (!STREET_TYPES.has(afterNumber[i].toLowerCase())) continue;
+    if (!STREET_TYPES.has(itemAt(afterNumber, i).toLowerCase())) continue;
     let end = i + 1;
-    if (end < afterNumber.length - 1 && DIRECTIONS.has(afterNumber[end].toLowerCase())) end += 1;
+    if (end < afterNumber.length - 1 && DIRECTIONS.has(itemAt(afterNumber, end).toLowerCase())) {
+      end += 1;
+    }
     return end;
   }
   return 0;
@@ -258,8 +269,9 @@ function build({ site, line, city, state, postcode, unit }: AddressInput): Listi
   const rest = units.rest;
   if (rest.length < 2 || !rest.some((word) => /\p{L}/u.test(word))) return null;
 
-  const numbered = HOUSE_NUMBER.test(rest[0]);
-  const houseNumber = numbered ? rest[0] : null;
+  const first = itemAt(rest, 0);
+  const numbered = HOUSE_NUMBER.test(first);
+  const houseNumber = numbered ? first : null;
   const afterNumber = numbered ? rest.slice(1) : rest;
   // Everything the link wrote small ("714-w-22nd-st-austin-tx"): written properly for people.
   const smallOnly = ![...clean, ...(city ?? [])].some((word) => /\p{Lu}/u.test(word));
@@ -281,13 +293,17 @@ function build({ site, line, city, state, postcode, unit }: AddressInput): Listi
   const address = join([
     show(clean, smallOnly) + unitText,
     city ? show(city, smallOnly) : null,
-    region || null,
+    region !== "" ? region : null,
   ]);
-  const query = join([show(rest, smallOnly), city ? show(city, smallOnly) : null, region || null]);
+  const query = join([
+    show(rest, smallOnly),
+    city ? show(city, smallOnly) : null,
+    region !== "" ? region : null,
+  ]);
 
   // The second question: street, state and ZIP, without the city.
   let streetQuery: string | null = null;
-  if (postcode && houseNumber) {
+  if (postcode !== null && houseNumber !== null) {
     const end = street ? street.length : guessStreetEnd(afterNumber);
     if (end > 0 && (street !== null || end < afterNumber.length)) {
       const candidate = join([
@@ -342,17 +358,18 @@ function zillow(segments: string[]): ListingLink | null {
     // search box makes of a typed address. The same shape names towns and ZIPs
     // ("San-Francisco,-CA_rb"): those are searches, not listings.
     const search = segments.find((segment) => /_rb$/i.test(segment));
-    if (search) {
+    if (search !== undefined) {
       const words = wordsOf(search.replace(/_rb$/i, ""));
-      if (words.length >= 3 && HOUSE_NUMBER.test(words[0])) {
+      if (words.length >= 3 && HOUSE_NUMBER.test(itemAt(words, 0))) {
         const parts = splitAtCommas(words);
-        if (parts.length >= 3) {
+        const [line, city] = parts;
+        if (parts.length >= 3 && line !== undefined && city !== undefined) {
           const tail = splitTail(parts.slice(2).flat());
           if (tail.head.length === 0) {
             return build({
               site: "Zillow",
-              line: parts[0],
-              city: parts[1],
+              line,
+              city,
               state: tail.state,
               postcode: tail.postcode,
             });
@@ -377,13 +394,18 @@ function zillow(segments: string[]): ListingLink | null {
 
 /** "2220 Clay St, | San Francisco, | CA 94115" — the parts between the commas. */
 function splitAtCommas(words: readonly string[]): string[][] {
-  const parts: string[][] = [[]];
+  const parts: string[][] = [];
+  let part: string[] = [];
   for (const word of words) {
     const bare = word.replace(/,+$/, "");
-    if (bare !== "") parts[parts.length - 1].push(bare);
-    if (bare !== word) parts.push([]);
+    if (bare !== "") part.push(bare);
+    if (bare !== word) {
+      parts.push(part);
+      part = [];
+    }
   }
-  return parts.filter((part) => part.length > 0);
+  parts.push(part);
+  return parts.filter((each) => each.length > 0);
 }
 
 function redfin(segments: string[]): ListingLink | null {
@@ -399,15 +421,15 @@ function redfin(segments: string[]): ListingLink | null {
   }
   if (home < 3 || !/^\d+$/.test(segments[home + 1] ?? "")) return null;
 
-  const city = wordsOf(segments[1].replace(/_/g, "-"));
-  const line = wordsOf(segments[2]);
+  const city = wordsOf(itemAt(segments, 1).replace(/_/g, "-"));
+  const line = wordsOf(itemAt(segments, 2));
   const postcode = ZIP.test(line[line.length - 1] ?? "") ? (line.pop() ?? null) : null;
   // "/unit-5B/" (or "/apt-5B/") between the street and "/home/".
-  const unitSegment = home === 4 ? wordsOf(segments[3]) : [];
+  const unitSegment = home === 4 ? wordsOf(itemAt(segments, 3)) : [];
   const unit =
-    unitSegment.length >= 2 && UNIT_DESIGNATORS.has(unitSegment[0].toLowerCase())
+    unitSegment.length >= 2 && UNIT_DESIGNATORS.has(itemAt(unitSegment, 0).toLowerCase())
       ? ["Unit", ...unitSegment.slice(1)]
-      : unitSegment.length === 1 && /^#./.test(unitSegment[0])
+      : unitSegment.length === 1 && /^#./.test(itemAt(unitSegment, 0))
         ? unitSegment
         : [];
   if (city.length === 0) return null;
@@ -430,8 +452,8 @@ function realtor(segments: string[]): ListingLink | null {
   if (id) parts.pop();
   if (parts.length === 0) return noAddress("Realtor.com", "id");
 
-  if (parts.length >= 3) {
-    const [street, city, state, zip] = parts;
+  const [street, city, state, zip] = parts;
+  if (street !== undefined && city !== undefined && state !== undefined) {
     const code = state.toUpperCase();
     if (US_STATE_CODES.has(code)) {
       return (
@@ -464,22 +486,22 @@ function trulia(segments: string[]): ListingLink | null {
     if (/^\d+$/.test(slug)) return noAddress("Trulia", "id");
     const words = wordsOf(slug);
     // "…-ca-94115-15075413": the listing's number comes last.
-    if (words.length >= 2 && /^\d{6,}$/.test(words[words.length - 1])) words.pop();
+    if (words.length >= 2 && /^\d{6,}$/.test(itemAt(words, words.length - 1))) words.pop();
     return runTogether("Trulia", words) ?? noAddress("Trulia", "id");
   }
 
   if (section === "p" && segments.length >= 4) {
     // "/p/ca/fremont/3366-peralta-blvd-fremont-ca-94536--2083375174"
-    const slug = decode(segments[segments.length - 1]).replace(/--\d+$/, "");
+    const slug = decode(itemAt(segments, segments.length - 1)).replace(/--\d+$/, "");
     const tail = splitTail(wordsOf(slug));
-    const city = wordsOf(segments[2].replace(/_/g, "-"));
+    const city = wordsOf(itemAt(segments, 2).replace(/_/g, "-"));
     const head = tail.head;
     // The path names the city: where the slug ends with it, the street is what comes before.
     const endsWithCity =
       city.length > 0 &&
       head.length > city.length &&
       lower(head.slice(-city.length)).join(" ") === lower(city).join(" ");
-    const state = tail.state ?? segments[1].toUpperCase();
+    const state = tail.state ?? itemAt(segments, 1).toUpperCase();
     const address = build({
       site: "Trulia",
       line: endsWithCity ? head.slice(0, -city.length) : head,
@@ -526,7 +548,7 @@ function parseUrl(candidate: string): URL | null {
 
 function readUrl(url: URL): ListingLink | null {
   const site = siteOf(url.hostname);
-  if (!site) return null;
+  if (site === null) return null;
   const segments = url.pathname.split("/").filter((segment) => segment !== "");
   switch (site) {
     case "Zillow":

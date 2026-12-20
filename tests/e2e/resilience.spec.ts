@@ -31,7 +31,7 @@ test.describe("Resilience", () => {
     // there means one whole attempt to load the buildings has run its course.
     const lastResort: string[] = [];
     page.on("requestfailed", (request) => {
-      if (/\/api\/interpreter/.test(request.url())) lastResort.push(request.url());
+      if (request.url().includes("/api/interpreter")) lastResort.push(request.url());
     });
     await app.open(FIXTURE_QUERY);
 
@@ -97,7 +97,7 @@ test.describe("Resilience", () => {
     mocks.terrain.fail();
     const refused: string[] = [];
     page.on("requestfailed", (request) => {
-      if (/elevation-tiles-prod/.test(request.url())) refused.push(request.url());
+      if (request.url().includes("elevation-tiles-prod")) refused.push(request.url());
     });
     await app.openPlace(FIXTURE_QUERY);
     await expect.poll(() => refused.length).toBeGreaterThan(0);
@@ -163,15 +163,15 @@ test.describe("Resilience", () => {
     isPhone,
   }) => {
     await page.addInitScript(() => {
-      const original = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (
-        this: HTMLCanvasElement,
-        type: string,
-        ...rest: unknown[]
-      ) {
+      // The canvas prototype, seen only as the one function this test replaces.
+      const canvas: {
+        getContext: (this: HTMLCanvasElement, type: string, ...rest: unknown[]) => unknown;
+      } = HTMLCanvasElement.prototype;
+      const original = canvas.getContext;
+      canvas.getContext = function (type, ...rest) {
         if (/webgl/i.test(type)) return null;
-        return (original as (...args: unknown[]) => unknown).call(this, type, ...rest);
-      } as typeof original;
+        return original.call(this, type, ...rest);
+      };
     });
     await app.openPlace(FIXTURE_QUERY);
 
@@ -217,7 +217,7 @@ test.describe("Resilience", () => {
     }) => {
       const failed: string[] = [];
       page.on("requestfailed", (request) => {
-        if (/basemaps\.cartocdn\.com/.test(request.url())) failed.push(request.url());
+        if (request.url().includes("basemaps.cartocdn.com")) failed.push(request.url());
       });
       await app.openPlace(FIXTURE_QUERY);
       // (The map loads lazily, after the answer: wait for it to have asked for its style.)
@@ -340,7 +340,9 @@ test.describe("Resilience", () => {
       witness.watch(page);
       await app.open();
 
-      await page.evaluate(() => console.error("deliberate error for the guard"));
+      await page.evaluate(() => {
+        console.error("deliberate error for the guard");
+      });
       await page.evaluate(
         () =>
           new Promise<void>((resolve) => {

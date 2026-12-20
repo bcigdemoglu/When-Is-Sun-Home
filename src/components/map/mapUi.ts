@@ -13,18 +13,19 @@ export const SATELLITE_STORAGE_KEY = "sun-home:map-satellite:v1";
 /** The remembered Satellite choice; off when there is none or storage cannot be read. */
 export function readSatelliteChoice(): boolean {
   try {
-    return globalThis.localStorage?.getItem(SATELLITE_STORAGE_KEY) === "1";
+    return localStorage.getItem(SATELLITE_STORAGE_KEY) === "1";
   } catch {
-    // Private mode, storage disabled: there is simply nothing remembered.
+    // Private mode, storage disabled, no storage at all (the server): there
+    // is simply nothing remembered.
     return false;
   }
 }
 
 function writeSatelliteChoice(on: boolean): void {
   try {
-    globalThis.localStorage?.setItem(SATELLITE_STORAGE_KEY, on ? "1" : "0");
+    localStorage.setItem(SATELLITE_STORAGE_KEY, on ? "1" : "0");
   } catch {
-    // The choice still holds for this visit.
+    // No storage (private mode, the server): the choice still holds for this visit.
   }
 }
 
@@ -59,14 +60,14 @@ interface MapUiState {
   command: MapCommand | null;
   commandSeq: number;
   insets: MapInsets;
-  send(command: MapCommand): void;
-  setInsets(insets: MapInsets): void;
+  send: (command: MapCommand) => void;
+  setInsets: (insets: MapInsets) => void;
   /** Choose or leave the Satellite view, and remember it. */
-  setSatellite(on: boolean): void;
+  setSatellite: (on: boolean) => void;
   /** Read what this browser remembers. Call once, after the page has mounted. */
-  hydrate(): void;
+  hydrate: () => void;
   /** For the map only. */
-  report(view: Partial<Pick<MapUiState, "ready" | "tilted" | "bearing">>): void;
+  report: (view: Partial<Pick<MapUiState, "ready" | "tilted" | "bearing">>) => void;
 }
 
 export const useMapUi = create<MapUiState>((set, get) => ({
@@ -103,7 +104,7 @@ export const useMapUi = create<MapUiState>((set, get) => ({
   },
   report: (view) => {
     const current = get();
-    const changed = (Object.keys(view) as (keyof typeof view)[]).some(
+    const changed = (["ready", "tilted", "bearing"] as const).some(
       (key) => view[key] !== undefined && view[key] !== current[key],
     );
     if (changed) set(view);

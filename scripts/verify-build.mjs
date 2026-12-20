@@ -41,7 +41,7 @@ if (missing.length > 0) {
     `verify-build: the built CSS is missing ${missing.length} of ${wanted.size} class rules from ` +
       `src/app/globals.css (e.g. ${missing
         .slice(0, 6)
-        .map((n) => "." + n)
+        .map((n) => `.${n}`)
         .join(", ")}).\n` +
       "The stylesheet does not match the source — most likely a stale build cache. Refusing to ship it.",
   );

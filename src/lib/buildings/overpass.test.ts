@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import type { MultiPolygon, Polygon, Position } from "geojson";
 import { describe, expect, test, vi } from "vitest";
-import type { BuildingCollection } from "@/lib/types";
+import { z } from "zod";
+import { at, defined, instanceOf } from "@/lib/geo/testing";
+import type { BuildingCollection, BuildingFeature } from "@/lib/types";
 import {
   OVERPASS_ENDPOINTS,
   OverpassError,
@@ -17,6 +19,7 @@ import {
   signedRingArea,
   stitchRings,
 } from "./overpass";
+import { legacyFixtureSchema } from "./testing";
 
 function fixture(name: string): unknown {
   return JSON.parse(
@@ -24,7 +27,10 @@ function fixture(name: string): unknown {
   );
 }
 
-type LatLon = { lat: number; lon: number };
+interface LatLon {
+  lat: number;
+  lon: number;
+}
 
 const SQUARE: LatLon[] = [
   { lat: 0, lon: 0 },
@@ -42,7 +48,24 @@ function response(...elements: unknown[]) {
   return { version: 0.6, generator: "test", elements };
 }
 
-function byId(collection: BuildingCollection, id: string) {
+/** The rings of a Polygon, failing the test for any other geometry. */
+function polygonRings(geometry: Polygon | MultiPolygon | null): Position[][] {
+  if (geometry?.type !== "Polygon") throw new TypeError("Expected a Polygon");
+  return geometry.coordinates;
+}
+
+/** The polygons of a MultiPolygon, failing the test for any other geometry. */
+function multiPolygonParts(geometry: Polygon | MultiPolygon | null): Position[][][] {
+  if (geometry?.type !== "MultiPolygon") throw new TypeError("Expected a MultiPolygon");
+  return geometry.coordinates;
+}
+
+/** The outer ring of a feature whose geometry is a Polygon. */
+function outerRing(feature: BuildingFeature): Position[] {
+  return at(polygonRings(feature.geometry), 0);
+}
+
+function byId(collection: BuildingCollection, id: string): BuildingFeature {
   const feature = collection.features.find((f) => f.properties.id === id);
   if (!feature) throw new Error(`no feature ${id}`);
   return feature;
@@ -59,8 +82,8 @@ function expectValidGeometry(geometry: Polygon | MultiPolygon) {
       expect(ring[ring.length - 1]).toEqual(ring[0]);
       for (const position of ring) {
         expect(position).toHaveLength(2);
-        expect(Math.abs(position[0])).toBeLessThanOrEqual(180);
-        expect(Math.abs(position[1])).toBeLessThanOrEqual(90);
+        expect(Math.abs(at(position, 0))).toBeLessThanOrEqual(180);
+        expect(Math.abs(at(position, 1))).toBeLessThanOrEqual(90);
       }
       const area = signedRingArea(ring);
       if (index === 0) expect(area).toBeGreaterThan(0);
@@ -116,7 +139,7 @@ describe("signedRingArea", () => {
       [0, 2],
     ];
     expect(signedRingArea(open)).toBe(2);
-    expect(signedRingArea([...open, open[0]])).toBe(2);
+    expect(signedRingArea([...open, at(open, 0)])).toBe(2);
   });
 });
 
@@ -215,13 +238,13 @@ describe("stitchRings", () => {
 
           // Segment i runs from cut i to cut i+1 (wrapping), sharing end vertices.
           const segments = cuts.map((from, i) => {
-            const to = cuts[(i + 1) % cuts.length];
-            const segment: Position[] = [points[from]];
+            const to = at(cuts, (i + 1) % cuts.length);
+            const segment: Position[] = [at(points, from)];
             for (let k = (from + 1) % n; ; k = (k + 1) % n) {
-              segment.push(points[k]);
+              segment.push(at(points, k));
               if (k === to) break;
             }
-            return reversals[i] ? segment.reverse() : segment;
+            return at(reversals, i) ? segment.reverse() : segment;
           });
           // Deterministic shuffle.
           const order = segments.map((_, i) => i);
@@ -229,14 +252,14 @@ describe("stitchRings", () => {
           for (let i = order.length - 1; i > 0; i--) {
             seed = (seed * 1103515245 + 12345) % 2147483648;
             const j = seed % (i + 1);
-            [order[i], order[j]] = [order[j], order[i]];
+            [order[i], order[j]] = [at(order, j), at(order, i)];
           }
 
-          const rings = stitchRings(order.map((i) => segments[i]));
+          const rings = stitchRings(order.map((i) => at(segments, i)));
           expect(rings).toHaveLength(1);
-          const [stitched] = rings;
+          const stitched = at(rings, 0);
           expect(stitched).toHaveLength(n + 1);
-          expect(stitched[stitched.length - 1]).toEqual(stitched[0]);
+          expect(stitched.at(-1)).toEqual(stitched[0]);
           expect(Math.abs(signedRingArea(stitched))).toBeCloseTo(
             Math.abs(signedRingArea(points)),
             9,
@@ -279,8 +302,8 @@ describe("assemblePolygons", () => {
       for (const hole of [box(2, 2, 3), box(2, 2, 3).reverse()]) {
         const geometry = assemblePolygons([outer], [hole]);
         expect(geometry?.type).toBe("Polygon");
-        expectValidGeometry(geometry!);
-        expect((geometry as Polygon).coordinates).toHaveLength(2);
+        expectValidGeometry(defined(geometry));
+        expect(polygonRings(geometry)).toHaveLength(2);
       }
     }
   });
@@ -289,25 +312,21 @@ describe("assemblePolygons", () => {
     const geometry = assemblePolygons(
       [box(0, 0, 10), box(20, 0, 10), box(40, 0, 10)],
       [box(22, 2, 2), box(26, 6, 2), box(41, 1, 1)],
-    ) as MultiPolygon;
-    expect(geometry.type).toBe("MultiPolygon");
-    expectValidGeometry(geometry);
-    expect(geometry.coordinates.map((rings) => rings.length)).toEqual([1, 3, 2]);
-    expect(geometry.coordinates[1][0][0]).toEqual([20, 0]);
+    );
+    const parts = multiPolygonParts(geometry);
+    expectValidGeometry(defined(geometry));
+    expect(parts.map((rings) => rings.length)).toEqual([1, 3, 2]);
+    expect(at(at(at(parts, 1), 0), 0)).toEqual([20, 0]);
   });
 
   test("a hole outside every outer is dropped", () => {
-    const geometry = assemblePolygons([box(0, 0, 10)], [box(50, 50, 2)]) as Polygon;
-    expect(geometry.coordinates).toHaveLength(1);
+    const geometry = assemblePolygons([box(0, 0, 10)], [box(50, 50, 2)]);
+    expect(polygonRings(geometry)).toHaveLength(1);
   });
 
   test("an island in a courtyard: the hole belongs to the big outer, not the island", () => {
-    const geometry = assemblePolygons(
-      [box(4, 4, 2), box(0, 0, 10)],
-      [box(2, 2, 6)],
-    ) as MultiPolygon;
-    expect(geometry.type).toBe("MultiPolygon");
-    expect(geometry.coordinates.map((rings) => rings.length)).toEqual([1, 2]);
+    const geometry = assemblePolygons([box(4, 4, 2), box(0, 0, 10)], [box(2, 2, 6)]);
+    expect(multiPolygonParts(geometry).map((rings) => rings.length)).toEqual([1, 2]);
   });
 
   test("a hole touching the outline at a vertex still counts as inside", () => {
@@ -317,8 +336,8 @@ describe("assemblePolygons", () => {
       [3, 7],
       [0, 5],
     ];
-    const geometry = assemblePolygons([box(0, 0, 10)], [hole]) as Polygon;
-    expect(geometry.coordinates).toHaveLength(2);
+    const geometry = assemblePolygons([box(0, 0, 10)], [hole]);
+    expect(polygonRings(geometry)).toHaveLength(2);
   });
 });
 
@@ -328,7 +347,7 @@ describe("parseOverpassResponse: ways", () => {
       response(way(123, SQUARE, { building: "house", name: " Casa ", "building:levels": "2" })),
     );
     expect(features).toHaveLength(1);
-    expect(features[0]).toEqual({
+    expect(at(features, 0)).toEqual({
       type: "Feature",
       properties: {
         id: "way/123",
@@ -368,13 +387,13 @@ describe("parseOverpassResponse: ways", () => {
         ),
       ),
     );
-    expect(features[0].geometry.coordinates[0][0]).toEqual([-122.43, 37.79]);
+    expect(at(outerRing(at(features, 0)), 0)).toEqual([-122.43, 37.79]);
   });
 
   test("no name key when the building is unnamed", () => {
     const { features } = parseOverpassResponse(response(way(1, SQUARE, { building: "yes" })));
-    expect("name" in features[0].properties).toBe(false);
-    expect(features[0].properties).toEqual({
+    expect("name" in at(features, 0).properties).toBe(false);
+    expect(at(features, 0).properties).toEqual({
       id: "way/1",
       heightM: 7,
       heightSource: "default",
@@ -387,28 +406,28 @@ describe("parseOverpassResponse: ways", () => {
     const { features } = parseOverpassResponse(
       response(way(1, [...SQUARE].reverse(), { building: "yes" })),
     );
-    expectValidGeometry(features[0].geometry);
+    expectValidGeometry(at(features, 0).geometry);
   });
 
   test("an unclosed way is closed", () => {
     const { features } = parseOverpassResponse(
       response(way(1, SQUARE.slice(0, 4), { building: "yes" })),
     );
-    expect(features[0].geometry.coordinates[0]).toHaveLength(5);
-    expectValidGeometry(features[0].geometry);
+    expect(outerRing(at(features, 0))).toHaveLength(5);
+    expectValidGeometry(at(features, 0).geometry);
   });
 
   test("repeated nodes are collapsed", () => {
     const doubled = SQUARE.flatMap((point) => [point, point]);
     const { features } = parseOverpassResponse(response(way(1, doubled, { building: "yes" })));
-    expect(features[0].geometry.coordinates[0]).toHaveLength(5);
+    expect(outerRing(at(features, 0))).toHaveLength(5);
   });
 
   test.each([
     ["empty", []],
-    ["a single point", [SQUARE[0]]],
-    ["two points", [SQUARE[0], SQUARE[1]]],
-    ["out and back", [SQUARE[0], SQUARE[1], SQUARE[0]]],
+    ["a single point", [at(SQUARE, 0)]],
+    ["two points", [at(SQUARE, 0), at(SQUARE, 1)]],
+    ["out and back", [at(SQUARE, 0), at(SQUARE, 1), at(SQUARE, 0)]],
     [
       "collinear",
       [
@@ -418,7 +437,7 @@ describe("parseOverpassResponse: ways", () => {
         { lat: 0, lon: 0 },
       ],
     ],
-    ["all the same point", [SQUARE[0], SQUARE[0], SQUARE[0], SQUARE[0]]],
+    ["all the same point", [at(SQUARE, 0), at(SQUARE, 0), at(SQUARE, 0), at(SQUARE, 0)]],
   ])("degenerate ring is dropped: %s", (_, geometry) => {
     expect(parseOverpassResponse(response(way(1, geometry, { building: "yes" }))).features).toEqual(
       [],
@@ -458,8 +477,8 @@ describe("parseOverpassResponse: ways", () => {
     const { features } = parseOverpassResponse(
       response(way(1, SQUARE, { building: "yes", height: "35'" })),
     );
-    expect(features[0].properties.heightM).toBeCloseTo(10.668, 3);
-    expect(features[0].properties.heightSource).toBe("tagged");
+    expect(at(features, 0).properties.heightM).toBeCloseTo(10.668, 3);
+    expect(at(features, 0).properties.heightSource).toBe("tagged");
   });
 });
 
@@ -472,7 +491,7 @@ describe("coordinate rounding", () => {
       { lat: 37.79000004999, lon: -122.43000000001 },
     ];
     const { features } = parseOverpassResponse(response(way(1, noisy, { building: "yes" })));
-    expect(features[0].geometry.coordinates[0]).toEqual([
+    expect(outerRing(at(features, 0))).toEqual([
       [-122.43, 37.79],
       [-122.429, 37.79],
       [-122.429, 37.791],
@@ -496,7 +515,7 @@ describe("coordinate rounding", () => {
           const { features } = parseOverpassResponse(
             response(way(1, triangle, { building: "yes" })),
           );
-          expect(features[0].geometry.coordinates[0]).toContainEqual([lon, lat]);
+          expect(outerRing(at(features, 0))).toContainEqual([lon, lat]);
         },
       ),
     );
@@ -545,12 +564,13 @@ describe("refineDefaultHeights", () => {
     const { features } = parseOverpassResponse(
       response(footprint(1, 100, { building: "yes" }), footprint(2, 2500, { building: "yes" })),
     );
-    expect(footprintAreaM2(features[0].geometry)).toBeCloseTo(100, 0);
-    expect(footprintAreaM2(features[1].geometry)).toBeCloseTo(2500, -1);
+    expect(footprintAreaM2(at(features, 0).geometry)).toBeCloseTo(100, 0);
+    expect(footprintAreaM2(at(features, 1).geometry)).toBeCloseTo(2500, -1);
     // Holes are subtracted; MultiPolygon parts are added.
     const relations = parseOverpassResponse(fixture("overpass-relations.json"));
     const courtyard = byId(relations, "relation/9100001");
-    const [outer, hole] = (courtyard.geometry as Polygon).coordinates;
+    const [outer, hole] = polygonRings(courtyard.geometry);
+    if (outer === undefined || hole === undefined) throw new Error("Expected a courtyard");
     const solid = footprintAreaM2({ type: "Polygon", coordinates: [outer] });
     const gap = footprintAreaM2({ type: "Polygon", coordinates: [hole] });
     expect(footprintAreaM2(courtyard.geometry)).toBeCloseTo(solid - gap, 1);
@@ -768,7 +788,7 @@ describe("parseOverpassResponse: leniency and errors", () => {
         error = e;
       }
       expect(error).toBeInstanceOf(OverpassError);
-      expect((error as OverpassError).kind).toBe("malformed");
+      expect(instanceOf(error, OverpassError).kind).toBe("malformed");
     },
   );
 
@@ -786,8 +806,8 @@ describe("parseOverpassResponse: leniency and errors", () => {
     try {
       parseOverpassResponse(json);
     } catch (error) {
-      expect((error as OverpassError).kind).toBe(kind);
-      expect((error as OverpassError).message).toContain(remark.slice(0, 20));
+      expect(instanceOf(error, OverpassError).kind).toBe(kind);
+      expect(instanceOf(error, OverpassError).message).toContain(remark.slice(0, 20));
     }
   });
 });
@@ -816,8 +836,10 @@ describe("parseOverpassResponse: multipolygon relations", () => {
       name: "Courtyard Block",
     });
     expect(feature.geometry.type).toBe("Polygon");
-    const [outer, hole, ...rest] = (feature.geometry as Polygon).coordinates;
+    const [outer, hole, ...rest] = polygonRings(feature.geometry);
     expect(rest).toEqual([]);
+    if (outer === undefined || hole === undefined)
+      throw new Error("Expected an outline and a hole");
     expect(outer).toHaveLength(5);
     expect(hole).toHaveLength(5);
     expect(new Set(outer.map(String))).toEqual(
@@ -836,15 +858,15 @@ describe("parseOverpassResponse: multipolygon relations", () => {
     expect(feature.properties.name).toBe("Science Hall");
 
     expect(feature.geometry.type).toBe("MultiPolygon");
-    const polygons = (feature.geometry as MultiPolygon).coordinates;
+    const polygons = multiPolygonParts(feature.geometry);
     expect(polygons).toHaveLength(2);
 
-    const big = polygons.find((rings) => rings[0].length === 6)!;
-    const small = polygons.find((rings) => rings[0].length === 5)!;
+    const big = defined(polygons.find((rings) => at(rings, 0).length === 6));
+    const small = defined(polygons.find((rings) => at(rings, 0).length === 5));
     // Five-sided outline assembled from three ways, with the hole from two ways.
     expect(big).toHaveLength(2);
     expect(big[1]).toHaveLength(5);
-    expect(new Set(big[0].map(String))).toEqual(
+    expect(new Set(at(big, 0).map(String))).toEqual(
       new Set([
         "-122.428,37.79",
         "-122.4268,37.79",
@@ -892,7 +914,7 @@ describe("parseOverpassResponse: multipolygon relations", () => {
     // The relation only says "building=yes": height, type and name come from the way.
     let { features } = parseOverpassResponse(response(outline, relation({ building: "yes" })));
     expect(features).toHaveLength(1);
-    expect(features[0].properties).toEqual({
+    expect(at(features, 0).properties).toEqual({
       id: "relation/2",
       heightM: 30,
       heightSource: "tagged",
@@ -900,13 +922,13 @@ describe("parseOverpassResponse: multipolygon relations", () => {
       kind: "apartments",
       name: "Tower",
     });
-    expect((features[0].geometry as Polygon).coordinates).toHaveLength(2);
+    expect(polygonRings(at(features, 0).geometry)).toHaveLength(2);
 
     // Where both have a say, the relation wins.
     ({ features } = parseOverpassResponse(
       response(outline, relation({ building: "hotel", height: "45", name: "Grand" })),
     ));
-    expect(features[0].properties).toMatchObject({ heightM: 45, kind: "hotel", name: "Grand" });
+    expect(at(features, 0).properties).toMatchObject({ heightM: 45, kind: "hotel", name: "Grand" });
   });
 
   test("an outer member way survives when its relation is not emitted", () => {
@@ -947,13 +969,15 @@ describe("parseOverpassResponse: multipolygon relations", () => {
     };
     const { features } = parseOverpassResponse(response(relation));
     expect(features).toHaveLength(1);
-    expect(features[0].geometry.type).toBe("Polygon");
-    expect((features[0].geometry as Polygon).coordinates).toHaveLength(1);
+    expect(at(features, 0).geometry.type).toBe("Polygon");
+    expect(polygonRings(at(features, 0).geometry)).toHaveLength(1);
   });
 });
 
 describe("parseOverpassResponse: Pacific Heights fixture", () => {
-  const raw = fixture("pacific-heights.overpass.json") as { elements: { id: number }[] };
+  const raw = z
+    .looseObject({ elements: z.array(z.looseObject({ id: z.number() })) })
+    .parse(fixture("pacific-heights.overpass.json"));
   const collection = parseOverpassResponse(raw);
 
   test("every element becomes exactly one building", () => {
@@ -969,9 +993,9 @@ describe("parseOverpassResponse: Pacific Heights fixture", () => {
     for (const feature of collection.features) {
       expect(feature.type).toBe("Feature");
       expectValidGeometry(feature.geometry);
-      for (const [lng, lat] of (feature.geometry as Polygon).coordinates[0]) {
-        expect(Math.abs(lat - 37.7906)).toBeLessThan(0.01);
-        expect(Math.abs(lng + 122.4294)).toBeLessThan(0.01);
+      for (const position of outerRing(feature)) {
+        expect(Math.abs(at(position, 1) - 37.7906)).toBeLessThan(0.01);
+        expect(Math.abs(at(position, 0) + 122.4294)).toBeLessThan(0.01);
       }
     }
   });
@@ -989,7 +1013,7 @@ describe("parseOverpassResponse: Pacific Heights fixture", () => {
         expect(properties.levels).toBeNull();
       }
       if (properties.heightSource === "levels") {
-        expect(properties.heightM).toBe(properties.levels! * 3 + 0.5);
+        expect(properties.heightM).toBe(defined(properties.levels) * 3 + 0.5);
       }
     }
     expect(counts).toEqual({ tagged: 321, levels: 8, default: 55 });
@@ -1016,19 +1040,14 @@ describe("parseOverpassResponse: Pacific Heights fixture", () => {
     expect(byHeight.get(12)).toHaveLength(41);
     expect(byHeight.get(7)).toHaveLength(9);
     expect(byHeight.get(3)).toHaveLength(5);
-    expect(Math.min(...byHeight.get(12)!)).toBeGreaterThanOrEqual(50);
-    expect(Math.max(...byHeight.get(7)!)).toBeLessThan(50);
-    expect(Math.min(...byHeight.get(7)!)).toBeGreaterThanOrEqual(25);
-    expect(Math.max(...byHeight.get(3)!)).toBeLessThan(25);
+    expect(Math.min(...defined(byHeight.get(12)))).toBeGreaterThanOrEqual(50);
+    expect(Math.max(...defined(byHeight.get(7)))).toBeLessThan(50);
+    expect(Math.min(...defined(byHeight.get(7)))).toBeGreaterThanOrEqual(25);
+    expect(Math.max(...defined(byHeight.get(3)))).toBeLessThan(25);
   });
 
   test("agrees with the legacy conversion it was generated from", () => {
-    const legacy = fixture("pacific-heights.legacy.geojson") as {
-      features: {
-        properties: { id: number; height: number; heightSource: string; name?: string };
-        geometry: Polygon;
-      }[];
-    };
+    const legacy = legacyFixtureSchema.parse(fixture("pacific-heights.legacy.geojson"));
     expect(legacy.features).toHaveLength(collection.features.length);
     for (const old of legacy.features) {
       const feature = byId(collection, `way/${old.properties.id}`);
@@ -1037,12 +1056,10 @@ describe("parseOverpassResponse: Pacific Heights fixture", () => {
         expect(feature.properties.heightM).toBe(old.properties.height);
         expect(feature.properties.heightSource).toBe("tagged");
       }
-      const ring = (feature.geometry as Polygon).coordinates[0];
-      expect(ring).toHaveLength(old.geometry.coordinates[0].length);
-      expect(Math.abs(signedRingArea(ring))).toBeCloseTo(
-        Math.abs(signedRingArea(old.geometry.coordinates[0])),
-        12,
-      );
+      const ring = outerRing(feature);
+      const oldRing = at(old.geometry.coordinates, 0);
+      expect(ring).toHaveLength(oldRing.length);
+      expect(Math.abs(signedRingArea(ring))).toBeCloseTo(Math.abs(signedRingArea(oldRing)), 12);
     }
     expect(byId(collection, "way/26765512").properties.name).toBe("Clay Street Garage");
   });
@@ -1076,9 +1093,9 @@ function hangingFetch(): FetchMock {
   return vi.fn<typeof fetch>(
     (_input, init) =>
       new Promise<Response>((_, reject) => {
-        init?.signal?.addEventListener("abort", () =>
-          reject(new DOMException("The operation was aborted.", "AbortError")),
-        );
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        });
       }),
   );
 }
@@ -1092,6 +1109,11 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
   throw new Error("expected a rejection");
 }
 
+/** A promise executor that never resolves nor rejects: a fetch that ignores everything. */
+function neverSettle(): void {
+  // Deliberately empty.
+}
+
 describe("fetchBuildings", () => {
   test("POSTs the query form-encoded to the first endpoint, with no custom headers", async () => {
     const fetchImpl = mockFetch(ok());
@@ -1099,17 +1121,17 @@ describe("fetchBuildings", () => {
 
     expect(buildings.features.map((f) => f.properties.id)).toEqual(["way/1"]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0];
+    const [url, init] = at(fetchImpl.mock.calls, 0);
     expect(url).toBe("https://overpass-api.de/api/interpreter");
     expect(init?.method).toBe("POST");
     expect(init?.headers).toBeUndefined();
     expect(init?.signal).toBeInstanceOf(AbortSignal);
-    expect(init?.body).toBeInstanceOf(URLSearchParams);
-    const body = init?.body as URLSearchParams;
+    const body = instanceOf(init?.body, URLSearchParams);
     expect([...body.keys()]).toEqual(["data"]);
     expect(body.get("data")).toBe(buildOverpassQuery(CENTER, 500));
     // What actually goes on the wire.
-    const request = new Request(url as string, init);
+    expect(typeof url).toBe("string");
+    const request = new Request(url, init);
     expect(request.headers.get("content-type")).toBe(
       "application/x-www-form-urlencoded;charset=UTF-8",
     );
@@ -1170,8 +1192,8 @@ describe("fetchBuildings", () => {
     );
     expect(error).toBeInstanceOf(OverpassError);
     expect(error).toMatchObject({ kind, status, endpoint: "https://a.test/i" });
-    expect((error as Error).message).toContain(`HTTP ${status}`);
-    expect((error as Error).message).not.toContain("<");
+    expect(instanceOf(error, OverpassError).message).toContain(`HTTP ${status}`);
+    expect(instanceOf(error, OverpassError).message).not.toContain("<");
   });
 
   test.each([
@@ -1229,25 +1251,26 @@ describe("fetchBuildings", () => {
     ).toMatchObject({ kind: "rate-limited", retryAfterS: 17 });
 
     const inAMinute = new Date(Date.now() + 60_000).toUTCString();
-    const dated = (await failure(
-      fetchBuildings(CENTER, 500, { fetchImpl: withHeader(inAMinute), endpoints }),
-    )) as OverpassError;
+    const dated = instanceOf(
+      await failure(fetchBuildings(CENTER, 500, { fetchImpl: withHeader(inAMinute), endpoints })),
+      OverpassError,
+    );
     expect(dated.retryAfterS).toBeGreaterThan(55);
     expect(dated.retryAfterS).toBeLessThanOrEqual(61);
 
     for (const junk of ["soon", "-5", "1e9", "999999999"]) {
-      const error = (await failure(
-        fetchBuildings(CENTER, 500, { fetchImpl: withHeader(junk), endpoints }),
-      )) as OverpassError;
+      const error = instanceOf(
+        await failure(fetchBuildings(CENTER, 500, { fetchImpl: withHeader(junk), endpoints })),
+        OverpassError,
+      );
       expect(error.kind).toBe("rate-limited");
       expect(error.retryAfterS, junk).toBeUndefined();
     }
     const bare = mockFetch(new Response("slow down", { status: 429 }));
     expect(
-      (
-        (await failure(
-          fetchBuildings(CENTER, 500, { fetchImpl: bare, endpoints }),
-        )) as OverpassError
+      instanceOf(
+        await failure(fetchBuildings(CENTER, 500, { fetchImpl: bare, endpoints })),
+        OverpassError,
       ).retryAfterS,
     ).toBeUndefined();
   });
@@ -1309,7 +1332,7 @@ describe("fetchBuildings", () => {
     vi.useFakeTimers();
     try {
       const fetchImpl = hangingFetch();
-      fetchImpl.mockImplementationOnce(fetchImpl.getMockImplementation()!);
+      fetchImpl.mockImplementationOnce(defined(fetchImpl.getMockImplementation()));
       fetchImpl.mockResolvedValueOnce(ok());
 
       const pending = fetchBuildings(CENTER, 500, { fetchImpl });
@@ -1317,7 +1340,7 @@ describe("fetchBuildings", () => {
       expect(fetchImpl).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
       expect(fetchImpl).toHaveBeenCalledTimes(2);
-      expect((fetchImpl.mock.calls[0][1]?.signal as AbortSignal).aborted).toBe(true);
+      expect(defined(at(fetchImpl.mock.calls, 0)[1]?.signal).aborted).toBe(true);
       expect((await pending).features).toHaveLength(1);
     } finally {
       vi.useRealTimers();
@@ -1327,7 +1350,8 @@ describe("fetchBuildings", () => {
   test("the timeout covers a body that never finishes downloading", async () => {
     vi.useFakeTimers();
     try {
-      const stalled = () => Promise.resolve(new Response(new ReadableStream({ start() {} })));
+      // A body that never delivers a byte, nor ends.
+      const stalled = () => Promise.resolve(new Response(new ReadableStream()));
       const fetchImpl = mockFetch(stalled);
       const pending = failure(
         fetchBuildings(CENTER, 500, {
@@ -1417,13 +1441,13 @@ describe("fetchBuildings", () => {
     const error = await pending;
     expect(error).not.toBeInstanceOf(OverpassError);
     expect(isAbortError(error)).toBe(true);
-    expect((error as Error).name).toBe("AbortError");
+    expect(instanceOf(error, Error).name).toBe("AbortError");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect((fetchImpl.mock.calls[0][1]?.signal as AbortSignal).aborted).toBe(true);
+    expect(defined(at(fetchImpl.mock.calls, 0)[1]?.signal).aborted).toBe(true);
   });
 
   test("an abort rejects immediately even if fetch ignores the signal", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(neverSettle));
     const controller = new AbortController();
     const pending = failure(fetchBuildings(CENTER, 500, { fetchImpl, signal: controller.signal }));
     controller.abort();
@@ -1450,9 +1474,9 @@ describe("fetchBuildings", () => {
 
   test("an abort between endpoints stops the fallback", async () => {
     const controller = new AbortController();
-    const fetchImpl = vi.fn<typeof fetch>(async () => {
+    const fetchImpl = vi.fn<typeof fetch>(() => {
       controller.abort();
-      return new Response("", { status: 500 });
+      return Promise.resolve(new Response("", { status: 500 }));
     });
     const error = await failure(
       fetchBuildings(CENTER, 500, { fetchImpl, signal: controller.signal }),

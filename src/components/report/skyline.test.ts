@@ -23,7 +23,8 @@ import {
   tallestObstruction,
   type SunPathPoint,
 } from "./skyline";
-import { syntheticGrid, syntheticHorizon, YARD } from "./testing";
+import { at } from "./guards";
+import { present, syntheticGrid, syntheticHorizon, YARD } from "./testing";
 
 describe("compass axis", () => {
   it("centres the panorama on the sunny side of the sky", () => {
@@ -125,11 +126,12 @@ describe("sunPathForDay", () => {
     const path = sunPathForDay(grid, 0, null, YARD);
     // 24 daylight slots + sunrise + sunset.
     expect(path).toHaveLength(26);
-    expect(path[0].altitudeDeg).toBe(0);
-    expect(path[0].minute).toBeGreaterThan(5 * 60 + 45);
-    expect(path[0].minute).toBeLessThan(6 * 60 + 15);
-    expect(path[1].minute).toBe(6 * 60 + 15);
-    expect(path[path.length - 1].altitudeDeg).toBe(0);
+    const sunrise = at(path, 0);
+    expect(sunrise.altitudeDeg).toBe(0);
+    expect(sunrise.minute).toBeGreaterThan(5 * 60 + 45);
+    expect(sunrise.minute).toBeLessThan(6 * 60 + 15);
+    expect(path[1]?.minute).toBe(6 * 60 + 15);
+    expect(path.at(-1)?.altitudeDeg).toBe(0);
     expect(path.every((point) => point.altitudeDeg >= 0)).toBe(true);
     const minutes = path.map((point) => point.minute);
     expect([...minutes].sort((a, b) => a - b)).toEqual(minutes);
@@ -160,12 +162,12 @@ describe("buildPathSegments", () => {
     minute: number,
     azimuthDeg: number,
     altitudeDeg: number,
-    state = 1,
+    state: SunPathPoint["state"] = SunState.Sun,
   ): SunPathPoint => ({
     minute,
     azimuthDeg,
     altitudeDeg,
-    state: state as SunPathPoint["state"],
+    state,
   });
 
   it("keeps an unbroken path as one polyline", () => {
@@ -175,8 +177,8 @@ describe("buildPathSegments", () => {
       5,
     );
     expect(segments).toHaveLength(1);
-    expect(segments[0].state).toBe(SunState.Sun);
-    expect(segments[0].vertices.map((v) => v.x)).toEqual([0.25, 100 / 360, 110 / 360]);
+    expect(segments[0]?.state).toBe(SunState.Sun);
+    expect(segments[0]?.vertices.map((v) => v.x)).toEqual([0.25, 100 / 360, 110 / 360]);
   });
 
   it("starts a new polyline where the state changes, meeting halfway", () => {
@@ -187,8 +189,8 @@ describe("buildPathSegments", () => {
     );
     expect(segments.map((s) => s.state)).toEqual([SunState.Sun, SunState.Blocked]);
     const joint = { x: 115 / 360, altitudeDeg: 25 };
-    expect(segments[0].vertices[segments[0].vertices.length - 1]).toEqual(joint);
-    expect(segments[1].vertices[0]).toEqual(joint);
+    expect(segments[0]?.vertices.at(-1)).toEqual(joint);
+    expect(segments[1]?.vertices[0]).toEqual(joint);
   });
 
   it("breaks at the azimuth wrap-around and extends both pieces to the edges", () => {
@@ -199,17 +201,20 @@ describe("buildPathSegments", () => {
       5,
     );
     expect(segments).toHaveLength(2);
-    const first = segments[0].vertices;
-    const second = segments[1].vertices;
-    expect(first[first.length - 1].x).toBe(1);
-    expect(first[first.length - 1].altitudeDeg).toBeCloseTo(4, 9);
-    expect(second[0].x).toBe(0);
-    expect(second[0].altitudeDeg).toBeCloseTo(4, 9);
-    expect(second[1].x).toBeCloseTo(10 / 360, 9);
+    const first = at(segments, 0).vertices;
+    const firstEnd = at(first, first.length - 1);
+    const second = at(segments, 1).vertices;
+    expect(firstEnd.x).toBe(1);
+    expect(firstEnd.altitudeDeg).toBeCloseTo(4, 9);
+    expect(at(second, 0).x).toBe(0);
+    expect(at(second, 0).altitudeDeg).toBeCloseTo(4, 9);
+    expect(at(second, 1).x).toBeCloseTo(10 / 360, 9);
     // No polyline spans the plot.
     for (const segment of segments) {
       for (let i = 1; i < segment.vertices.length; i++) {
-        expect(Math.abs(segment.vertices[i].x - segment.vertices[i - 1].x)).toBeLessThan(0.5);
+        expect(Math.abs(at(segment.vertices, i).x - at(segment.vertices, i - 1).x)).toBeLessThan(
+          0.5,
+        );
       }
     }
   });
@@ -217,10 +222,12 @@ describe("buildPathSegments", () => {
   it("wraps the other way too (southern-hemisphere panorama, edges at south)", () => {
     const segments = buildPathSegments([point(0, 170, 8), point(5, 190, 10)], 0, 5);
     expect(segments).toHaveLength(2);
-    expect(segments[0].vertices[1].x).toBe(1);
-    expect(segments[0].vertices[1].altitudeDeg).toBeCloseTo(9, 9);
-    expect(segments[1].vertices[0].x).toBe(0);
-    expect(segments[1].vertices[0].altitudeDeg).toBeCloseTo(9, 9);
+    const end = at(at(segments, 0).vertices, 1);
+    const restart = at(at(segments, 1).vertices, 0);
+    expect(end.x).toBe(1);
+    expect(end.altitudeDeg).toBeCloseTo(9, 9);
+    expect(restart.x).toBe(0);
+    expect(restart.altitudeDeg).toBeCloseTo(9, 9);
   });
 
   it("breaks where samples are not consecutive in time", () => {
@@ -230,7 +237,7 @@ describe("buildPathSegments", () => {
       5,
     );
     expect(segments).toHaveLength(2);
-    expect(segments[0].vertices).toHaveLength(2);
+    expect(segments[0]?.vertices).toHaveLength(2);
   });
 
   it("drops stray single points", () => {
@@ -244,7 +251,7 @@ describe("hourMarks", () => {
     const grid = syntheticGrid();
     const marks = hourMarks(grid, 0);
     expect(marks.map((mark) => mark.hour)).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
-    const noon = marks.find((mark) => mark.hour === 12)!;
+    const noon = present(marks.find((mark) => mark.hour === 12));
     expect(noon.azimuthDeg).toBeCloseTo(180, 4);
     expect(noon.altitudeDeg).toBeGreaterThan(49);
     expect(hourMarks(grid, 999)).toEqual([]);
@@ -271,7 +278,7 @@ describe("sunPassageAt", () => {
   });
 
   it("does not bridge a gap in the path", () => {
-    const sparse = [path[2], path[20]];
+    const sparse = [at(path, 2), at(path, 20)];
     expect(sunPassageAt(sparse, 180, grid.stepMinutes)).toBeNull();
   });
 });
@@ -283,7 +290,7 @@ describe("referenceDays", () => {
       ["equinox", 78],
       ["december", 354],
     ]);
-    expect(referenceDays(2028)[0].dayIndex).toBe(172);
+    expect(referenceDays(2028)[0]?.dayIndex).toBe(172);
   });
 });
 
@@ -295,9 +302,9 @@ describe("skyline silhouette", () => {
     const runs = skylineRuns(horizon, 180);
     expect(runs).toHaveLength(2);
     expect(runs[0]).toMatchObject({ kind: "building", startX: 0.25, binWidth: 1 / 720 });
-    expect(runs[0].elevationsDeg).toHaveLength(20);
-    expect(runs[1].startX).toBeCloseTo(200 / 360, 9);
-    expect(runs[1].elevationsDeg).toEqual([35, 35]);
+    expect(runs[0]?.elevationsDeg).toHaveLength(20);
+    expect(at(runs, 1).startX).toBeCloseTo(200 / 360, 9);
+    expect(runs[1]?.elevationsDeg).toEqual([35, 35]);
   });
 
   it("re-centres for the southern hemisphere", () => {
@@ -307,8 +314,8 @@ describe("skyline silhouette", () => {
     // …centred on north it is one run in the middle.
     const runs = skylineRuns(horizon, 0);
     expect(runs).toHaveLength(1);
-    expect(runs[0].startX).toBeCloseTo(170 / 360, 9);
-    expect(runs[0].elevationsDeg).toHaveLength(40);
+    expect(at(runs, 0).startX).toBeCloseTo(170 / 360, 9);
+    expect(runs[0]?.elevationsDeg).toHaveLength(40);
   });
 
   it("separates terrain from buildings", () => {
@@ -358,17 +365,19 @@ describe("outsideViewSpans", () => {
   it("shades both sides of a view cone in the middle of the panorama", () => {
     const spans = outsideViewSpans({ mode: "window", facingDeg: 180, fovDeg: 120 }, 180);
     expect(spans).toHaveLength(2);
-    expect(spans[0].x0).toBe(0);
-    expect(spans[0].x1).toBeCloseTo(120 / 360, 9);
-    expect(spans[1].x0).toBeCloseTo(240 / 360, 9);
-    expect(spans[1].x1).toBe(1);
+    const [left, right] = spans;
+    expect(left?.x0).toBe(0);
+    expect(present(left).x1).toBeCloseTo(120 / 360, 9);
+    expect(present(right).x0).toBeCloseTo(240 / 360, 9);
+    expect(right?.x1).toBe(1);
   });
 
   it("shades the middle when the view cone straddles the edges", () => {
     const spans = outsideViewSpans({ mode: "window", facingDeg: 0, fovDeg: 120 }, 180);
     expect(spans).toHaveLength(1);
-    expect(spans[0].x0).toBeCloseTo(60 / 360, 9);
-    expect(spans[0].x1).toBeCloseTo(300 / 360, 9);
+    const middle = at(spans, 0);
+    expect(middle.x0).toBeCloseTo(60 / 360, 9);
+    expect(middle.x1).toBeCloseTo(300 / 360, 9);
   });
 });
 
@@ -413,7 +422,7 @@ describe("the tallest obstruction in the sun's way", () => {
     );
     const mask = sunDirectionMask([path], horizon.binCount, grid.stepMinutes);
     expect(tallestObstruction(horizon)).toMatchObject({ elevationDeg: 60 });
-    const inTheWay = tallestObstruction(horizon, mask)!;
+    const inTheWay = present(tallestObstruction(horizon, mask));
     expect(inTheWay).toMatchObject({ elevationDeg: 31, distanceM: 15, kind: "building" });
     expect(inTheWay.azimuthDeg).toBeCloseTo(200.25, 5);
     expect(obstructionPhrase(inTheWay)).toBe(
@@ -427,7 +436,7 @@ describe("the tallest obstruction in the sun's way", () => {
       () => -2,
       2400,
     );
-    expect(obstructionPhrase(tallestObstruction(ridge)!)).toBe(
+    expect(obstructionPhrase(present(tallestObstruction(ridge)))).toBe(
       "a hill to the WSW reaching 9\u00b0 up, 2.4 km away",
     );
     expect(tallestObstruction(syntheticHorizon(() => 0))).toBeNull();

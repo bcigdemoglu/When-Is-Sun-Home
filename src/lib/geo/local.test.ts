@@ -252,7 +252,7 @@ describe("point in polygon", () => {
       [11, 5],
       [-1, -1],
       [9.5, 0.5],
-    ]) {
+    ] satisfies [number, number][]) {
       const expected = pointInRing(x, y, square);
       expect(pointInRing(x, y, open)).toBe(expected);
       expect(pointInRing(x, y, reversed)).toBe(expected);

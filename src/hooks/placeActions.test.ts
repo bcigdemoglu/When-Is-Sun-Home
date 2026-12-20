@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as photon from "@/lib/geocode/photon";
 import { useSettings } from "@/state";
 import {
   REVERSE_GEOCODE_DELAY_MS,
@@ -10,12 +11,19 @@ import {
   pinSpot,
 } from "./placeActions";
 
-const reverseGeocode = vi.hoisted(() => vi.fn());
+const reverseGeocode = vi.hoisted(() => vi.fn<typeof photon.reverseGeocode>());
 vi.mock("@/lib/geocode/photon", () => ({ reverseGeocode }));
 
 const A = { lat: 37.79, lng: -122.43 };
 const B = { lat: 37.8, lng: -122.44 };
 const place = () => useSettings.getState().place;
+
+/** The arguments of the first reverse lookup; fails the test if none was made. */
+function firstLookup(): Parameters<typeof photon.reverseGeocode> {
+  const call = reverseGeocode.mock.calls[0];
+  if (call === undefined) throw new Error("no reverse lookup was made");
+  return call;
+}
 
 /** Let the debounce elapse and the lookup's promise chain settle. */
 async function settle() {
@@ -48,7 +56,7 @@ describe("pinSpot", () => {
     pinSpot(A);
     await settle();
     expect(reverseGeocode).toHaveBeenCalledTimes(1);
-    expect(reverseGeocode.mock.calls[0][0]).toMatchObject(A);
+    expect(firstLookup()[0]).toMatchObject(A);
     expect(place()).toEqual({ ...A, name: "2550 Pacific Avenue" });
   });
 
@@ -59,43 +67,41 @@ describe("pinSpot", () => {
     pinSpot(B);
     await settle();
     expect(reverseGeocode).toHaveBeenCalledTimes(1);
-    expect(reverseGeocode.mock.calls[0][0]).toMatchObject(B);
+    expect(firstLookup()[0]).toMatchObject(B);
     expect(place()).toEqual({ ...B, name: "Somewhere" });
   });
 
   it("ignores an answer that arrives after the pin moved on", async () => {
-    let resolveFirst: (name: string) => void = () => {};
-    reverseGeocode.mockImplementationOnce(
-      () => new Promise<string>((resolve) => (resolveFirst = resolve)),
-    );
+    const first = Promise.withResolvers<string>();
+    reverseGeocode.mockImplementationOnce(() => first.promise);
     reverseGeocode.mockResolvedValue(null);
     pinSpot(A);
     await settle(); // first lookup is now in flight
     pinSpot(B);
-    resolveFirst("Label for A");
+    first.resolve("Label for A");
     await settle();
     expect(place()).toEqual(B);
   });
 
   it("aborts the lookup in flight when the pin moves", async () => {
-    reverseGeocode.mockImplementation(() => new Promise(() => {}));
+    // A lookup that never answers.
+    reverseGeocode.mockImplementation(() => Promise.withResolvers<string>().promise);
     pinSpot(A);
     await settle();
-    const signal: AbortSignal = reverseGeocode.mock.calls[0][1].signal;
+    const signal = firstLookup()[1]?.signal;
+    if (signal === undefined) throw new Error("the lookup was made without a signal");
     expect(signal.aborted).toBe(false);
     pinSpot(B);
     expect(signal.aborted).toBe(true);
   });
 
   it("does not overwrite a name set in the meantime (a search result at the same spot)", async () => {
-    let resolveLookup: (name: string) => void = () => {};
-    reverseGeocode.mockImplementationOnce(
-      () => new Promise<string>((resolve) => (resolveLookup = resolve)),
-    );
+    const lookup = Promise.withResolvers<string>();
+    reverseGeocode.mockImplementationOnce(() => lookup.promise);
     pinSpot(A);
     await settle();
     useSettings.getState().setPlace({ ...A, name: "Chosen name" });
-    resolveLookup("Looked-up name");
+    lookup.resolve("Looked-up name");
     await settle();
     expect(place()).toEqual({ ...A, name: "Chosen name" });
   });

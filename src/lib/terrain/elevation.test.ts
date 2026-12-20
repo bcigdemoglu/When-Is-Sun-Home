@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { real } from "@/lib/geo/testing";
 import type { ElevationGrid } from "@/lib/types";
 
+import { at } from "@/lib/arrays";
 import { elevationAt, elevationGridFrom, gridContains, terrainElevationAt } from "./elevation";
 
 const ORIGIN = { lat: 37.79, lng: -122.43 };
@@ -117,7 +118,7 @@ describe("elevationAt", () => {
         const col = Math.min(18, Math.floor(x / 5));
         const row = Math.min(18, Math.floor(y / 5));
         const corners = [0, 1].flatMap((dr) =>
-          [0, 1].map((dc) => bumpy.data[(row + dr) * 20 + col + dc]),
+          [0, 1].map((dc) => at(bumpy.data, (row + dr) * 20 + col + dc)),
         );
         const value = elevationAt(bumpy, x, y);
         expect(value).toBeGreaterThanOrEqual(Math.min(...corners) - 1e-9);

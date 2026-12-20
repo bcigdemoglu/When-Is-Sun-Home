@@ -107,14 +107,20 @@ interface SharedView {
 
 /** The place a link pins, with its viewpoint and summary; null if it pins none. */
 function sharedView(params: URLSearchParams, now?: Date): SharedView | null {
-  const patch = searchParamsToSettings(params, { now });
+  const options = now === undefined ? {} : { now };
+  const patch = searchParamsToSettings(params, options);
   if (!patch.place) return null;
   const settings = overlayUrlSettings(DEFAULT_SETTINGS, patch);
-  if (!settings.place) return null;
+  const linked = settings.place;
+  if (!linked) return null;
   return {
     settings,
-    place: settings.place,
-    summary: searchParamsToSummary(params, { now }),
+    place: {
+      lat: linked.lat,
+      lng: linked.lng,
+      ...(linked.name !== undefined ? { name: linked.name } : {}),
+    },
+    summary: searchParamsToSummary(params, options),
   };
 }
 
@@ -194,7 +200,7 @@ export function shareMetadataFromParams(params: URLSearchParams, now?: Date): Sh
     }
     const average = formatSunHours(summary.avgSunHoursPerDay);
     const range = bestWorstLine(summary, ", ");
-    const answer = `${average} of direct sun on an average day${range ? ` (${range})` : ""}`;
+    const answer = `${average} of direct sun on an average day${range !== null && range !== "" ? ` (${range})` : ""}`;
     return {
       title: `${name}: ${average} of direct sun a day · ${SITE_NAME}`,
       description: `${answer}. ${percent}. A clear-sky estimate from building and terrain data. Open the link for the full year, hour by hour.`,

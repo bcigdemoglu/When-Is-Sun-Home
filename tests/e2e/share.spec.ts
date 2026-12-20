@@ -5,6 +5,7 @@
  */
 import { FIXTURE_PIN, FIXTURE_QUERY, MOCK_ADDRESS, SUMMER_NOON, expect, test } from "./fixtures";
 import { stubClipboard, stubNativeShare } from "./pages/share";
+import { nth } from "./helpers/present";
 
 const PIN = `lat=${FIXTURE_PIN.lat}&lng=${FIXTURE_PIN.lng}`;
 
@@ -144,7 +145,7 @@ test.describe("Share", () => {
 
     await share.button.tap();
     await expect.poll(() => share.shared()).toHaveLength(1);
-    const [shared] = await share.shared();
+    const shared = nth(await share.shared(), 0);
     expect(shared.title).toBe("Elm St backyard: 6.4 h of direct sun a day");
     expect(shared.text).toBe(
       "Elm St backyard: 6.4 h of direct sun on an average day (12.6 h in July, none in January). See the full year:",
@@ -280,7 +281,7 @@ test.describe("Share", () => {
     expect(link.searchParams.has("n")).toBe(false);
     expect([...link.searchParams.keys()]).toEqual(["lat", "lng", "d", "t", "s"]);
     if (isPhone) {
-      const [shared] = await share.shared();
+      const shared = nth(await share.shared(), 0);
       expect(shared.title).toBe("This spot: 6.4 h of direct sun a day");
       expect(shared.text).not.toContain("37.79");
     }

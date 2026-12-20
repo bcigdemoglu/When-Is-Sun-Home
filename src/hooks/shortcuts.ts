@@ -59,12 +59,13 @@ const OVERLAY_SELECTORS = [
  * person is busy with what is in front, wherever the focus happens to be.
  */
 export function overlayIsOpen(root: ParentNode | null | undefined): boolean {
-  if (!root || typeof root.querySelector !== "function") return false;
+  if (root === null || root === undefined) return false;
   for (const selector of OVERLAY_SELECTORS) {
     try {
       if (root.querySelector(selector) !== null) return true;
     } catch {
-      // An engine without `:popover-open` has no popovers to find either.
+      // An engine without `:popover-open` has no popovers to find either (and
+      // a root that cannot be searched at all has no overlays in it).
     }
   }
   return false;
@@ -72,18 +73,18 @@ export function overlayIsOpen(root: ParentNode | null | undefined): boolean {
 
 /** True when the focused element handles arrow keys / typing itself. */
 export function usesKeysItself(target: EventTarget | null): boolean {
-  if (!target || typeof (target as Element).closest !== "function") return false;
-  return (target as Element).closest(OWN_KEYS_SELECTOR) !== null;
+  if (!(target instanceof Element)) return false;
+  return target.closest(OWN_KEYS_SELECTOR) !== null;
 }
 
 export function shortcutFor(press: KeyPress, focusUsesKeys: boolean): ShortcutAction | null {
-  if (press.defaultPrevented || focusUsesKeys) return null;
-  if (press.ctrlKey || press.metaKey || press.altKey) return null;
+  if (press.defaultPrevented === true || focusUsesKeys) return null;
+  if (press.ctrlKey === true || press.metaKey === true || press.altKey === true) return null;
   switch (press.key) {
     case "ArrowLeft":
-      return { type: "time", deltaMinutes: press.shiftKey ? -60 : -5 };
+      return { type: "time", deltaMinutes: press.shiftKey === true ? -60 : -5 };
     case "ArrowRight":
-      return { type: "time", deltaMinutes: press.shiftKey ? 60 : 5 };
+      return { type: "time", deltaMinutes: press.shiftKey === true ? 60 : 5 };
     case "/":
       return { type: "focus-search" };
     default:

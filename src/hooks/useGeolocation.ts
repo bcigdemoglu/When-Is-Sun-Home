@@ -48,8 +48,8 @@ interface NavigatorLike {
 }
 
 export function detectLocationPlatform(nav?: NavigatorLike | null): LocationPlatform {
-  const source = nav ?? (typeof navigator === "undefined" ? null : (navigator as NavigatorLike));
-  if (!source) return "desktop";
+  const source: NavigatorLike | null = nav ?? (typeof navigator === "undefined" ? null : navigator);
+  if (source === null) return "desktop";
   const ua = source.userAgent ?? "";
   // iPadOS introduces itself as a Mac; a Mac with a touch screen does not exist.
   const isIos =
@@ -63,14 +63,14 @@ export function detectLocationPlatform(nav?: NavigatorLike | null): LocationPlat
     // Real Safari says "Version/x … Safari/y"; web views inside apps leave that out
     // or add their own name.
     const inApp =
-      !/Safari\//.test(ua) ||
-      !/Version\//.test(ua) ||
+      !ua.includes("Safari/") ||
+      !ua.includes("Version/") ||
       /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|WhatsApp|Snapchat|Twitter|LinkedInApp|GSA\//.test(
         ua,
       );
     return inApp ? "ios-in-app" : "ios-safari";
   }
-  if (source.userAgentData?.platform === "Android" || /Android/.test(ua)) return "android";
+  if (source.userAgentData?.platform === "Android" || ua.includes("Android")) return "android";
   return "desktop";
 }
 
@@ -143,9 +143,9 @@ export function useGeolocation(
   options: GeolocationOptions = {},
 ): {
   state: GeolocationState;
-  locate(): void;
+  locate: () => void;
   /** Forget an error or warning (e.g. once the person has moved on). */
-  clear(): void;
+  clear: () => void;
 } {
   const [state, setState] = useState<GeolocationState>({ status: "idle" });
   /** Counts requests; an answer is only valid for the request that is still current. */
@@ -158,15 +158,19 @@ export function useGeolocation(
     [],
   );
 
-  const fail = (problem: GeolocationProblem) =>
+  const fail = (problem: GeolocationProblem) => {
     setState({
       status: "error",
       problem,
       message: geolocationMessage(problem, detectLocationPlatform()),
     });
+  };
 
   const locate = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
+    // Typed as always there, but old engines and some embedders leave it out.
+    const geolocation: Geolocation | undefined =
+      typeof navigator === "undefined" ? undefined : navigator.geolocation;
+    if (geolocation === undefined) {
       fail("unsupported");
       return;
     }
@@ -175,7 +179,7 @@ export function useGeolocation(
     const context = getContext ? getContext() : undefined;
     const current = () => request.current === id;
     try {
-      navigator.geolocation.getCurrentPosition(
+      geolocation.getCurrentPosition(
         (position) => {
           if (!current()) return;
           if (getContext && getContext() !== context) {

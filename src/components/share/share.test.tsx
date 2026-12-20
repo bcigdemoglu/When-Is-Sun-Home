@@ -3,6 +3,7 @@ import { render } from "@testing-library/react";
 import fc from "fast-check";
 import { encode } from "uqr";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { nth } from "@/components/app/testing";
 import type { Observer, Place, PlaceSummary } from "@/lib/types";
 import { DEFAULT_SETTINGS, type Settings } from "@/state/schema";
 import { searchParamsToSettings, searchParamsToSummary } from "@/state/urlCodec";
@@ -18,6 +19,7 @@ import { placePopover } from "./popoverPosition";
 import { QrCode } from "./QrCode";
 import { canShareNatively, copyText, isAbortError } from "./shareActions";
 import { isLiveView, shareLink, sharedSettings, viewedDateTime } from "./shareLink";
+import { focusedAs } from "@/test/dom";
 
 const PLACE: Place = { lat: 37.7912, lng: -122.4301, name: "2550 Pacific Ave, San Francisco" };
 const SUMMARY: PlaceSummary = {
@@ -85,7 +87,7 @@ describe("describe", () => {
       worstMonth: 0,
     };
     expect(bestWorstLine(zeroWinter)).toBe("6.0 h in July · none in January");
-    const flat = { ...SUMMARY, monthlySunHours: Array(12).fill(3) as number[], worstMonth: 8 };
+    const flat = { ...SUMMARY, monthlySunHours: Array<number>(12).fill(3), worstMonth: 8 };
     expect(bestWorstLine(flat)).toBeNull();
   });
 });
@@ -306,7 +308,8 @@ describe("QrCode", () => {
     const drawn = data.map((row) => row.map(() => false));
     const path = svg?.querySelector("path")?.getAttribute("d") ?? "";
     for (const [, x, y, w] of path.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) {
-      for (let col = Number(x); col < Number(x) + Number(w); col++) drawn[Number(y)][col] = true;
+      const row = nth(drawn, Number(y));
+      for (let col = Number(x); col < Number(x) + Number(w); col++) row[col] = true;
     }
     expect(drawn).toEqual(data);
   });
@@ -331,7 +334,7 @@ describe("LinkPreviewCard", () => {
       avgSunHoursPerDay: 0,
       sunFraction: 0,
       totalSunHours: 0,
-      monthlySunHours: Array(12).fill(0) as number[],
+      monthlySunHours: Array<number>(12).fill(0),
       bestMonth: 0,
       worstMonth: 0,
     };
@@ -362,14 +365,28 @@ describe("LinkPreviewCard", () => {
 describe("shareActions", () => {
   const define = (key: string, value: unknown) =>
     Object.defineProperty(navigator, key, { configurable: true, value });
+  /** A media query list that answers `matches` and does nothing else. */
+  const mediaList = (media: string, matches: boolean): MediaQueryList =>
+    Object.assign(new EventTarget(), {
+      media,
+      matches,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    });
   const pointer = (coarse: boolean) => {
-    window.matchMedia = ((query: string) => ({
-      matches: query.includes("pointer: coarse") && coarse,
-    })) as unknown as typeof window.matchMedia;
+    window.matchMedia = (query: string) =>
+      mediaList(query, query.includes("pointer: coarse") && coarse);
   };
+  /** As in a browser that has no such property at all. */
+  const remove = (target: object, key: string) =>
+    Object.defineProperty(target, key, { configurable: true, writable: true, value: undefined });
 
   test("canShareNatively needs the Web Share API and a touch-first device", () => {
-    define("share", async () => {});
+    define(
+      "share",
+      vi.fn(() => Promise.resolve()),
+    );
     pointer(true);
     expect(canShareNatively()).toBe(true);
     pointer(false);
@@ -380,17 +397,20 @@ describe("shareActions", () => {
   });
 
   test("canShareNatively respects canShare and survives a missing matchMedia", () => {
-    define("share", async () => {});
+    define(
+      "share",
+      vi.fn(() => Promise.resolve()),
+    );
     pointer(true);
     define("canShare", (data: ShareData) => data.url !== "nope");
     expect(canShareNatively({ url: "https://x.example" })).toBe(true);
     expect(canShareNatively({ url: "nope" })).toBe(false);
     define("canShare", undefined);
-    (window as { matchMedia?: unknown }).matchMedia = undefined;
+    remove(window, "matchMedia");
     expect(canShareNatively()).toBe(false);
-    window.matchMedia = (() => {
+    window.matchMedia = () => {
       throw new Error("boom");
-    }) as unknown as typeof window.matchMedia;
+    };
     expect(canShareNatively()).toBe(false);
   });
 
@@ -405,20 +425,21 @@ describe("shareActions", () => {
   test("copyText: Clipboard API first", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     define("clipboard", { writeText });
-    document.execCommand = vi.fn() as unknown as typeof document.execCommand;
+    const execCommand = vi.fn();
+    document.execCommand = execCommand;
     await expect(copyText("hello")).resolves.toBe(true);
     expect(writeText).toHaveBeenCalledWith("hello");
-    expect(document.execCommand).not.toHaveBeenCalled();
+    expect(execCommand).not.toHaveBeenCalled();
   });
 
   test("copyText: falls back to a selected, hidden textarea and cleans up", async () => {
     define("clipboard", { writeText: vi.fn().mockRejectedValue(new Error("denied")) });
     let seen: { value: string; start: number | null; end: number | null } | null = null;
     document.execCommand = vi.fn(() => {
-      const area = document.activeElement as HTMLTextAreaElement;
+      const area = focusedAs(HTMLTextAreaElement);
       seen = { value: area.value, start: area.selectionStart, end: area.selectionEnd };
       return true;
-    }) as unknown as typeof document.execCommand;
+    });
     const before = document.createElement("button");
     document.body.appendChild(before);
     before.focus();
@@ -432,14 +453,14 @@ describe("shareActions", () => {
 
   test("copyText: resolves false, never rejects, when nothing works", async () => {
     define("clipboard", undefined);
-    document.execCommand = vi.fn(() => false) as unknown as typeof document.execCommand;
+    document.execCommand = vi.fn(() => false);
     await expect(copyText("x")).resolves.toBe(false);
     document.execCommand = vi.fn(() => {
       throw new Error("boom");
-    }) as unknown as typeof document.execCommand;
+    });
     await expect(copyText("x")).resolves.toBe(false);
     expect(document.querySelector("textarea")).toBeNull();
-    (document as { execCommand?: unknown }).execCommand = undefined;
+    remove(document, "execCommand");
     await expect(copyText("x")).resolves.toBe(false);
   });
 });

@@ -4,9 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BottomSheet, type BottomSheetHandle, type SheetContent } from "./BottomSheet";
+import { defined } from "./testing";
 
 // jsdom does no layout: give the scroller and the header the sizes a phone would.
-const SIZES: Record<string, number> = { "sheet-scroller": 780, "sheet-handle": 28, header: 144 };
+const SIZES = { "sheet-scroller": 780, "sheet-handle": 28, header: 144 } as const;
 let restore: (() => void)[] = [];
 
 beforeEach(() => {
@@ -16,7 +17,7 @@ beforeEach(() => {
       configurable: true,
       get(this: HTMLElement) {
         for (const [name, size] of Object.entries(SIZES)) {
-          if (this.classList.contains(name) || this.dataset.testid === name) return size;
+          if (this.classList.contains(name) || this.dataset["testid"] === name) return size;
         }
         return this.querySelector("[data-testid='header']") &&
           !this.classList.contains("sheet") &&
@@ -36,7 +37,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  restore.forEach((undo) => undo());
+  restore.forEach((undo) => {
+    undo();
+  });
   restore = [];
 });
 
@@ -80,13 +83,17 @@ function setup(overrides: Partial<SheetContent> | null = {}) {
   const view = render(
     <Stage sheet={sheet} handle={ref} onSettle={onSettle} onPeekChange={onPeekChange} />,
   );
-  const scroller = view.container.querySelector<HTMLDivElement>(".sheet-scroller")!;
+  const scroller = defined(
+    view.container.querySelector<HTMLDivElement>(".sheet-scroller"),
+    "the scroller",
+  );
   const scrollTo = vi.fn();
-  scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo;
-  const show = (next: SheetContent | null) =>
+  scroller.scrollTo = scrollTo;
+  const show = (next: SheetContent | null) => {
     view.rerender(
       <Stage sheet={next} handle={ref} onSettle={onSettle} onPeekChange={onPeekChange} />,
     );
+  };
   return { ref, onSettle, onPeekChange, scroller, scrollTo, show, view };
 }
 
@@ -94,7 +101,9 @@ function setup(overrides: Partial<SheetContent> | null = {}) {
 function pointerEventsNoneOn(element: Element): string[] {
   const found: string[] = [];
   for (let node: Element | null = element; node; node = node.parentElement) {
-    const inline = (node as HTMLElement).style?.pointerEvents === "none";
+    const inline =
+      (node instanceof HTMLElement || node instanceof SVGElement) &&
+      node.style.pointerEvents === "none";
     const byClass = /(^|\s)pointer-events-none(\s|$)/.test(node.getAttribute("class") ?? "");
     if (inline || byClass) found.push(node.outerHTML.slice(0, 80));
   }
@@ -115,8 +124,8 @@ describe("BottomSheet", () => {
     expect(scroller.style.getPropertyValue("--sheet-peek")).toBe("172px");
     expect(scroller.style.getPropertyValue("--sheet-half")).toBe("390px");
     expect(scroller.style.getPropertyValue("--sheet-gap")).toBe("76px");
-    expect(scroller.dataset.detent).toBe("peek");
-    expect(scroller.dataset.sheet).toBe("place");
+    expect(scroller.dataset["detent"]).toBe("peek");
+    expect(scroller.dataset["sheet"]).toBe("place");
     expect(onPeekChange).toHaveBeenLastCalledWith(172);
   });
 
@@ -146,20 +155,20 @@ describe("BottomSheet", () => {
   it("follows the scroll position: detent, handle label and hidden buttons at full", () => {
     vi.useFakeTimers();
     const { scroller, onSettle } = setup({ fabs: <button type="button">Locate</button> });
-    expect(scroller.dataset.covering).toBeUndefined();
+    expect(scroller.dataset["covering"]).toBeUndefined();
     act(() => {
       scroller.scrollTop = 900; // well into the content
       scroller.dispatchEvent(new Event("scroll"));
       vi.advanceTimersByTime(200);
     });
-    expect(scroller.dataset.detent).toBe("full");
+    expect(scroller.dataset["detent"]).toBe("full");
     // The strip behind the search pill turns solid (`.sheet-topbar`).
-    expect(scroller.dataset.covering).toBe("");
+    expect(scroller.dataset["covering"]).toBe("");
     expect(onSettle).toHaveBeenLastCalledWith(780 - 76, "full");
     expect(
       screen.getByRole("button", { name: "Collapse the sheet to show the map" }),
     ).toHaveAttribute("aria-expanded", "true");
-    const fabs = scroller.querySelector(".sheet-fabs")!;
+    const fabs = defined(scroller.querySelector(".sheet-fabs"), "the buttons on the map");
     expect(fabs).toHaveAttribute("inert");
     expect(fabs).toHaveClass("sheet-fabs-away");
   });
@@ -178,14 +187,12 @@ describe("BottomSheet", () => {
       const map = screen.getByTestId("map");
       expect(scroller.contains(map)).toBe(true);
       expect(scroller.firstElementChild).toHaveClass("sheet-map");
-      expect(scroller.firstElementChild!.contains(map)).toBe(true);
+      const first = defined(scroller.firstElementChild, "a first child");
+      expect(first.contains(map)).toBe(true);
       // … and the sheet after it, in the same scroller.
       const sheet = screen.getByRole("region", { name: "Sun report" });
       expect(sheet.parentElement).toBe(scroller);
-      expect(
-        scroller.firstElementChild!.compareDocumentPosition(sheet) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
+      expect(first.compareDocumentPosition(sheet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it("has no pointer-events: none on the scroller, around it, or on the way to the sheet or the map", () => {
@@ -230,8 +237,7 @@ describe("BottomSheet", () => {
       });
       expect(scrollTo).not.toHaveBeenCalled();
       act(() => {
-        const end = new Event("touchend") as Event & { touches: unknown[] };
-        end.touches = [];
+        const end = Object.assign(new Event("touchend"), { touches: [] });
         scroller.dispatchEvent(end);
         vi.advanceTimersByTime(1000);
       });
@@ -254,7 +260,7 @@ describe("BottomSheet", () => {
       expect(screen.getByTestId("map")).toBeInTheDocument();
       expect(screen.queryByRole("region")).toBeNull();
       expect(scroller.children).toHaveLength(1);
-      expect(scroller.dataset.detent).toBeUndefined();
+      expect(scroller.dataset["detent"]).toBeUndefined();
       expect(onSettle).not.toHaveBeenCalled();
       expect(onPeekChange).not.toHaveBeenCalled();
     });
@@ -284,12 +290,12 @@ describe("BottomSheet", () => {
         scroller.dispatchEvent(new Event("scroll"));
         vi.advanceTimersByTime(200);
       });
-      expect(scroller.dataset.detent).toBe("full");
+      expect(scroller.dataset["detent"]).toBe("full");
       show(SHEET);
       expect(scroller.scrollTop).toBe(0);
-      expect(scroller.dataset.detent).toBe("peek");
-      expect(scroller.dataset.covering).toBeUndefined();
-      expect(scroller.dataset.sheet).toBe("place");
+      expect(scroller.dataset["detent"]).toBe("peek");
+      expect(scroller.dataset["covering"]).toBeUndefined();
+      expect(scroller.dataset["sheet"]).toBe("place");
     });
   });
 });

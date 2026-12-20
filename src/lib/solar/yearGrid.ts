@@ -25,6 +25,16 @@ const SOLAR_PARALLAX_DEG = 8.794 / 3600;
 /** Ephemeris nodes kept before / after the calendar year (zones reach ±14 h). */
 const NODE_MARGIN_DAYS = 2;
 
+/**
+ * Element `i` of an array. `i` must be in bounds, and a broken invariant
+ * throws rather than turning into NaN sun positions. Allocates nothing.
+ */
+function at(values: ArrayLike<number>, i: number): number {
+  const value = values[i];
+  if (value === undefined) throw new RangeError(`No element ${i} in an array of ${values.length}`);
+  return value;
+}
+
 function assertSpec(spec: YearGridSpec): void {
   const { year, stepMinutes } = spec;
   if (!Number.isInteger(year)) throw new RangeError(`year must be an integer, got ${year}`);
@@ -93,9 +103,9 @@ export function computeSunYearGrid(place: LatLng, spec: YearGridSpec): SunYearGr
     // through the same wall-clock times (e.g. Havana's 01:00 → 00:00 fall-back).
     let dayOffsetMs = NaN;
     for (let i = 0; i <= lastSegment; i++) {
-      const offsetMs = offsetsMin[i] * MS_PER_MINUTE;
-      const endMs = i === lastSegment ? Infinity : startsMs[i + 1];
-      if (firstLocalMs - offsetMs >= startsMs[i] && firstLocalMs - offsetMs < endMs) {
+      const offsetMs = at(offsetsMin, i) * MS_PER_MINUTE;
+      const endMs = i === lastSegment ? Infinity : at(startsMs, i + 1);
+      if (firstLocalMs - offsetMs >= at(startsMs, i) && firstLocalMs - offsetMs < endMs) {
         if (lastLocalMs - offsetMs < endMs) dayOffsetMs = offsetMs;
         break;
       }
@@ -122,13 +132,15 @@ export function computeSunYearGrid(place: LatLng, spec: YearGridSpec): SunYearGr
       const f = sinceFirstNode - node;
       // (sin δ, cos δ) interpolated along the chord is slightly shorter than a
       // unit vector; rescale it, or the error is magnified near the zenith.
-      const chordSin = nodeSinDec[node] + f * (nodeSinDec[node + 1] - nodeSinDec[node]);
-      const chordCos = nodeCosDec[node] + f * (nodeCosDec[node + 1] - nodeCosDec[node]);
+      const sin0 = at(nodeSinDec, node);
+      const cos0 = at(nodeCosDec, node);
+      const equation0 = at(nodeEquationDeg, node);
+      const chordSin = sin0 + f * (at(nodeSinDec, node + 1) - sin0);
+      const chordCos = cos0 + f * (at(nodeCosDec, node + 1) - cos0);
       const norm = 1 / Math.sqrt(chordSin * chordSin + chordCos * chordCos);
       const sinDec = chordSin * norm;
       const cosDec = chordCos * norm;
-      const equationDeg =
-        nodeEquationDeg[node] + f * (nodeEquationDeg[node + 1] - nodeEquationDeg[node]);
+      const equationDeg = equation0 + f * (at(nodeEquationDeg, node + 1) - equation0);
 
       // Local hour angle, then the same horizontal coordinates as sunPositionAt.
       const hourAngle = RAD * (180 + 360 * f + equationDeg + place.lng);

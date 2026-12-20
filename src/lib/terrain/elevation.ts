@@ -43,6 +43,14 @@ export function elevationAt(grid: ElevationGrid, x: number, y: number): number {
   const southEast = data[row * width + colEast];
   const northWest = data[rowNorth * width + col];
   const northEast = data[rowNorth * width + colEast];
+  if (
+    southWest === undefined ||
+    southEast === undefined ||
+    northWest === undefined ||
+    northEast === undefined
+  ) {
+    throw new RangeError("elevationAt: elevation grid is smaller than its width × height");
+  }
   // Written as "a + (b − a)·f" so that a flat grid returns its value exactly.
   const south = southWest + (southEast - southWest) * fx;
   const north = northWest + (northEast - northWest) * fx;
