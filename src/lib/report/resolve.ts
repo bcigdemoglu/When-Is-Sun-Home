@@ -21,7 +21,7 @@ export type Resolution =
       kind: "place";
       place: Place;
       /** How sure: a listing link matched exactly, typed coordinates, or the geocoder's first answer. */
-      how: "coordinates" | "listing-match" | "best-guess";
+      how: "coordinates" | "listing_match" | "best_guess";
       /** The other answers the geocoder gave, nearest-ranked first. */
       others: PlaceSuggestion[];
     }
@@ -80,7 +80,7 @@ export async function resolvePlaceQuery(
       return {
         kind: "place",
         place: { lat: match.lat, lng: match.lng, name: listing.address },
-        how: "listing-match",
+        how: "listing_match",
         others: [],
       };
     }
@@ -98,7 +98,7 @@ export async function resolvePlaceQuery(
       lng: first.lng,
       ...(first.name !== undefined ? { name: first.name } : {}),
     },
-    how: "best-guess",
+    how: "best_guess",
     others: rest.slice(0, CANDIDATES_MAX - 1),
   };
 }

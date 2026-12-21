@@ -49,11 +49,43 @@ describe("reportRequestFromParams", () => {
   });
 
   it("says what is wrong with a request", () => {
-    expect(reportRequestFromParams(new URLSearchParams("lat=abc"))).toEqual({
-      problem: "no-place",
+    const problemOf = (query: string) => {
+      const read = reportRequestFromParams(
+        new URLSearchParams(query),
+        new Date("2026-12-18T20:00:00Z"),
+      );
+      return isProblem(read) ? read : null;
+    };
+    expect(problemOf("sections=sun")).toEqual({ problem: "no_place" });
+    // Nothing is corrected silently: no report for the pole when the link said 999.
+    for (const place of [
+      "lat=abc&lng=1",
+      "lat=999&lng=0",
+      "lat=45&lng=181",
+      "lat=45",
+      "lat=&lng=1",
+    ]) {
+      expect(problemOf(place), place).toEqual({ problem: "bad_place" });
+    }
+    expect(problemOf("lat=-90&lng=-180")).toBeNull();
+    expect(problemOf("lat=45&lng=1&d=2026-13-45")).toEqual({
+      problem: "bad_date",
+      given: "2026-13-45",
+    });
+    expect(problemOf("lat=45&lng=1&d=2026-02-29")).toEqual({
+      problem: "bad_date",
+      given: "2026-02-29",
+    });
+    expect(problemOf("lat=45&lng=1&t=2599")).toEqual({ problem: "bad_time", given: "2599" });
+    expect(problemOf("lat=45&lng=1&d=2026-06-21&t=0930")).toBeNull();
+    expect(problemOf("lat=45&lng=1&sections=moon")).toEqual({
+      problem: "bad_sections",
+      unknown: ["moon"],
     });
     expect(readParts("sun, Property")).toEqual(new Set(["sun", "property"]));
     expect(readParts("sun,moon")).toEqual({ unknown: ["moon"] });
+    // The JSON's own keys name sections too.
+    expect(readParts("sunHours,sun-hours")).toEqual(new Set(["sun-hours"]));
     expect(readParts(null)).toBeInstanceOf(Set);
   });
 });
@@ -117,12 +149,14 @@ describe("markdown", () => {
   it("lays out every kind of block", () => {
     const text = toMarkdown([
       { kind: "heading", level: 2, text: "Title" },
+      { kind: "quote", text: "In short." },
       { kind: "paragraph", parts: ["See ", { text: "this", href: "https://a.b/?x=1" }] },
+      { kind: "paragraph", parts: [{ text: "odd", href: "https://a.b/x (1)" }] },
       { kind: "facts", rows: [["Label", ["value"]]] },
       { kind: "table", head: ["A", "B"], rows: [["1", "2"]] },
     ]);
     expect(text).toBe(
-      "## Title\n\nSee [this](<https://a.b/?x=1>)\n\n- **Label:** value\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n",
+      "## Title\n\n> In short.\n\nSee [this](https://a.b/?x=1)\n\n[odd](<https://a.b/x (1)>)\n\n- **Label:** value\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n",
     );
   });
 });
@@ -203,7 +237,32 @@ describe("the HTTP rules", () => {
     );
     expect(bad.status).toBe(200);
     expect(bad.headers.get("x-robots-tag")).toBe("noindex, noarchive");
-    expect(await bad.json()).toMatchObject({ status: "error", problem: "bad-parts" });
+    expect(bad.headers.get("link")).toContain('rel="describedby"');
+    expect(await bad.json()).toMatchObject({
+      schema: "when-is-sun-home.report/2",
+      status: "error",
+      problem: "bad_sections",
+      unknown: ["moon"],
+    });
+    // The words, then straight to how to ask: not the site's introduction.
+    const badMd = await (
+      await handleReportRequest(
+        new Request("https://x.test/api/report.md?lat=999&lng=0"),
+        "markdown",
+      )
+    ).text();
+    expect(badMd).toMatch(/^# Not a place\n\n[^\n]+\n\n## For AI agents and scripts\n/);
+    // A bad date is said before any address is looked up (nothing is fetched).
+    const early = await handleReportRequest(
+      new Request("https://x.test/api/report?q=Somewhere+far&d=2026-02-30"),
+      "json",
+    );
+    expect(await early.json()).toMatchObject({ problem: "bad_date", given: "2026-02-30" });
+    const pole = await handleReportRequest(
+      new Request("https://x.test/api/report?lat=999&lng=0"),
+      "json",
+    );
+    expect(await pole.json()).toMatchObject({ status: "error", problem: "bad_place" });
   });
 });
 
@@ -266,7 +325,7 @@ describe("resolvePlaceQuery", () => {
       how: "coordinates",
     });
     const found = await resolvePlaceQuery("2124 NE 36th Ave, Portland", upstream.fetch);
-    expect(found).toMatchObject({ kind: "place", how: "best-guess", place: { lat: 45.5382208 } });
+    expect(found).toMatchObject({ kind: "place", how: "best_guess", place: { lat: 45.5382208 } });
     expect(upstream.asked.every((href) => new URL(href).host === "photon.komoot.io")).toBe(true);
   });
 

@@ -74,10 +74,23 @@ export function SunReport({
   const lat = place.lat;
   const model = useMemo(() => (year ? buildReportModel(year, lat) : null), [year, lat]);
   const hasTerrain = useMemo(() => hasTerrainIn(horizon), [horizon]);
+  // Until the shade of the buildings (and hills) is in, numbers on screen are
+  // provisional: said once for the whole report, to assistive technology and
+  // to programs reading the page, which should wait for "final".
+  const settling =
+    !year ||
+    !day ||
+    buildings.status === "idle" ||
+    buildings.status === "loading" ||
+    terrain === "loading";
 
   return (
     <ReportContext.Provider value={context}>
-      <div className="sun-report @container flex flex-col gap-3 text-ink">
+      <div
+        className="sun-report @container flex flex-col gap-3 text-ink"
+        aria-busy={settling}
+        data-report-state={settling ? "provisional" : "final"}
+      >
         <HatchDefs id={hatchId} />
         <Hero
           year={year}

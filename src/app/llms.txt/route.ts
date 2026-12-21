@@ -7,6 +7,7 @@ export function GET(): Response {
     headers: {
       "content-type": "text/markdown; charset=utf-8",
       "cache-control": "public, max-age=3600, s-maxage=86400",
+      "access-control-allow-origin": "*",
     },
   });
 }

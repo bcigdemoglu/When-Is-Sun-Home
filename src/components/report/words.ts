@@ -284,10 +284,14 @@ export function aboutPoints(inputs: AboutInputs): { lead: string; text: string }
         inputs.stepMinutes !== null && inputs.stepMinutes !== 0
           ? `, sampled every ${inputs.stepMinutes} minutes across the year`
           : ""
-      }.`,
+      }. ${SUNRISE_CONVENTION}`,
     },
   ];
 }
+
+/** How sunrise and sunset are counted (the engine's one convention: `lib/solar/position.ts`). */
+export const SUNRISE_CONVENTION =
+  "Sunrise and sunset are when the centre of the sun crosses the horizon, without the bending of light by the air, so an almanac's sunrise is a few minutes earlier and its sunset a few minutes later.";
 
 /** The credit the data sources require, as text and links (the card and the agent report both show it). */
 export const DATA_ATTRIBUTION: readonly (string | { text: string; href: string })[] = [

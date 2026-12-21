@@ -348,11 +348,18 @@ describe("skyline silhouette", () => {
     ]);
     expect(sectors[4]).toEqual({
       label: "S",
+      centreDeg: 180,
       maxElevationDeg: 30,
       distanceM: 55,
       kind: "building",
     });
-    expect(sectors[0]).toEqual({ label: "N", maxElevationDeg: 0, distanceM: 0, kind: null });
+    expect(sectors[0]).toEqual({
+      label: "N",
+      centreDeg: 0,
+      maxElevationDeg: 0,
+      distanceM: 0,
+      kind: null,
+    });
   });
 });
 

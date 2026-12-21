@@ -22,6 +22,8 @@ export type Inline = string | { text: string; href: string };
 export type Block =
   | { kind: "heading"; level: 1 | 2 | 3; text: string }
   | { kind: "paragraph"; parts: Inline[] }
+  /** A short summary set apart: markdown's `>`. */
+  | { kind: "quote"; text: string }
   | { kind: "list"; items: Inline[][] }
   | { kind: "table"; head: string[]; rows: string[][] }
   | { kind: "facts"; rows: [string, Inline[]][] };
@@ -32,9 +34,23 @@ export interface DocumentOptions {
 
 export interface Lookup {
   query: string;
-  how: "coordinates" | "listing-match" | "best-guess";
+  /**
+   * How the place was found: typed coordinates, a listing link whose address
+   * matched a result exactly, or the address lookup's first match (not
+   * checked against the query: see `note` and `others`).
+   */
+  how: "coordinates" | "listing_match" | "best_guess";
+  /** What to know about the match, said before anything else; null when nothing. */
+  note: string | null;
   others: { label: string; url: string }[];
   attribution: string;
+}
+
+/** The lookup's `note`: a first match is named as such, with what to do if it is not the place. */
+export function lookupNote(lookup: Pick<Lookup, "query" | "how">, name: string): string | null {
+  return lookup.how === "best_guess"
+    ? `Looked up “${normalizeQuery(lookup.query)}”: this report is for the first match, ${name}. If that is not the place meant, see the other matches below or pass lat and lng.`
+    : null;
 }
 
 const h = (level: 1 | 2 | 3, text: string): Block => ({ kind: "heading", level, text });
@@ -87,14 +103,9 @@ export function reportDocument(
   const { place, request, links } = report;
   const name = place.name;
   const blocks: Block[] = [h(1, `${name}: when is the sun home?`)];
-  if (lookup?.how === "best-guess") {
-    // Said before anything else: the report is for the lookup's FIRST match.
-    blocks.push(
-      p(
-        `Looked up “${normalizeQuery(lookup.query)}”: this report is for the first match, ${name}. If that is not the place meant, see the other matches below or pass lat and lng.`,
-      ),
-    );
-  }
+  // Said before anything else: the report is for the lookup's FIRST match.
+  const note = lookup?.note ?? null;
+  if (note !== null) blocks.push(p(note));
   blocks.push(p(report.answer));
 
   blocks.push(
@@ -117,7 +128,7 @@ export function reportDocument(
   if (lookup) {
     blocks.push(
       p(
-        lookup.how === "listing-match" ? `The listing link's address matched this spot. ` : "",
+        lookup.how === "listing_match" ? `The listing link's address matched this spot. ` : "",
         lookup.attribution,
       ),
     );
@@ -382,7 +393,7 @@ export function reportDocument(
       if ("none" in property.cases) blocks.push(p(property.cases.none));
       else {
         blocks.push(list(property.cases.cases.map((entry) => permitItem(entry, page))));
-        if (property.cases.descriptions === "on request" && !page) {
+        if (property.cases.descriptions === "on_request" && !page) {
           blocks.push(
             p(
               "The city's descriptions of these cases can name people, so they are left out; ",
@@ -547,9 +558,17 @@ function inline(parts: Inline[]): string {
     .map((part) =>
       typeof part === "string"
         ? escapeMarkdown(part)
-        : `[${escapeMarkdown(part.text)}](<${part.href}>)`,
+        : `[${escapeMarkdown(part.text)}](${linkDestination(part.href)})`,
     )
     .join("");
+}
+
+/**
+ * A link's destination: bare, as most readers expect, unless the address has
+ * characters that would end it early (then in CommonMark's angle brackets).
+ */
+function linkDestination(href: string): string {
+  return /[\s()<>]/.test(href) ? `<${href.replace(/[<>]/g, encodeURIComponent)}>` : href;
 }
 
 export function toMarkdown(blocks: Block[]): string {
@@ -561,6 +580,9 @@ export function toMarkdown(blocks: Block[]): string {
         break;
       case "paragraph":
         out.push(inline(block.parts));
+        break;
+      case "quote":
+        out.push(`> ${escapeMarkdown(block.text)}`);
         break;
       case "list":
         out.push(block.items.map((item) => `- ${inline(item)}`).join("\n"));

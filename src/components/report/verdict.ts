@@ -212,8 +212,8 @@ export interface Verdict {
   text: string;
 }
 
-/** Sunrise / sunset count as reached when direct sun comes within this of them. */
-const HORIZON_SLACK_MINUTES = 25;
+/** Sunrise / sunset count as reached when direct sun comes within this of them (beyond it, the clock time is said). */
+const HORIZON_SLACK_MINUTES = 10;
 /** Below this share of the first-to-last span, the sun comes "on and off". */
 const PATCHY_COVERAGE = 0.7;
 

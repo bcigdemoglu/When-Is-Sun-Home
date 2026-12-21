@@ -340,8 +340,9 @@ export interface PlaceSummary {
   monthlySunHours: number[];
   /** Mean daylight per day for each month, hours. 12 entries. */
   monthlyDaylightHours: number[];
-  /** Month (0..11) with the most / least direct sun per day. */
+  /** Month with the most direct sun per day: 0 = January … 11 = December. */
   bestMonth: number;
+  /** Month with the least direct sun per day: 0 = January … 11 = December. */
   worstMonth: number;
 }
 

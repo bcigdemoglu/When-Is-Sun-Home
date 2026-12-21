@@ -5,8 +5,8 @@
  * link, the guide. A browser's navigation gets the app alone, with no work
  * done here (its first paint is not held back by a report).
  */
-import { reportDocument, type Block, type Lookup } from "./document";
-import { guideBlocks } from "./guide";
+import { lookupNote, reportDocument, type Block, type Lookup } from "./document";
+import { guideBlocks, guideHowTo } from "./guide";
 import { loadPlaceReport, SITE_ORIGIN } from "./load";
 import { GEOCODER_ATTRIBUTION, resolvePlaceQuery } from "./resolve";
 import { isProblem, reportRequestFromParams } from "./request";
@@ -74,14 +74,20 @@ export async function readingCopyFor(
               : resolution.reason,
           ],
         },
-        ...guideBlocks().slice(2),
+        ...guideHowTo(),
       ];
     }
     params.set("lat", resolution.place.lat.toFixed(5));
     params.set("lng", resolution.place.lng.toFixed(5));
     const { name } = resolution.place;
     if (name !== undefined && name !== "" && !params.has("n")) params.set("n", name);
-    lookup = { query: q, how: resolution.how, attribution: GEOCODER_ATTRIBUTION, others: [] };
+    lookup = {
+      query: q,
+      how: resolution.how,
+      note: null,
+      attribution: GEOCODER_ATTRIBUTION,
+      others: [],
+    };
   }
   const read = reportRequestFromParams(params, now);
   if (isProblem(read)) return guideBlocks();
@@ -90,7 +96,8 @@ export async function readingCopyFor(
       ? { ...read, labelSource: "lookup" as const }
       : read;
   const report = await loadPlaceReport(request, { fetchImpl: serverFetch, now, signal });
-  return reportDocument(report, { audience: "page" }, lookup);
+  const found = lookup ? { ...lookup, note: lookupNote(lookup, report.place.name) } : undefined;
+  return reportDocument(report, { audience: "page" }, found);
 }
 
 /**

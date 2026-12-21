@@ -11,7 +11,14 @@
 import { nowInZone, timeZoneAt } from "@/lib/analysis";
 import type { Observer, Place } from "@/lib/types";
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from "@/state/schema";
-import { searchParamsToSettings, settingsToSearchParams, type URL_KEYS } from "@/state/urlCodec";
+import {
+  parseDecimal,
+  searchParamsToSettings,
+  settingsToSearchParams,
+  URL_KEYS,
+} from "@/state/urlCodec";
+
+import { SECTION_KEYS } from "./response";
 
 /**
  * Every setting a link to the app carries, and whether it changes the
@@ -83,7 +90,24 @@ export interface ReportRequest {
   settings: URLSearchParams;
 }
 
-export type RequestProblem = { problem: "no-place" } | { problem: "bad-parts"; unknown: string[] };
+/**
+ * What is wrong with a request, as a stable code. Nothing a link says is
+ * silently corrected for the report: a link the app would quietly repair
+ * (a latitude past the pole, a day that does not exist) is answered with
+ * the problem instead of a report for some other place or day.
+ */
+export type RequestProblem =
+  | { problem: "no_place" }
+  | { problem: "bad_place" }
+  | { problem: "bad_date"; given: string }
+  | { problem: "bad_time"; given: string }
+  | { problem: "bad_sections"; unknown: string[] };
+
+/** A coordinate as a link writes it (the codec's own number grammar), within `limit` degrees. */
+function inRange(value: string | null, limit: number): boolean {
+  const degrees = parseDecimal(value);
+  return degrees !== null && Math.abs(degrees) <= limit;
+}
 
 /** Read `sections=sun,property` (any of `REPORT_PARTS`); everything when absent. */
 export function readParts(value: string | null): Set<ReportPart> | { unknown: string[] } {
@@ -91,15 +115,49 @@ export function readParts(value: string | null): Set<ReportPart> | { unknown: st
   const wanted = value
     .split(",")
     .map((part) => part.trim().toLowerCase())
-    .filter(Boolean);
+    .filter(Boolean)
+    // A section may also be named by its key in the JSON ("sunHours").
+    .map((part) => SECTION_BY_KEY.get(part) ?? part);
   const known = wanted.filter(isReportPart);
   const unknown = wanted.filter((part) => !isReportPart(part));
   if (unknown.length > 0) return { unknown };
   return new Set(known);
 }
 
+const SECTION_BY_KEY = new Map<string, ReportPart>(
+  REPORT_PARTS.map((part) => [SECTION_KEYS[part].toLowerCase(), part]),
+);
+
 function isReportPart(part: string): part is ReportPart {
   return REPORT_PARTS.some((known) => known === part);
+}
+
+/** A value echoed back in a problem: never longer than this. */
+const GIVEN_MAX = 40;
+const clip = (value: string) =>
+  value.length > GIVEN_MAX ? `${value.slice(0, GIVEN_MAX)}\u2026` : value;
+
+/**
+ * What is wrong with a link apart from its place — a date that is not one, a
+ * time that is not one, an unknown section — or null. Checked before an
+ * address is looked up, so a bad date is never hidden behind a lookup.
+ */
+export function settingsProblem(
+  params: URLSearchParams,
+  now: Date = new Date(),
+): RequestProblem | null {
+  const settings = mergeSettings(DEFAULT_SETTINGS, searchParamsToSettings(params, { now }));
+  const date = params.get(URL_KEYS.date);
+  if (date !== null && date.trim() !== "" && settings.date === null) {
+    return { problem: "bad_date", given: clip(date) };
+  }
+  const time = params.get(URL_KEYS.time);
+  if (time !== null && time.trim() !== "" && settings.minuteOfDay === null) {
+    return { problem: "bad_time", given: clip(time) };
+  }
+  const parts = readParts(params.get("sections"));
+  if (!(parts instanceof Set)) return { problem: "bad_sections", unknown: parts.unknown.map(clip) };
+  return null;
 }
 
 const flag = (value: string | null) => value === "1" || value === "true" || value === "yes";
@@ -108,25 +166,31 @@ export function reportRequestFromParams(
   params: URLSearchParams,
   now: Date = new Date(),
 ): ReportRequest | RequestProblem {
+  const lat = params.get(URL_KEYS.lat);
+  const lng = params.get(URL_KEYS.lng);
+  if (lat === null && lng === null) return { problem: "no_place" };
+  if (!inRange(lat, 90) || !inRange(lng, 180)) return { problem: "bad_place" };
   const settings = mergeSettings(DEFAULT_SETTINGS, searchParamsToSettings(params, { now }));
   const linked = settings.place;
-  if (!linked) return { problem: "no-place" };
+  if (!linked) return { problem: "bad_place" };
+  const problem = settingsProblem(params, now);
+  if (problem) return problem;
   const place: Place = {
     lat: linked.lat,
     lng: linked.lng,
     ...(linked.name !== undefined ? { name: linked.name } : {}),
   };
   const parts = readParts(params.get("sections"));
-  if (!(parts instanceof Set)) return { problem: "bad-parts", unknown: parts.unknown };
+  if (!(parts instanceof Set)) return { problem: "bad_sections", unknown: parts.unknown };
 
   const timeZone = timeZoneAt(place.lat, place.lng);
   const today = nowInZone(timeZone, now).date;
-  const date = settings.date ?? today;
+  const day = settings.date ?? today;
   const canonical = reportQuery(settings);
   return {
     place,
     timeZone,
-    date,
+    date: day,
     dateImplied: settings.date === null,
     minuteOfDay: settings.minuteOfDay,
     observer: settings.observer,

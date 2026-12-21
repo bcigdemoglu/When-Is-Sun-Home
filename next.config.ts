@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-import { agentRewrites } from "./src/lib/report/agentAccess";
+import { agentRewrites, schemaHeaders } from "./src/lib/report/agentAccess";
 
 const securityHeaders = [
   // The app is never meant to be embedded in another site.
@@ -31,7 +31,7 @@ const nextConfig: NextConfig = {
     return Promise.resolve({ beforeFiles: agentRewrites() });
   },
   headers() {
-    return Promise.resolve([{ source: "/:path*", headers: securityHeaders }]);
+    return Promise.resolve([{ source: "/:path*", headers: securityHeaders }, schemaHeaders()]);
   },
 };
 
