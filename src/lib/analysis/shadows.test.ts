@@ -3,8 +3,11 @@ import { describe, expect, test } from "vitest";
 
 import { real } from "@/lib/geo/testing";
 
+import type { Position } from "geojson";
+
 import { toLocalMeters } from "@/lib/geo/local";
 import { buildingFromLocal, collectionOf, rect } from "@/lib/horizon/testing";
+import { at } from "@/lib/arrays";
 import type { LatLng } from "@/lib/types";
 
 import { computeShadowPolygons } from "./shadows";
@@ -15,13 +18,25 @@ const DEG = Math.PI / 180;
 /** A 10 m × 10 m, 20 m tall building centred on the place. */
 const cube = buildingFromLocal(PLACE, [[rect(-5, -5, 5, 5)]], 20, "way/cube");
 
+type ShadowFeature = ReturnType<typeof computeShadowPolygons>["features"][number];
+
+/** The outer ring of a shadow piece, as GeoJSON positions. */
+function outerRing(feature: ShadowFeature): Position[] {
+  return at(feature.geometry.coordinates, 0);
+}
+
+/** The outer ring of a shadow piece, in local metres. */
+function localRing(feature: ShadowFeature): { x: number; y: number }[] {
+  return outerRing(feature).map((position) =>
+    toLocalMeters(PLACE, { lat: at(position, 1), lng: at(position, 0) }),
+  );
+}
+
 /** All shadow vertices of a result, in local metres. */
 function localVertices(
   result: ReturnType<typeof computeShadowPolygons>,
 ): { x: number; y: number }[] {
-  return result.features.flatMap((feature) =>
-    feature.geometry.coordinates[0].map(([lng, lat]) => toLocalMeters(PLACE, { lat, lng })),
-  );
+  return result.features.flatMap(localRing);
 }
 
 function extent(points: { x: number; y: number }[]) {
@@ -66,12 +81,13 @@ describe("computeShadowPolygons", () => {
   });
 
   test("length is height / tan(altitude)", () => {
-    for (const [altitude, length] of [
+    const cases: [altitude: number, length: number][] = [
       [45, 20],
       [30, 20 / Math.tan(30 * DEG)],
       [60, 20 / Math.tan(60 * DEG)],
       [10, 20 / Math.tan(10 * DEG)],
-    ]) {
+    ];
+    for (const [altitude, length] of cases) {
       const box = extent(
         localVertices(computeShadowPolygons(PLACE, collectionOf([cube]), 180, altitude)),
       );
@@ -129,27 +145,24 @@ describe("computeShadowPolygons", () => {
       expect(feature.type).toBe("Feature");
       expect(feature.geometry.type).toBe("Polygon");
       expect(feature.geometry.coordinates).toHaveLength(1);
-      const ring = feature.geometry.coordinates[0];
+      const ring = outerRing(feature);
       expect(ring.length).toBeGreaterThanOrEqual(4);
       expect(ring[ring.length - 1]).toEqual(ring[0]);
       expect(feature.properties).toEqual({ id: "way/cube", buildingIndex: 0 });
     }
     // First piece: the roof outline moved 20 m north.
-    const roof = result.features[0].geometry.coordinates[0].map(([lng, lat]) =>
-      toLocalMeters(PLACE, { lat, lng }),
-    );
+    const roof = localRing(at(result.features, 0));
     expect(extent(roof).minY).toBeCloseTo(15, 6);
     expect(extent(roof).maxY).toBeCloseTo(25, 6);
     // Each wall quad joins an edge to its moved copy: 4 distinct corners, 20 m apart in y.
     for (const feature of result.features.slice(1)) {
-      const quad = feature.geometry.coordinates[0].map(([lng, lat]) =>
-        toLocalMeters(PLACE, { lat, lng }),
-      );
+      const quad = localRing(feature);
       expect(quad).toHaveLength(5);
-      expect(quad[3].y - quad[0].y).toBeCloseTo(20, 6);
-      expect(quad[2].y - quad[1].y).toBeCloseTo(20, 6);
-      expect(quad[3].x).toBeCloseTo(quad[0].x, 6);
-      expect(quad[2].x).toBeCloseTo(quad[1].x, 6);
+      const [a, b, c, d] = [at(quad, 0), at(quad, 1), at(quad, 2), at(quad, 3)];
+      expect(d.y - a.y).toBeCloseTo(20, 6);
+      expect(c.y - b.y).toBeCloseTo(20, 6);
+      expect(d.x).toBeCloseTo(a.x, 6);
+      expect(c.x).toBeCloseTo(b.x, 6);
     }
   });
 
@@ -185,7 +198,7 @@ describe("computeShadowPolygons", () => {
     const fromOpen = computeShadowPolygons(PLACE, collectionOf([open]), 180, 45);
     expect(fromOpen.features).toHaveLength(5);
     for (const feature of fromOpen.features) {
-      const ring = feature.geometry.coordinates[0];
+      const ring = outerRing(feature);
       expect(ring[ring.length - 1]).toEqual(ring[0]);
     }
   });

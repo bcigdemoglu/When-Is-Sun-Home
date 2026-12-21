@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type JSX } from "react";
 import { formatClock, formatDate } from "@/components/shared/format";
 import { useHour12 } from "@/components/shared/useHour12";
 import { Button } from "@/components/ui/Button";
@@ -26,6 +26,13 @@ import { SETTINGS_LIMITS, isValidIsoDate, useSettings } from "@/state";
 import { minuteRatio, thumbLeft, type KeyDates } from "./dayMenu";
 import { THUMB_PX } from "./dayTrack";
 
+/** The range input's look: the custom properties its CSS reads (see `globals.css`). */
+type RangeStyle = CSSProperties & {
+  "--range-track": string | undefined;
+  "--range-track-h": string;
+  "--range-thumb": string;
+};
+
 const PLAY_MODES: readonly { value: PlayMode; label: string }[] = [
   { value: "day", label: "Through the day" },
   { value: "year", label: "Through the year" },
@@ -50,7 +57,7 @@ export function sunStateLabel(state: SunStateCode | null): { text: string; tone:
   }
 }
 
-function StateIcon({ state }: { state: SunStateCode | null }) {
+function StateIcon({ state }: { state: SunStateCode | null }): JSX.Element | null {
   if (state === SunState.Sun)
     return <SunIcon className="text-accent-on-ink" width={18} height={18} />;
   if (state === SunState.Night) return <MoonIcon width={18} height={18} />;
@@ -102,13 +109,16 @@ export function TimeBar({
   sunState,
   keyDates,
   className = "",
-}: TimeBarProps) {
-  const setDate = useSettings((s) => s.setDate);
-  const setMinuteOfDay = useSettings((s) => s.setMinuteOfDay);
-  const resetToNow = useSettings((s) => s.resetToNow);
-
+}: TimeBarProps): JSX.Element {
   const playback = usePlayback({ date, minuteOfDay, sunriseMinute, sunsetMinute });
-  const pause = playback.pause;
+  const pause = () => {
+    playback.pause();
+  };
+  const rangeStyle: RangeStyle = {
+    "--range-track": track,
+    "--range-track-h": "12px",
+    "--range-thumb": `${THUMB_PX}px`,
+  };
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -128,7 +138,9 @@ export function TimeBar({
   const linger = () => {
     setLingering(true);
     if (lingerTimer.current) clearTimeout(lingerTimer.current);
-    lingerTimer.current = setTimeout(() => setLingering(false), READOUT_LINGER_MS);
+    lingerTimer.current = setTimeout(() => {
+      setLingering(false);
+    }, READOUT_LINGER_MS);
   };
   const scrubbing = held || lingering;
 
@@ -146,9 +158,11 @@ export function TimeBar({
 
   const pickDate = (next: string | null) => {
     pause();
-    if (next === null || isValidIsoDate(next)) setDate(next);
+    if (next === null || isValidIsoDate(next)) useSettings.getState().setDate(next);
   };
-  const shiftDay = (days: number) => pickDate(addDays(date, days));
+  const shiftDay = (days: number) => {
+    pickDate(addDays(date, days));
+  };
   const choose = (next: string | null) => {
     pickDate(next);
     setMenuOpen(false);
@@ -166,7 +180,7 @@ export function TimeBar({
   const menuRows: { label: string; detail: string; date: string | null; current: boolean }[] = [
     {
       label: "Today",
-      detail: today ? formatDate(today, { weekday: true }) : "",
+      detail: today !== null ? formatDate(today, { weekday: true }) : "",
       date: null,
       current: isToday,
     },
@@ -203,7 +217,14 @@ export function TimeBar({
         }`}
       >
         {!docked && (
-          <Button variant="ghost" iconOnly aria-label="Previous day" onClick={() => shiftDay(-1)}>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="Previous day"
+            onClick={() => {
+              shiftDay(-1);
+            }}
+          >
             <ChevronLeftIcon />
           </Button>
         )}
@@ -216,7 +237,9 @@ export function TimeBar({
           className={`flex h-12 shrink-0 flex-col items-start justify-center rounded-xl px-2 text-left hover:bg-surface-2 ${
             docked ? "min-w-[5.5rem]" : "min-w-[7rem]"
           }`}
-          onClick={() => setMenuOpen(true)}
+          onClick={() => {
+            setMenuOpen(true);
+          }}
         >
           <span className="type-label flex items-center gap-0.5 text-ink-2">
             {dayLabel}
@@ -227,7 +250,14 @@ export function TimeBar({
           </span>
         </button>
         {!docked && (
-          <Button variant="ghost" iconOnly aria-label="Next day" onClick={() => shiftDay(1)}>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="Next day"
+            onClick={() => {
+              shiftDay(1);
+            }}
+          >
             <ChevronRightIcon />
           </Button>
         )}
@@ -240,32 +270,32 @@ export function TimeBar({
             id="time-of-day"
             type="range"
             className="range"
-            style={
-              {
-                "--range-track": track,
-                "--range-track-h": "12px",
-                "--range-thumb": `${THUMB_PX}px`,
-              } as CSSProperties
-            }
+            style={rangeStyle}
             min={SETTINGS_LIMITS.minuteOfDay.min}
             max={SETTINGS_LIMITS.minuteOfDay.max}
             step={1}
             value={minuteOfDay}
-            aria-valuetext={`${clock} ${zone}${state.text ? `, ${state.text.toLowerCase()}` : ""}`.trim()}
+            aria-valuetext={`${clock} ${zone}${state.text !== "" ? `, ${state.text.toLowerCase()}` : ""}`.trim()}
             onPointerDown={() => {
               pause();
               setHeld(true);
             }}
-            onPointerUp={() => setHeld(false)}
-            onPointerCancel={() => setHeld(false)}
-            onBlur={() => setHeld(false)}
+            onPointerUp={() => {
+              setHeld(false);
+            }}
+            onPointerCancel={() => {
+              setHeld(false);
+            }}
+            onBlur={() => {
+              setHeld(false);
+            }}
             onKeyDown={() => {
               pause();
               linger();
             }}
             onChange={(event) => {
               const next = event.currentTarget.valueAsNumber;
-              if (Number.isFinite(next)) setMinuteOfDay(next);
+              if (Number.isFinite(next)) useSettings.getState().setMinuteOfDay(next);
             }}
           />
           {/* Sunrise and sunset: hairline ticks under the track. */}
@@ -295,7 +325,7 @@ export function TimeBar({
               <span className="text-xl leading-7 font-semibold whitespace-nowrap tabular-nums">
                 {clock}
               </span>
-              {state.text && (
+              {state.text !== "" && (
                 <span className="flex items-center gap-1.5 text-sm whitespace-nowrap">
                   <StateIcon state={sunState} />
                   {state.text}
@@ -313,7 +343,7 @@ export function TimeBar({
             title="Back to now"
             onClick={() => {
               pause();
-              resetToNow();
+              useSettings.getState().resetToNow();
             }}
           >
             <ResetIcon />
@@ -329,7 +359,9 @@ export function TimeBar({
                 ? "Play the day, sunrise to sunset"
                 : "Play through the year"
           }
-          onClick={playback.toggle}
+          onClick={() => {
+            playback.toggle();
+          }}
         >
           {playback.playing ? <PauseIcon /> : <PlayIcon />}
         </Button>
@@ -346,13 +378,27 @@ export function TimeBar({
         anchorRef={menuButtonRef}
       >
         <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2 p-1">
-          <Button variant="ghost" iconOnly aria-label="Previous day" onClick={() => shiftDay(-1)}>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="Previous day"
+            onClick={() => {
+              shiftDay(-1);
+            }}
+          >
             <ChevronLeftIcon />
           </Button>
           <span className="type-card-title text-ink tabular-nums" aria-live="polite">
             {formatDate(date, { weekday: true, year: true })}
           </span>
-          <Button variant="ghost" iconOnly aria-label="Next day" onClick={() => shiftDay(1)}>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="Next day"
+            onClick={() => {
+              shiftDay(1);
+            }}
+          >
             <ChevronRightIcon />
           </Button>
         </div>
@@ -365,7 +411,7 @@ export function TimeBar({
                 className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-3 text-left hover:bg-surface-2"
                 onClick={() => {
                   pause();
-                  resetToNow();
+                  useSettings.getState().resetToNow();
                   setMenuOpen(false);
                 }}
               >
@@ -385,7 +431,9 @@ export function TimeBar({
                 type="button"
                 aria-current={row.current ? "date" : undefined}
                 className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-3 text-left hover:bg-surface-2"
-                onClick={() => choose(row.date)}
+                onClick={() => {
+                  choose(row.date);
+                }}
               >
                 <span
                   className={`type-body ${row.current ? "font-semibold text-ink" : "text-ink"}`}
@@ -415,7 +463,9 @@ export function TimeBar({
                   // Half-typed dates ("0002-11-14") stay in the field until they make sense.
                   if (isValidIsoDate(value)) pickDate(value);
                 }}
-                onBlur={() => setDateDraft(null)}
+                onBlur={() => {
+                  setDateDraft(null);
+                }}
               />
             </label>
           </li>
@@ -427,7 +477,9 @@ export function TimeBar({
             label="What the play button animates"
             options={PLAY_MODES}
             value={playback.mode}
-            onChange={playback.setMode}
+            onChange={(mode) => {
+              playback.setMode(mode);
+            }}
             className="w-full"
           />
           <p className="type-footnote mt-3 text-ink-3">Times are in {zoneLabel}.</p>

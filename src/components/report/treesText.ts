@@ -17,6 +17,8 @@ import {
 } from "@/lib/trees/portland";
 import type { DiversityLevel } from "@/lib/trees/metrics";
 
+import { at } from "./guards";
+
 const FEET_PER_M = 3.28084;
 const FEET_PER_MILE = 5280;
 
@@ -63,14 +65,17 @@ export function formatShareFine(share: number): string {
 
 /** "2024-06-25" → "Jun 2024": the inventory's date, a calendar date (no time zone involved). */
 export function formatInventoried(date: string | null): string {
-  const match = date ? /^(\d{4})-(\d{2})-\d{2}$/.exec(date) : null;
+  const match = date !== null ? /^(\d{4})-(\d{2})-\d{2}$/.exec(date) : null;
   if (!match) return "";
-  return `${MONTHS_SHORT[Number(match[2]) - 1]} ${match[1]}`;
+  const month = MONTHS_SHORT[Number(match[2]) - 1];
+  // A month outside 01–12 is not a date: nothing to show.
+  if (month === undefined) return "";
+  return `${month} ${at(match, 1)}`;
 }
 
 /** "norway maple" → "Norway maple". */
 export function sentenceCase(text: string): string {
-  return text ? text[0].toUpperCase() + text.slice(1) : text;
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** A tree's leaves: "Deciduous broadleaf", "Evergreen conifer", or "". */
@@ -83,7 +88,7 @@ export function leafText(functionalType: string): string {
 
 /** "Native to the Portland area", "Not native · on the city's nuisance list", or "" when unknown. */
 export function originText(scientific: string): string {
-  const flags = scientific ? speciesFlags(scientific) : null;
+  const flags = scientific !== "" ? speciesFlags(scientific) : null;
   if (!flags) return "";
   const origin = flags.native ? "Native to the Portland area" : "Not native";
   return flags.nuisance ? `${origin} · on the city's nuisance list` : origin;
@@ -91,7 +96,7 @@ export function originText(scientific: string): string {
 
 /** Overhead wires above a tree: "None", "High-voltage lines", "Other lines". */
 export function wiresText(wires: string): string {
-  if (!wires) return "";
+  if (wires === "") return "";
   if (/^none$/i.test(wires)) return "None";
   if (/high/i.test(wires)) return "High-voltage lines";
   return "Other lines";
@@ -99,14 +104,15 @@ export function wiresText(wires: string): string {
 
 /** The planting site: "Strip, 6 ft wide", "Tree well", "Median". */
 export function siteText(type: string, widthFt: number | null): string {
-  if (!type && widthFt === null) return "";
-  const kind = type
-    ? type === "Strip"
-      ? "Planting strip"
-      : type === "Cutout"
-        ? "Sidewalk cutout"
-        : sentenceCase(type.toLowerCase())
-    : "Planting site";
+  if (type === "" && widthFt === null) return "";
+  const kind =
+    type !== ""
+      ? type === "Strip"
+        ? "Planting strip"
+        : type === "Cutout"
+          ? "Sidewalk cutout"
+          : sentenceCase(type.toLowerCase())
+      : "Planting site";
   return widthFt !== null ? `${kind}, ${Math.round(widthFt)} ft wide` : kind;
 }
 
@@ -160,7 +166,8 @@ export function backyardUnavailableText(reason: BackyardUnavailable): string {
 /** One line of the 10-20-30 rule: "Species: Norway maple 9.7% (limit 10%)". */
 export function diversityLine(name: string, level: DiversityLevel): string {
   if (!level.top) return `${name}: not known`;
-  const label = level.top.common ? sentenceCase(level.top.common) : level.top.name;
+  const { common } = level.top;
+  const label = common !== undefined && common !== "" ? sentenceCase(common) : level.top.name;
   return `${name}: ${label} ${formatShareFine(level.top.share)}`;
 }
 

@@ -48,18 +48,27 @@ interface NominatimHit {
   /** A house number worked out along the street (see `isInterpolated`). */
   interpolated?: boolean;
 }
+/** The address a mocked `fetch` was asked for, whichever form it came in. */
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
 function nominatim(...hits: NominatimHit[]): string {
   return JSON.stringify(
-    hits.map(({ interpolated, ...address }, index) => ({
-      osm_type: "way",
-      osm_id: 200 + index,
-      lat: "32.9496",
-      lon: "-96.7574",
-      category: interpolated ? "place" : address.house_number ? "building" : "highway",
-      type: interpolated ? "house" : address.house_number ? "yes" : "residential",
-      name: address.house_number ? "" : address.road,
-      address: { ...address, state: "Texas", country: "United States", country_code: "us" },
-    })),
+    hits.map(({ interpolated = false, ...address }, index) => {
+      const house = address.house_number !== undefined;
+      return {
+        osm_type: "way",
+        osm_id: 200 + index,
+        lat: "32.9496",
+        lon: "-96.7574",
+        category: interpolated ? "place" : house ? "building" : "highway",
+        type: interpolated ? "house" : house ? "yes" : "residential",
+        name: house ? "" : address.road,
+        address: { ...address, state: "Texas", country: "United States", country_code: "us" },
+      };
+    }),
   );
 }
 
@@ -76,29 +85,40 @@ type Answers = Record<string, string | Error | number>;
 /** A `fetch` that answers by service and question, and records what was asked. */
 function services(photonAnswers: Answers, nominatimAnswers: Answers = {}) {
   const asked: string[] = [];
-  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
-    if (init?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    const url = new URL(String(input));
+  const fetchImpl = vi.fn<typeof fetch>((input, init) => {
+    if (init?.signal?.aborted === true) {
+      return Promise.reject(new DOMException("Aborted", "AbortError"));
+    }
+    const url = new URL(urlOf(input));
     const isPhoton = url.hostname === "photon.komoot.io";
     const question = url.searchParams.get("q") ?? "";
     asked.push(`${isPhoton ? "photon" : "nominatim"}: ${question}`);
     const answer = (isPhoton ? photonAnswers : nominatimAnswers)[question];
-    if (answer instanceof Error) throw answer;
-    if (typeof answer === "number") return new Response("mocked", { status: answer });
-    return new Response(answer ?? (isPhoton ? photon() : "[]"));
+    if (answer instanceof Error) return Promise.reject(answer);
+    if (typeof answer === "number") {
+      return Promise.resolve(new Response("mocked", { status: answer }));
+    }
+    return Promise.resolve(new Response(answer ?? (isPhoton ? photon() : "[]")));
   });
   return { asked, fetchImpl };
 }
 
 /** Run a lookup to its end: Nominatim's one-per-second limiter runs on the (fake) clock. */
 async function settle<T>(pending: Promise<T>): Promise<T> {
-  let done = false;
+  // An object: the callback below changes it while the loop waits.
+  const state = { done: false };
   const watched = pending.finally(() => {
-    done = true;
+    state.done = true;
   });
-  watched.catch(() => {});
-  while (!done) await vi.advanceTimersByTimeAsync(250);
+  // Awaited below; this only keeps an early rejection from counting as unhandled.
+  watched.catch(ignoreRejection);
+  while (!state.done) await vi.advanceTimersByTimeAsync(250);
   return watched;
+}
+
+/** Deliberately does nothing: the promise it is attached to is awaited elsewhere. */
+function ignoreRejection(): void {
+  // The rejection is seen where the promise is awaited.
 }
 
 beforeEach(() => {
@@ -248,7 +268,7 @@ describe("lookUpListing", () => {
     const { fetchImpl } = services({}, {});
     await settle(lookUpListing(MURRAY, { fetchImpl }));
     for (const [input] of fetchImpl.mock.calls) {
-      const url = new URL(String(input));
+      const url = new URL(urlOf(input));
       expect(["photon.komoot.io", "nominatim.openstreetmap.org"]).toContain(url.hostname);
       expect(url.toString()).not.toMatch(/zillow|zpid|homedetails/i);
     }

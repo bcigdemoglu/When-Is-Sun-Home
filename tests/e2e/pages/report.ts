@@ -71,7 +71,9 @@ export class ReportPage extends PageObject {
    * The selected day's direct sun as each card states it, as text like
    * "9 h 47 m". They must all agree (they come from one source).
    */
-  async dayTotals(app: { summaryFigure: Locator }): Promise<Record<string, string>> {
+  async dayTotals(app: {
+    summaryFigure: Locator;
+  }): Promise<{ summary: string; hero: string; today: string; heatmap: string }> {
     const duration = /\d+ h(?: \d+ m)?|\d+ m/;
     const first = async (locator: Locator) =>
       duration.exec((await locator.innerText()).replace(/\s+/g, " "))?.[0] ?? "(none)";

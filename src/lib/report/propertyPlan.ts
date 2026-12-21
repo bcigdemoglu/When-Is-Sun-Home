@@ -188,7 +188,7 @@ export const PROPERTY_PLAN: Plan<PropertyInput, PropertyRecords> = [
   atSpot("waivers", waiversUrl, parseWaivers),
   atSpot("lids", lidsUrl, parseLids),
   atSpot("streets", pavementUrl, parseStreetSegments),
-] as Plan<PropertyInput, PropertyRecords>;
+];
 
 /** The server's run of the plan: the same questions, the same answers, all at once. */
 export async function loadPropertyData(

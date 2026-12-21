@@ -57,8 +57,8 @@ export function secondsToLocalMidnight(timeZone: string, now: Date): number {
 }
 
 export function cacheControl(
-  report: PlaceReport,
-  request: ReportRequest,
+  report: Pick<PlaceReport, "degraded">,
+  request: Pick<ReportRequest, "dateImplied" | "timeZone">,
   negotiated: boolean,
   now: Date,
 ): string {
@@ -85,7 +85,7 @@ function respond(
       "access-control-allow-origin": "*",
       vary: "Accept",
       // Tests check that they are talking to fixtures, not the internet.
-      ...(upstreamOrigin() ? { "x-upstream": "fixtures" } : {}),
+      ...(upstreamOrigin() !== null ? { "x-upstream": "fixtures" } : {}),
       ...headers,
     },
   });
@@ -210,7 +210,8 @@ export async function handleReportRequest(
     }
     params.set("lat", resolution.place.lat.toFixed(5));
     params.set("lng", resolution.place.lng.toFixed(5));
-    if (resolution.place.name && !params.has("n")) params.set("n", resolution.place.name);
+    const { name } = resolution.place;
+    if (name !== undefined && name !== "" && !params.has("n")) params.set("n", name);
     lookup = {
       query: q,
       how: resolution.how,
@@ -219,10 +220,10 @@ export async function handleReportRequest(
         const otherParams = new URLSearchParams(params);
         otherParams.set("lat", other.lat.toFixed(5));
         otherParams.set("lng", other.lng.toFixed(5));
-        const name = other.name ?? other.label;
-        otherParams.set("n", name);
+        const otherName = other.name ?? other.label;
+        otherParams.set("n", otherName);
         otherParams.delete("q");
-        return { label: name, url: `${SITE_ORIGIN}${pathOf(format)}?${otherParams}` };
+        return { label: otherName, url: `${SITE_ORIGIN}${pathOf(format)}?${otherParams}` };
       }),
     };
   }

@@ -1,9 +1,18 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 
 import { SunState, type DayAnalysis, type Observer, type YearAnalysis } from "@/lib/types";
 
 import { formatClock, formatDate, formatDuration, formatHourTick, formatPercent } from "./format";
 import {
+  capturePointer,
   gestureInput,
   IDLE_GESTURE,
   isFingerPointer,
@@ -52,7 +61,7 @@ export function TodayCard({
   observer,
   hasTerrain,
   onSelectDateTime,
-}: TodayCardProps) {
+}: TodayCardProps): JSX.Element {
   const { hour12 } = useReport();
   const [probe, setProbe] = useState<number | null>(null);
   // A day analysis for another date is stale: keep the frame, dim the numbers.
@@ -173,7 +182,7 @@ interface DayBarProps {
 
 function DayBar({ date, minuteOfDay, day, runs, onProbe, onSelectDateTime }: DayBarProps) {
   const { hour12 } = useReport();
-  const [ref, size] = useElementSize<HTMLDivElement>();
+  const [ref, size] = useElementSize();
   const clipId = `clip-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const dragging = useRef(false);
   const gesture = useRef(IDLE_GESTURE);
@@ -188,7 +197,9 @@ function DayBar({ date, minuteOfDay, day, runs, onProbe, onSelectDateTime }: Day
     return Math.min(1439, Math.max(0, minute));
   };
 
-  const select = (minute: number) => onSelectDateTime(date, minute, "today");
+  const select = (minute: number) => {
+    onSelectDateTime(date, minute, "today");
+  };
   const step = (type: GestureInput["type"], event: PointerEvent<HTMLDivElement>) => {
     const result = reduceGesture(gesture.current, gestureInput(type, event));
     gesture.current = result.state;
@@ -206,7 +217,7 @@ function DayBar({ date, minuteOfDay, day, runs, onProbe, onSelectDateTime }: Day
     }
     if (event.pointerType === "mouse" && event.button !== 0) return;
     dragging.current = true;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
     const minute = minuteAt(event.clientX, event.currentTarget);
     onProbe(minute);
     select(minute);
@@ -241,10 +252,10 @@ function DayBar({ date, minuteOfDay, day, runs, onProbe, onSelectDateTime }: Day
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? 60 : SNAP_MINUTES;
+    const jump = event.shiftKey ? 60 : SNAP_MINUTES;
     let next: number | null = null;
-    if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = minuteOfDay - step;
-    else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = minuteOfDay + step;
+    if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = minuteOfDay - jump;
+    else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = minuteOfDay + jump;
     else if (event.key === "PageDown") next = minuteOfDay - 60;
     else if (event.key === "PageUp") next = minuteOfDay + 60;
     else if (event.key === "Home") next = 0;

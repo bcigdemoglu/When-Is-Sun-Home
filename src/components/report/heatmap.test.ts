@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { SunState } from "@/lib/types";
 
+import { at } from "./guards";
 import {
   buildHeatmapPixels,
   cellAtPoint,
@@ -18,7 +19,7 @@ import {
   type HeatmapGeometry,
 } from "./heatmap";
 import { resolveStateColors } from "./states";
-import { syntheticYear } from "./testing";
+import { present, syntheticYear } from "./testing";
 
 describe("daylightTimeRange", () => {
   it("crops to the hours that ever see daylight, padded to whole hours", () => {
@@ -130,9 +131,10 @@ describe("calendar furniture", () => {
     const spans = monthSpans(2026);
     expect(spans).toHaveLength(12);
     expect(spans[0]).toEqual({ month: 0, label: "Jan", startDay: 0, dayCount: 31 });
-    expect(spans[2].startDay).toBe(59);
-    expect(spans[11].startDay + spans[11].dayCount).toBe(365);
-    expect(monthSpans(2028)[2].startDay).toBe(60);
+    expect(spans[2]?.startDay).toBe(59);
+    const december = at(spans, 11);
+    expect(december.startDay + december.dayCount).toBe(365);
+    expect(monthSpans(2028)[2]?.startDay).toBe(60);
   });
 
   it("finds a date's day index only within the analysed year", () => {
@@ -182,28 +184,31 @@ describe("buildHeatmapPixels", () => {
     expect(pixels.data).toHaveLength(365 * 28 * 4);
     expect(pixels.outMask).toBeNull();
 
-    const at = (day: number, row: number) =>
+    const pixelAt = (day: number, row: number) =>
       Array.from(pixels.data.slice((row * 365 + day) * 4, (row * 365 + day) * 4 + 4));
+    const night = [...at(colors.rgb, SunState.Night), 255];
+    const sun = [...at(colors.rgb, SunState.Sun), 255];
     // Row 0 = 05:00 (night), row 2 = 06:00 (first sunny slot), row 26 = 18:00 (night again).
-    expect(at(0, 0)).toEqual([...colors.rgb[SunState.Night], 255]);
-    expect(at(0, 2)).toEqual([...colors.rgb[SunState.Sun], 255]);
-    expect(at(364, 25)).toEqual([...colors.rgb[SunState.Sun], 255]);
-    expect(at(364, 26)).toEqual([...colors.rgb[SunState.Night], 255]);
+    expect(pixelAt(0, 0)).toEqual(night);
+    expect(pixelAt(0, 2)).toEqual(sun);
+    expect(pixelAt(364, 25)).toEqual(sun);
+    expect(pixelAt(364, 26)).toEqual(night);
   });
 
   it("matches the state array cell for cell", () => {
     const { year } = syntheticYear({ riseMinute: (d) => 300 + (d % 7) * 30 });
     const pixels = buildHeatmapPixels(year, FULL_DAY, colors);
-    for (const [day, slot] of [
+    const cells: readonly (readonly [number, number])[] = [
       [0, 0],
       [3, 12],
       [100, 20],
       [200, 35],
       [364, 47],
-    ]) {
-      const code = year.state[day * year.slotsPerDay + slot];
+    ];
+    for (const [day, slot] of cells) {
+      const code = at(year.state, day * year.slotsPerDay + slot);
       const p = (slot * pixels.width + day) * 4;
-      expect(Array.from(pixels.data.slice(p, p + 3))).toEqual([...colors.rgb[code]]);
+      expect(Array.from(pixels.data.slice(p, p + 3))).toEqual([...at(colors.rgb, code)]);
     }
   });
 
@@ -217,12 +222,13 @@ describe("buildHeatmapPixels", () => {
     });
     const pixels = buildHeatmapPixels(year, FULL_DAY, colors);
     expect(pixels.outMask).not.toBeNull();
+    const outMask = present(pixels.outMask);
     const slot = 30; // 15:00–15:30
     expect(year.state[slot]).toBe(SunState.OutOfView);
-    expect(pixels.outMask![slot * pixels.width * 4 + 3]).toBe(255);
+    expect(outMask[slot * pixels.width * 4 + 3]).toBe(255);
     const morning = 14; // 07:00–07:30: in view
     expect(year.state[morning]).toBe(SunState.Sun);
-    expect(pixels.outMask![morning * pixels.width * 4 + 3]).toBe(0);
+    expect(outMask[morning * pixels.width * 4 + 3]).toBe(0);
   });
 });
 

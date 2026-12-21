@@ -3,6 +3,7 @@
  * up, the building silhouette, and the sun's paths over it. Pure functions.
  */
 import { classifySun, dayIndexFromDate } from "@/lib/analysis";
+import { at } from "./guards";
 import { compassPoint, formatAngle, formatDistance } from "./format";
 import {
   SunState,
@@ -56,7 +57,7 @@ export function compassTicks(centerDeg: number): CompassTick[] {
   for (let i = 0; i <= 8; i++) {
     const azimuthDeg = normalize360(centerDeg - 180 + i * 45);
     ticks.push({
-      label: COMPASS_LABELS[Math.round(azimuthDeg / 45) % 8],
+      label: at(COMPASS_LABELS, Math.round(azimuthDeg / 45) % 8),
       azimuthDeg,
       fraction: i / 8,
     });
@@ -137,19 +138,19 @@ export function sunPathForDay(
   const points: SunPathPoint[] = [];
 
   const crossing = (slotBelow: number, slotAbove: number): SunPathPoint | null => {
-    const altBelow = altitudeDeg[row + slotBelow];
-    const altAbove = altitudeDeg[row + slotAbove];
+    const altBelow = at(altitudeDeg, row + slotBelow);
+    const altAbove = at(altitudeDeg, row + slotAbove);
     if (!(altBelow <= 0) || !(altAbove > 0)) return null;
     const t = altBelow / (altBelow - altAbove); // from below → above
-    const az = lerpAzimuth(azimuthDeg[row + slotBelow], azimuthDeg[row + slotAbove], t);
+    const az = lerpAzimuth(at(azimuthDeg, row + slotBelow), at(azimuthDeg, row + slotAbove), t);
     const minute = (slotBelow + 0.5 + (slotAbove - slotBelow) * t) * stepMinutes;
     return { minute, azimuthDeg: az, altitudeDeg: 0, state: SunState.Night };
   };
 
   for (let slot = 0; slot < slotsPerDay; slot++) {
-    const altitude = altitudeDeg[row + slot];
+    const altitude = at(altitudeDeg, row + slot);
     if (!(altitude > 0)) continue;
-    const azimuth = azimuthDeg[row + slot];
+    const azimuth = at(azimuthDeg, row + slot);
     const state = classifySun(azimuth, altitude, horizon, observer);
 
     if (slot > 0) {
@@ -258,11 +259,11 @@ export function hourMarks(grid: SunYearGrid, dayIndex: number): HourMark[] {
     const after = Math.round((hour * 60) / stepMinutes);
     const before = after - 1;
     if (before < 0 || after >= slotsPerDay) continue;
-    const altitude = (altitudeDeg[row + before] + altitudeDeg[row + after]) / 2;
+    const altitude = (at(altitudeDeg, row + before) + at(altitudeDeg, row + after)) / 2;
     if (!(altitude > 0)) continue;
     marks.push({
       hour,
-      azimuthDeg: lerpAzimuth(azimuthDeg[row + before], azimuthDeg[row + after], 0.5),
+      azimuthDeg: lerpAzimuth(at(azimuthDeg, row + before), at(azimuthDeg, row + after), 0.5),
       altitudeDeg: altitude,
     });
   }
@@ -282,8 +283,8 @@ export function sunPassageAt(
 ): SunPathPoint | null {
   const signedDelta = (from: number, to: number) => ((to - from + 540) % 360) - 180;
   for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
+    const a = at(points, i - 1);
+    const b = at(points, i);
     if (b.minute - a.minute > stepMinutes * 1.5) continue;
     const span = signedDelta(a.azimuthDeg, b.azimuthDeg);
     if (span === 0) continue;
@@ -339,20 +340,21 @@ export function skylineRuns(horizon: HorizonProfile, centerDeg: number): Skyline
   const { binCount, elevationDeg, blockerIndex } = horizon;
   const firstBin = Math.round((normalize360(centerDeg - 180) / 360) * binCount) % binCount;
   const runs: SkylineRun[] = [];
-  let current: SkylineRun | null = null;
+  let current: SkylineRun | undefined;
   for (let i = 0; i < binCount; i++) {
     const bin = (firstBin + i) % binCount;
-    const elevation = elevationDeg[bin];
+    const elevation = at(elevationDeg, bin);
     if (!(elevation > 0)) {
-      current = null;
+      current = undefined;
       continue;
     }
-    const kind = obstructionKind(blockerIndex[bin]);
-    if (!current || current.kind !== kind) {
-      current = { kind, startX: i / binCount, binWidth: 1 / binCount, elevationsDeg: [] };
+    const kind = obstructionKind(at(blockerIndex, bin));
+    if (current?.kind === kind) {
+      current.elevationsDeg.push(elevation);
+    } else {
+      current = { kind, startX: i / binCount, binWidth: 1 / binCount, elevationsDeg: [elevation] };
       runs.push(current);
     }
-    current.elevationsDeg.push(elevation);
   }
   return runs;
 }
@@ -393,15 +395,16 @@ export function sectorSummary(horizon: HorizonProfile): SectorSummary[] {
     for (let bin = 0; bin < binCount; bin++) {
       const azimuth = ((bin + 0.5) * 360) / binCount;
       if (angularDistance(azimuth, centre) > 22.5) continue;
-      if (elevationDeg[bin] > 0 && (best < 0 || elevationDeg[bin] > elevationDeg[best])) best = bin;
+      const elevation = at(elevationDeg, bin);
+      if (elevation > 0 && (best < 0 || elevation > at(elevationDeg, best))) best = bin;
     }
     return best < 0
       ? { label, maxElevationDeg: 0, distanceM: 0, kind: null }
       : {
           label,
-          maxElevationDeg: elevationDeg[best],
-          distanceM: blockerDistanceM[best],
-          kind: obstructionKind(blockerIndex[best]),
+          maxElevationDeg: at(elevationDeg, best),
+          distanceM: at(blockerDistanceM, best),
+          kind: obstructionKind(at(blockerIndex, best)),
         };
   });
 }
@@ -422,11 +425,14 @@ export function sunDirectionMask(
   const binOf = (azimuthDeg: number) =>
     Math.min(binCount - 1, Math.floor((normalize360(azimuthDeg) * binCount) / 360));
   for (const path of paths) {
-    for (let i = 0; i < path.length; i++) {
-      const b = binOf(path[i].azimuthDeg);
+    let previous: SunPathPoint | null = null;
+    for (const point of path) {
+      const before = previous;
+      previous = point;
+      const b = binOf(point.azimuthDeg);
       mask[b] = 1;
-      if (i === 0 || path[i].minute - path[i - 1].minute > stepMinutes * 1.5) continue;
-      const a = binOf(path[i - 1].azimuthDeg);
+      if (before === null || point.minute - before.minute > stepMinutes * 1.5) continue;
+      const a = binOf(before.azimuthDeg);
       const forward = (b - a + binCount) % binCount;
       const step = forward <= binCount / 2 ? 1 : -1;
       for (let bin = a; bin !== b; bin = (bin + step + binCount) % binCount) mask[bin] = 1;
@@ -454,15 +460,16 @@ export function tallestObstruction(
   const { binCount, elevationDeg, blockerDistanceM, blockerIndex } = horizon;
   let best = -1;
   for (let bin = 0; bin < binCount; bin++) {
-    if (mask && !mask[bin]) continue;
-    if (elevationDeg[bin] > 0 && (best < 0 || elevationDeg[bin] > elevationDeg[best])) best = bin;
+    if (mask !== undefined && at(mask, bin) === 0) continue;
+    const elevation = at(elevationDeg, bin);
+    if (elevation > 0 && (best < 0 || elevation > at(elevationDeg, best))) best = bin;
   }
   if (best < 0) return null;
   return {
     azimuthDeg: ((best + 0.5) * 360) / binCount,
-    elevationDeg: elevationDeg[best],
-    distanceM: blockerDistanceM[best],
-    kind: obstructionKind(blockerIndex[best]),
+    elevationDeg: at(elevationDeg, best),
+    distanceM: at(blockerDistanceM, best),
+    kind: obstructionKind(at(blockerIndex, best)),
   };
 }
 

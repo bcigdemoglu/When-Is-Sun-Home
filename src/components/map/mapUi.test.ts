@@ -121,17 +121,25 @@ describe("the Satellite choice", () => {
       },
     });
     expect(readSatelliteChoice()).toBe(false);
-    expect(() => useMapUi.getState().hydrate()).not.toThrow();
-    expect(() => useMapUi.getState().setSatellite(true)).not.toThrow();
+    expect(() => {
+      useMapUi.getState().hydrate();
+    }).not.toThrow();
+    expect(() => {
+      useMapUi.getState().setSatellite(true);
+    }).not.toThrow();
     expect(useMapUi.getState().satellite).toBe(true);
-    expect(() => useMapUi.getState().send({ type: "tilt", tilted: true })).not.toThrow();
+    expect(() => {
+      useMapUi.getState().send({ type: "tilt", tilted: true });
+    }).not.toThrow();
     expect(useMapUi.getState().satellite).toBe(false);
   });
 
   it("is simply off where there is no storage at all, or something else was stored", () => {
     vi.stubGlobal("localStorage", undefined);
     expect(readSatelliteChoice()).toBe(false);
-    expect(() => useMapUi.getState().setSatellite(true)).not.toThrow();
+    expect(() => {
+      useMapUi.getState().setSatellite(true);
+    }).not.toThrow();
     vi.stubGlobal("localStorage", fakeStorage({ [SATELLITE_STORAGE_KEY]: "yes" }));
     expect(readSatelliteChoice()).toBe(false);
   });

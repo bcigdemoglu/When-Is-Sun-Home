@@ -9,6 +9,7 @@
 import { FIXTURE_PIN, expect, test } from "./fixtures";
 import type { AppPage } from "./pages/app";
 import type { PlacesPage } from "./pages/places";
+import { nth } from "./helpers/present";
 
 const DAY = "d=2026-06-21&t=1500";
 /** Three spots with clearly different answers, each under a name of its own. */
@@ -404,7 +405,7 @@ test.describe("Save & places", () => {
     const order = await rows.allInnerTexts();
 
     await places.press(places.edit);
-    const lastName = /Second/.test(order[1]) ? "Second" : "First";
+    const lastName = nth(order, 1).includes("Second") ? "Second" : "First";
     await places.press(places.saved.getByRole("button", { name: `Move ${lastName} up` }));
     await expect(rows.first()).toContainText(lastName);
     // Said aloud for screen readers.

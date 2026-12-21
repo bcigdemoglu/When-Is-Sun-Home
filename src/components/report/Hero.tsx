@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useId, useMemo, type JSX } from "react";
 
 import type { DayAnalysis, Observer, YearAnalysis } from "@/lib/types";
 
@@ -10,6 +10,7 @@ import {
   formatPercent,
   MONTHS_LONG,
 } from "./format";
+import { at } from "./guards";
 import { dayIndexInYear } from "./heatmap";
 import type { ReportModel } from "./model";
 import { Eyebrow, Glyph, SkeletonText, useReport } from "./parts";
@@ -49,7 +50,7 @@ export function Hero({
   buildings,
   terrain,
   pinOnBuilding,
-}: HeroProps) {
+}: HeroProps): JSX.Element {
   const { hour12 } = useReport();
   const headingId = useId();
   const isWindow = observer.mode === "window";
@@ -167,7 +168,7 @@ export function Hero({
                 ? `${formatHours(model.best.avgSunHours)} h`
                 : "—"
           }
-          note={model?.best && anySun ? MONTHS_LONG[model.best.month] : "no direct sun"}
+          note={model?.best && anySun ? at(MONTHS_LONG, model.best.month) : "no direct sun"}
           ready={Boolean(model) && !checking}
         />
         <Tile
@@ -179,7 +180,7 @@ export function Hero({
                 ? `${formatHours(model.worst.avgSunHours)} h`
                 : "—"
           }
-          note={model?.worst && anySun ? MONTHS_LONG[model.worst.month] : "no direct sun"}
+          note={model?.worst && anySun ? at(MONTHS_LONG, model.worst.month) : "no direct sun"}
           ready={Boolean(model) && !checking}
           divided
         />

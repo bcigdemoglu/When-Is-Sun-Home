@@ -14,7 +14,8 @@ const SHARED =
 function meta(html: string, key: string): string | null {
   const head = html.slice(0, html.indexOf("</head>"));
   const tag = new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(head);
-  return tag ? tag[1].replace(/&amp;/g, "&") : null;
+  const content = tag?.[1];
+  return content === undefined ? null : content.replace(/&amp;/g, "&");
 }
 
 /** Width and height from a PNG's header, after checking that it is one. */

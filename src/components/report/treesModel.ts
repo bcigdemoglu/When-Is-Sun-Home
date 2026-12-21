@@ -155,7 +155,10 @@ function listTrees(
               ? undefined
               : null,
     }))
-    .sort((a, b) => a.distanceM - b.distanceM || a.id - b.id);
+    .sort((a, b) => {
+      const byDistance = a.distanceM - b.distanceM;
+      return byDistance !== 0 ? byDistance : a.id - b.id;
+    });
 }
 
 export interface FrontSection {
@@ -275,7 +278,7 @@ export function buildTreeReport(inputs: TreeInputs): TreeReport {
         // on their way the backyard waits, rather than say the side is unknown.
         const streetPending =
           front.state === "loading" ||
-          (frontTrees.length === 0 && !!address && inputs.blockTrees.state === "loading");
+          (frontTrees.length === 0 && Boolean(address) && inputs.blockTrees.state === "loading");
         if (streetPending) backyard = loading;
         else {
           backyard = ready({
@@ -329,7 +332,7 @@ export function buildTreeReport(inputs: TreeInputs): TreeReport {
         summary: summarizeStreetTrees(groupsOfTrees(trees)),
         wires: wiresCount(trees),
         sites: plantingSites(trees),
-        tallestFt: heights.length ? Math.max(...heights) : null,
+        tallestFt: heights.length > 0 ? Math.max(...heights) : null,
         lotsCanopy,
         lotCount: lots.length,
       });

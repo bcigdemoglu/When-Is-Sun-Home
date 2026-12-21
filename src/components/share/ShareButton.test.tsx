@@ -2,11 +2,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { encode } from "uqr";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { defined, nth } from "@/components/app/testing";
 import { useToasts } from "@/components/ui/toast";
 import { REPORT_SECTIONS } from "@/components/report/sections";
 import type { Place, PlaceSummary } from "@/lib/types";
 import { searchParamsToSettings, searchParamsToSummary, useSettings } from "@/state";
 import { ShareButton } from "./ShareButton";
+import { focusedAs, rectAt } from "@/test/dom";
 
 const PLACE: Place = { lat: 37.7912, lng: -122.4301, name: "2550 Pacific Ave, San Francisco" };
 const LABEL = "Pacific Ave backyard";
@@ -51,10 +53,10 @@ beforeEach(() => {
     addListener: vi.fn(),
     removeListener: vi.fn(),
     dispatchEvent: vi.fn(),
-  })) as unknown as typeof window.matchMedia;
+  }));
   setNavigator("share", share);
   setNavigator("clipboard", { writeText });
-  document.execCommand = execCommand as unknown as typeof document.execCommand;
+  document.execCommand = execCommand;
   window.history.replaceState(null, "", "/?old=1#report");
 
   useSettings.getState().reset();
@@ -82,8 +84,9 @@ function renderButton(
 }
 
 async function click(element: HTMLElement) {
-  await act(async () => {
+  await act(() => {
     fireEvent.click(element);
+    return Promise.resolve();
   });
 }
 
@@ -128,7 +131,7 @@ describe("native share (Web Share API + touch)", () => {
     await click(renderButton());
 
     expect(share).toHaveBeenCalledTimes(1);
-    const data = share.mock.calls[0][0];
+    const data = nth(nth(share.mock.calls, 0), 0);
     expect(data.title).toBe("Pacific Ave backyard: 6.5 h of direct sun a day");
     expect(data.text).toBe(
       "Pacific Ave backyard: 6.5 h of direct sun on an average day (12.7 h in May, none in January). See the full year:",
@@ -158,7 +161,7 @@ describe("native share (Web Share API + touch)", () => {
   test("a live view is shared live: no day, no time", async () => {
     useSettings.getState().resetToNow();
     await click(renderButton());
-    const params = paramsOf(share.mock.calls[0][0].url ?? "");
+    const params = paramsOf(nth(nth(share.mock.calls, 0), 0).url ?? "");
     expect(params.has("d")).toBe(false);
     expect(params.has("t")).toBe(false);
     expect(params.get("lat")).toBe("37.79120");
@@ -166,14 +169,16 @@ describe("native share (Web Share API + touch)", () => {
 
   test("the link is built from the settings at the moment of the tap", async () => {
     const button = renderButton();
-    act(() => useSettings.getState().setObserver({ fovDeg: 60 }));
+    act(() => {
+      useSettings.getState().setObserver({ fovDeg: 60 });
+    });
     await click(button);
-    expect(paramsOf(share.mock.calls[0][0].url ?? "").get("fov")).toBe("60");
+    expect(paramsOf(nth(nth(share.mock.calls, 0), 0).url ?? "").get("fov")).toBe("60");
   });
 
   test("while the numbers are still being computed it shares without them", async () => {
     await click(renderButton({ summary: null }));
-    const data = share.mock.calls[0][0];
+    const data = nth(nth(share.mock.calls, 0), 0);
     expect(data.title).toBe("Pacific Ave backyard: see when this spot gets direct sun");
     expect(paramsOf(data.url ?? "").has("s")).toBe(false);
   });
@@ -191,9 +196,11 @@ describe("native share (Web Share API + touch)", () => {
   test("any other failure copies the link and says so", async () => {
     share.mockRejectedValue(new DOMException("Permission denied", "NotAllowedError"));
     await click(renderButton());
-    await waitFor(() => expect(toastMessages()).toEqual(["Link copied"]));
+    await waitFor(() => {
+      expect(toastMessages()).toEqual(["Link copied"]);
+    });
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText.mock.calls[0][0]).toContain(`&s=${S}`);
+    expect(nth(nth(writeText.mock.calls, 0), 0)).toContain(`&s=${S}`);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -202,13 +209,15 @@ describe("native share (Web Share API + touch)", () => {
     writeText.mockRejectedValue(new DOMException("Not focused", "NotAllowedError"));
     let copied = "";
     execCommand.mockImplementation(() => {
-      copied = (document.activeElement as HTMLTextAreaElement).value;
+      copied = focusedAs(HTMLTextAreaElement).value;
       return true;
     });
     const button = renderButton();
     button.focus();
     await click(button);
-    await waitFor(() => expect(toastMessages()).toEqual(["Link copied"]));
+    await waitFor(() => {
+      expect(toastMessages()).toEqual(["Link copied"]);
+    });
     expect(execCommand).toHaveBeenCalledWith("copy");
     expect(copied).toContain("lat=37.79120");
     // the helper textarea is gone and focus is back where it was
@@ -232,7 +241,7 @@ describe("native share (Web Share API + touch)", () => {
       await click(renderButton());
       expect(share).not.toHaveBeenCalled();
     } finally {
-      delete (navigator as { canShare?: unknown }).canShare;
+      Reflect.deleteProperty(navigator, "canShare");
     }
   });
 });
@@ -323,7 +332,7 @@ describe("popover (desktop)", () => {
     setNavigator("clipboard", undefined);
     let copied = "";
     execCommand.mockImplementation(() => {
-      copied = (document.activeElement as HTMLTextAreaElement).value;
+      copied = focusedAs(HTMLTextAreaElement).value;
       return true;
     });
     await click(renderButton());
@@ -414,13 +423,15 @@ describe("popover (desktop)", () => {
       await click(checkbox());
       await click(screen.getByRole("button", { name: "Copy link" }));
       expect(writeText).toHaveBeenCalledWith(urlField().value);
-      expect(writeText.mock.calls[0][0]).not.toContain("d=2026");
+      expect(nth(nth(writeText.mock.calls, 0), 0)).not.toContain("d=2026");
     });
   });
 
   test("follows the settings while open", async () => {
     await click(renderButton());
-    act(() => useSettings.getState().setObserver({ mode: "yard", heightM: 1 }));
+    act(() => {
+      useSettings.getState().setObserver({ mode: "yard", heightM: 1 });
+    });
     expect(screen.getByTestId("share-preview")).toHaveTextContent("Yard · ground");
     expect(paramsOf(urlField().value).has("m")).toBe(false);
   });
@@ -429,8 +440,9 @@ describe("popover (desktop)", () => {
     test("Escape closes and gives focus back to the button", async () => {
       const button = renderButton();
       await click(button);
-      await act(async () => {
+      await act(() => {
         fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+        return Promise.resolve();
       });
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(document.activeElement).toBe(button);
@@ -450,8 +462,9 @@ describe("popover (desktop)", () => {
       const button = renderButton();
       await click(button);
       const elsewhere = screen.getByRole("button", { name: "elsewhere" });
-      await act(async () => {
+      await act(() => {
         fireEvent.pointerDown(elsewhere);
+        return Promise.resolve();
       });
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(document.activeElement).not.toBe(button);
@@ -459,9 +472,10 @@ describe("popover (desktop)", () => {
 
     test("a press inside does not close it", async () => {
       await click(renderButton());
-      await act(async () => {
+      await act(() => {
         fireEvent.pointerDown(urlField());
         fireEvent.pointerDown(screen.getByTestId("share-preview"));
+        return Promise.resolve();
       });
       expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
@@ -469,8 +483,9 @@ describe("popover (desktop)", () => {
     test("the Share button toggles: a second click closes", async () => {
       const button = renderButton();
       await click(button);
-      await act(async () => {
+      await act(() => {
         fireEvent.pointerDown(button);
+        return Promise.resolve();
       });
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       await click(button);
@@ -510,22 +525,27 @@ describe("popover (desktop)", () => {
 
   test("is positioned by the button and made visible", async () => {
     const button = renderButton();
-    button.getBoundingClientRect = () =>
-      ({ top: 100, left: 40, width: 96, height: 44, right: 136, bottom: 144 }) as DOMRect;
+    button.getBoundingClientRect = () => rectAt(100, 40, 96, 44);
     await click(button);
     const dialog = screen.getByRole("dialog");
     expect(dialog.style.visibility).toBe("visible");
     expect(dialog.style.top).toBe("152px"); // 144 + 8 gap
     expect(dialog.style.left).toBe("40px");
-    expect(dialog.dataset.side).toBe("below");
+    expect(dialog.dataset["side"]).toBe("below");
   });
 });
 
 // ─── One section of the report ─────────────────────────────────────────────
 
 describe("section share", () => {
-  const trees = REPORT_SECTIONS.find((section) => section.slug === "trees")!;
-  const sunHours = REPORT_SECTIONS.find((section) => section.slug === "sun-hours")!;
+  const trees = defined(
+    REPORT_SECTIONS.find((section) => section.slug === "trees"),
+    "the Trees section",
+  );
+  const sunHours = defined(
+    REPORT_SECTIONS.find((section) => section.slug === "sun-hours"),
+    "the Sun hours section",
+  );
 
   function renderSectionButton(section = trees): HTMLElement {
     render(
@@ -558,7 +578,7 @@ describe("section share", () => {
 
     test("the link ends in the section's hash, replacing the page's own", async () => {
       await click(renderSectionButton());
-      const data = share.mock.calls[0][0];
+      const data = nth(nth(share.mock.calls, 0), 0);
       expect(data.url).toMatch(/^http:\/\/localhost(:\d+)?\/\?lat=.*#trees$/);
       expect(data.url).not.toContain("#report");
       // the same settings and numbers as the report's own link
@@ -570,7 +590,7 @@ describe("section share", () => {
 
     test("Trees has its own words", async () => {
       await click(renderSectionButton());
-      expect(share.mock.calls[0][0]).toMatchObject({
+      expect(nth(nth(share.mock.calls, 0), 0)).toMatchObject({
         title: `Trees at ${LABEL}`,
         text: `Street trees, backyard canopy and the trees around ${LABEL}:`,
       });
@@ -578,7 +598,7 @@ describe("section share", () => {
 
     test("a sun section shares the sun words", async () => {
       await click(renderSectionButton(sunHours));
-      const data = share.mock.calls[0][0];
+      const data = nth(nth(share.mock.calls, 0), 0);
       expect(data.title).toBe("Pacific Ave backyard: 6.5 h of direct sun a day");
       expect(data.url).toMatch(/#sun-hours$/);
     });
@@ -586,8 +606,10 @@ describe("section share", () => {
     test("when sharing fails the copied link is the section link", async () => {
       share.mockRejectedValue(new Error("boom"));
       await click(renderSectionButton());
-      await waitFor(() => expect(toastMessages()).toEqual(["Link copied"]));
-      expect(writeText.mock.calls[0][0]).toMatch(/#trees$/);
+      await waitFor(() => {
+        expect(toastMessages()).toEqual(["Link copied"]);
+      });
+      expect(nth(nth(writeText.mock.calls, 0), 0)).toMatch(/#trees$/);
     });
   });
 
@@ -612,8 +634,8 @@ describe("section share", () => {
     test("the copied link is the section link", async () => {
       await click(renderSectionButton());
       await click(screen.getByRole("button", { name: "Copy link" }));
-      expect(writeText.mock.calls[0][0]).toBe(urlField().value);
-      expect(writeText.mock.calls[0][0]).toMatch(/#trees$/);
+      expect(nth(nth(writeText.mock.calls, 0), 0)).toBe(urlField().value);
+      expect(nth(nth(writeText.mock.calls, 0), 0)).toMatch(/#trees$/);
     });
   });
 
@@ -621,7 +643,7 @@ describe("section share", () => {
     window.history.replaceState(null, "", "/?lat=1#trees");
     coarsePointer = true;
     await click(renderButton());
-    expect(share.mock.calls[0][0].url).not.toContain("#");
+    expect(nth(nth(share.mock.calls, 0), 0).url).not.toContain("#");
     cleanup();
     coarsePointer = false;
     await click(renderButton());

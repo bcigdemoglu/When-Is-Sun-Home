@@ -168,7 +168,9 @@ test.describe("Trees layer", () => {
     app,
     page,
   }) => {
-    await page.addInitScript((key) => localStorage.setItem(key, "1"), SATELLITE_KEY);
+    await page.addInitScript((key) => {
+      localStorage.setItem(key, "1");
+    }, SATELLITE_KEY);
     let buildingTiles = 0;
     page.on("request", (request) => {
       if (BUILDING_TILE_URL.test(request.url())) buildingTiles++;
@@ -302,7 +304,12 @@ test.describe("Trees layer", () => {
   test.describe("phone: the legend keeps clear of everything else on the map", () => {
     const overlaps = (a: Box, b: Box) =>
       a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-    type Box = { x: number; y: number; width: number; height: number };
+    interface Box {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }
     const boxOf = async (target: Locator): Promise<Box> => {
       const box = await target.boundingBox();
       if (!box) throw new Error("not on screen");
@@ -325,7 +332,9 @@ test.describe("Trees layer", () => {
             await page.setViewportSize(size);
             await page.emulateMedia({ colorScheme: scheme });
             if (view === "satellite") {
-              await page.addInitScript((key) => localStorage.setItem(key, "1"), SATELLITE_KEY);
+              await page.addInitScript((key) => {
+                localStorage.setItem(key, "1");
+              }, SATELLITE_KEY);
             }
             await app.openPlace(`${PORTLAND}&tr=1`);
             await expect(tiltButton(page)).toBeEnabled({ timeout: 15_000 });
@@ -363,8 +372,9 @@ test.describe("Trees layer", () => {
             }
             const legendIsOnTop = () =>
               page.evaluate(
-                ([x, y]) => document.elementFromPoint(x, y)?.closest(".tree-legend") != null,
-                [box.x + box.width / 2, box.y + box.height / 2],
+                ({ x, y }) =>
+                  (document.elementFromPoint(x, y)?.closest(".tree-legend") ?? null) !== null,
+                { x: box.x + box.width / 2, y: box.y + box.height / 2 },
               );
 
             // In the top-left corner of the map, it is in view — and nothing lies

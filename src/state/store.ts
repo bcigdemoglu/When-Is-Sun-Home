@@ -48,22 +48,22 @@ import {
 
 export interface SettingsActions {
   /** Pins a place, or clears it with null. */
-  setPlace(place: Place | null): void;
+  setPlace: (place: Place | null) => void;
   /** "YYYY-MM-DD" at the place, or null for "today". */
-  setDate(date: string | null): void;
+  setDate: (date: string | null) => void;
   /** 0..1439 at the place (clamped, rounded), or null for "now". */
-  setMinuteOfDay(minuteOfDay: number | null): void;
+  setMinuteOfDay: (minuteOfDay: number | null) => void;
   /** Sets both in one update (one notification, one URL / storage write). */
-  setDateTime(date: string | null, minuteOfDay: number | null): void;
+  setDateTime: (date: string | null, minuteOfDay: number | null) => void;
   /** Back to "today, now": date and minute become null. */
-  resetToNow(): void;
+  resetToNow: () => void;
   /** Merges into the observer; `{ facingDeg: 370 }` stores 10. */
-  setObserver(patch: Partial<Observer>): void;
-  setLayer(key: LayerKey, value: boolean): void;
+  setObserver: (patch: Partial<Observer>) => void;
+  setLayer: (key: LayerKey, value: boolean) => void;
   /** Back to the defaults, optionally keeping the pinned place. */
-  reset(options?: { keepPlace?: boolean }): void;
+  reset: (options?: { keepPlace?: boolean }) => void;
   /** Merges a partial update (leaf by leaf for observer / layers). */
-  hydrate(patch: SettingsPatch): void;
+  hydrate: (patch: SettingsPatch) => void;
 }
 
 export type SettingsStore = Settings & SettingsActions;
@@ -86,6 +86,7 @@ function getLocalStorage(): Storage | null {
 const throttledStorage = createThrottledStorage<Settings>({
   getStorage: getLocalStorage,
   intervalMs: PERSIST_THROTTLE_MS,
+  parse: (stored) => sanitizeSettings(stored),
 });
 
 let hydrationStarted = false;
@@ -160,19 +161,36 @@ export const useSettings = create<SettingsStore>()(
         const diff = changedSlices(get(), next);
         if (diff) set(diff);
       };
-      const apply = (patch: SettingsPatch) => commit(mergeSettings(get(), patch));
+      const apply = (patch: SettingsPatch) => {
+        commit(mergeSettings(get(), patch));
+      };
 
       return {
         ...defaultSettings(),
-        setPlace: (place) => apply({ place }),
-        setDate: (date) => apply({ date }),
-        setMinuteOfDay: (minuteOfDay) => apply({ minuteOfDay }),
-        setDateTime: (date, minuteOfDay) => apply({ date, minuteOfDay }),
-        resetToNow: () => apply({ date: null, minuteOfDay: null }),
-        setObserver: (patch) => apply({ observer: patch }),
-        setLayer: (key, value) => apply({ layers: { [key]: value } }),
-        reset: (options) =>
-          commit({ ...defaultSettings(), place: options?.keepPlace ? get().place : null }),
+        setPlace: (place) => {
+          apply({ place });
+        },
+        setDate: (date) => {
+          apply({ date });
+        },
+        setMinuteOfDay: (minuteOfDay) => {
+          apply({ minuteOfDay });
+        },
+        setDateTime: (date, minuteOfDay) => {
+          apply({ date, minuteOfDay });
+        },
+        resetToNow: () => {
+          apply({ date: null, minuteOfDay: null });
+        },
+        setObserver: (patch) => {
+          apply({ observer: patch });
+        },
+        setLayer: (key, value) => {
+          apply({ layers: { [key]: value } });
+        },
+        reset: (options) => {
+          commit({ ...defaultSettings(), place: options?.keepPlace === true ? get().place : null });
+        },
         hydrate: apply,
       };
     },
@@ -218,7 +236,9 @@ export function isSettingsHydrated(): boolean {
 export function onSettingsHydrated(listener: () => void): () => void {
   if (hydrated) {
     listener();
-    return () => {};
+    return () => {
+      // Nothing to undo: the listener has already run.
+    };
   }
   const unsubscribe = subscribeToHydration(() => {
     unsubscribe();
@@ -291,7 +311,9 @@ export function hydrateSettings(options: HydrateSettingsOptions = {}): void {
   if (skippedEarlyWrite && !overlaid) useSettings.setState({});
 
   try {
-    flushWhenPageHides(settingsStorage.flush, window);
+    flushWhenPageHides(() => {
+      settingsStorage.flush();
+    }, window);
   } catch {
     // no document (exotic embedders): writes still flush on the timer
   }

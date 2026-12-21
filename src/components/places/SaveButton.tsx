@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, type JSX } from "react";
 import { showToast } from "@/components/ui/toast";
 import {
   PLACES_LIMITS,
@@ -19,7 +19,13 @@ import type { SaveButtonProps } from "./types";
  * rename, removing offers to undo. Works before the sun numbers are in: they
  * are filled in on the next `recordVisit`.
  */
-export function SaveButton({ place, observer, summary, variant, className = "" }: SaveButtonProps) {
+export function SaveButton({
+  place,
+  observer,
+  summary,
+  variant,
+  className = "",
+}: SaveButtonProps): JSX.Element {
   useHydratePlaces();
   const savedEntry = usePlaces((state) => selectSavedEntry(state, place));
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -41,7 +47,9 @@ export function SaveButton({ place, observer, summary, variant, className = "" }
     if (entry.savedAt === null) return;
     showToast(`Saved as “${entry.label}”`, {
       label: "Rename",
-      onAction: () => openRenameDialog(entry.id, { returnFocus: buttonRef.current }),
+      onAction: () => {
+        openRenameDialog(entry.id, { returnFocus: buttonRef.current });
+      },
     });
   };
 

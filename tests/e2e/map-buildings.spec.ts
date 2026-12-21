@@ -14,6 +14,7 @@ import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { MapHand } from "./helpers/mapHand";
 import { BUILDING_TILE_URL } from "./helpers/mockMapData";
+import { defined } from "./helpers/present";
 
 /**
  * A pin in the middle of fixture tile 14/2620/6331, 900 m west of its east
@@ -34,7 +35,7 @@ function watchTiles(page: Page): { all: string[]; far: () => string[] } {
   const all: string[] = [];
   page.on("request", (request) => {
     const tile = tileOf(request);
-    if (tile) all.push(tile);
+    if (tile !== null) all.push(tile);
   });
   return { all, far: () => all.filter((tile) => tile !== PIN_TILE) };
 }
@@ -47,7 +48,7 @@ test.describe("Buildings on the map", () => {
   }) => {
     const tiles = watchTiles(page);
     await app.openPlace(PLACE);
-    const answer = await app.summaryFigure.textContent();
+    const answer = defined(await app.summaryFigure.textContent(), "the headline figure");
     // Once for the sun computation, and once more by the map, for what is in view.
     await expect.poll(() => tiles.all.length).toBeGreaterThan(1);
     expect(tiles.far(), "nothing beyond the pin's surroundings is loaded unasked").toEqual([]);
@@ -58,7 +59,7 @@ test.describe("Buildings on the map", () => {
     expect(tiles.far().every((tile) => Number(tile.split("/")[0]) >= 2621)).toBe(true);
 
     // The pin, and the answer for it, have not moved.
-    await expect(app.summaryFigure).toHaveText(answer!);
+    await expect(app.summaryFigure).toHaveText(answer);
     await expect(app.buildingNotice).toHaveCount(0);
     await expect(app.buildingError).toHaveCount(0);
     // (Any request that is not a zoom-14 tile of the mocked host would have
@@ -103,14 +104,14 @@ test.describe("Buildings on the map", () => {
     isPhone,
   }) => {
     await app.openPlace(PLACE);
-    const answer = await app.summaryFigure.textContent();
+    const answer = defined(await app.summaryFigure.textContent(), "the headline figure");
 
     // From here on the tile host is down.
     mocks.buildings.fail();
     const failed: string[] = [];
     page.on("requestfailed", (request) => {
       const tile = tileOf(request);
-      if (tile && tile !== PIN_TILE) failed.push(tile);
+      if (tile !== null && tile !== PIN_TILE) failed.push(tile);
     });
     await new MapHand(page, isPhone).panEastUntil(() => failed.length > 0);
     expect(failed.length).toBeGreaterThan(0);
@@ -125,7 +126,7 @@ test.describe("Buildings on the map", () => {
     await expect(app.buildingError).toHaveCount(0);
     await expect(app.buildingNotice).toHaveCount(0);
     await expect(app.mapUnavailable).toHaveCount(0);
-    await expect(app.summaryFigure).toHaveText(answer!);
+    await expect(app.summaryFigure).toHaveText(answer);
     await expect(app.includedNote).toBeAttached();
 
     // The connection is back: the missing tiles are asked for again and arrive.

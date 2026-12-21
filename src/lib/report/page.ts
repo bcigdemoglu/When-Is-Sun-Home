@@ -47,7 +47,7 @@ export async function readingCopyFor(
   if (!place) return guideBlocks();
   if (isLinkPreview(headers)) return null;
   // The page is a way to the report too: the same per-client limit as the API.
-  if (place && overLimit(clientOf(headers), now.getTime())) {
+  if (overLimit(clientOf(headers), now.getTime())) {
     return [
       { kind: "heading", level: 1, text: "Too many reports at once" },
       {
@@ -61,7 +61,7 @@ export async function readingCopyFor(
   const q = params.get("q");
   const signal = AbortSignal.timeout(PAGE_DEADLINE_MS);
   let lookup: Lookup | undefined;
-  if (!params.has("lat") && q) {
+  if (!params.has("lat") && q !== null && q !== "") {
     const resolution = await resolvePlaceQuery(q, serverFetch, signal);
     if (resolution.kind !== "place") {
       return [
@@ -79,7 +79,8 @@ export async function readingCopyFor(
     }
     params.set("lat", resolution.place.lat.toFixed(5));
     params.set("lng", resolution.place.lng.toFixed(5));
-    if (resolution.place.name && !params.has("n")) params.set("n", resolution.place.name);
+    const { name } = resolution.place;
+    if (name !== undefined && name !== "" && !params.has("n")) params.set("n", name);
     lookup = { query: q, how: resolution.how, attribution: GEOCODER_ATTRIBUTION, others: [] };
   }
   const read = reportRequestFromParams(params, now);

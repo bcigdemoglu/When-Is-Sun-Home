@@ -7,7 +7,6 @@ import {
   normalizePlaceName,
   type Layers,
   type Settings,
-  type SettingsPatch,
 } from "../schema";
 
 const noNegativeZero = (v: number) => (v === 0 ? 0 : v);
@@ -78,8 +77,8 @@ export const arbJunk: fc.Arbitrary<unknown> = fc.oneof(
   fc.constantFrom(null, undefined, "", "2026-02-30", "window", [], {}),
 );
 
-/** A patch whose values may be valid or complete junk. */
-export const arbWildPatch: fc.Arbitrary<SettingsPatch> = fc.record(
+/** A patch whose values may be valid or complete junk (typed as what it is: unknown values). */
+export const arbWildPatch = fc.record(
   {
     place: fc.oneof(fc.option(arbPlace, { nil: null }), arbJunk),
     date: fc.oneof(fc.option(arbDate, { nil: null }), arbJunk),
@@ -102,4 +101,4 @@ export const arbWildPatch: fc.Arbitrary<SettingsPatch> = fc.record(
     ),
   },
   { requiredKeys: [] },
-) as fc.Arbitrary<SettingsPatch>;
+);

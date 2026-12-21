@@ -26,7 +26,7 @@ const part = (page: Page, name: string) =>
   page.locator("#report-trees").getByRole("region", { name, exact: true });
 
 test.describe("Trees tab", () => {
-  test.beforeEach(async ({ mocks }) => {
+  test.beforeEach(({ mocks }) => {
     mocks.photon.noAddresses();
   });
 

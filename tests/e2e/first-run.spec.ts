@@ -8,11 +8,6 @@ import { FIXTURE_BUILDING_COUNT, FIXTURE_PIN, MOCK_ADDRESS, expect, test } from 
 // by platform): the tests check that the RIGHT message shows, not its words.
 import { geolocationMessage } from "../../src/hooks/useGeolocation";
 
-interface GeolocationSpy {
-  __locationRequests: number;
-  __answerLocation?: (latitude: number, longitude: number) => void;
-}
-
 test.describe("First run", () => {
   test("the start screen asks the question and offers both ways in", async ({
     app,
@@ -53,10 +48,10 @@ test.describe("First run", () => {
 
   test("never asks for the location until the button is pressed", async ({ app, page }) => {
     await page.addInitScript(() => {
-      const spy = window as unknown as GeolocationSpy;
+      const spy = window;
       spy.__locationRequests = 0;
       const count = () => {
-        spy.__locationRequests += 1;
+        spy.__locationRequests = (spy.__locationRequests ?? 0) + 1;
       };
       navigator.geolocation.getCurrentPosition = count;
       navigator.geolocation.watchPosition = () => {
@@ -64,8 +59,7 @@ test.describe("First run", () => {
         return 0;
       };
     });
-    const requests = () =>
-      page.evaluate(() => (window as unknown as GeolocationSpy).__locationRequests);
+    const requests = () => page.evaluate(() => window.__locationRequests);
 
     await app.open();
     await expect(app.startHeading).toBeVisible();
@@ -165,13 +159,25 @@ test.describe("First run", () => {
   }) => {
     // A device that takes its time: the fix arrives when the test says so.
     await page.addInitScript(() => {
-      const spy = window as unknown as GeolocationSpy;
+      const spy = window;
       navigator.geolocation.getCurrentPosition = (onSuccess) => {
-        spy.__answerLocation = (latitude, longitude) =>
+        spy.__answerLocation = (latitude, longitude) => {
           onSuccess({
-            coords: { latitude, longitude, accuracy: 10 },
+            // The whole shape the app may read; this callback runs in the page, so it is written out here.
+            coords: {
+              latitude,
+              longitude,
+              accuracy: 10,
+              altitude: null,
+              altitudeAccuracy: null,
+              heading: null,
+              speed: null,
+              toJSON: () => ({ latitude, longitude }),
+            },
             timestamp: Date.now(),
-          } as GeolocationPosition);
+            toJSON: () => ({ latitude, longitude }),
+          });
+        };
       };
     });
     await app.open();
@@ -185,7 +191,7 @@ test.describe("First run", () => {
     await expect(page).toHaveURL(/lat=37\.79118/);
 
     // Now the fix comes in — for somewhere else entirely.
-    await page.evaluate(() => (window as unknown as GeolocationSpy).__answerLocation?.(40.7, -74));
+    await page.evaluate(() => window.__answerLocation?.(40.7, -74));
     await expect(app.placeTitle).toContainText("Example: a backyard in Pacific Heights");
     await app.waitForAnswer();
     await expect(page).toHaveURL(/lat=37\.79118/);

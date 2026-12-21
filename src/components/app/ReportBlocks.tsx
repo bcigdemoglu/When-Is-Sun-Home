@@ -4,7 +4,11 @@
  * The same blocks as the markdown (`lib/report/document.ts`); no state, no
  * effects, so it renders on the server as it is.
  */
+import type { JSX } from "react";
 import type { Block, Inline } from "@/lib/report/document";
+
+/** The HTML heading for each level a block can have. */
+const HEADING_TAG = { 1: "h1", 2: "h2", 3: "h3" } as const;
 
 function Parts({ parts }: { parts: Inline[] }) {
   return (
@@ -22,13 +26,13 @@ function Parts({ parts }: { parts: Inline[] }) {
   );
 }
 
-export function ReportBlocks({ blocks }: { blocks: Block[] }) {
+export function ReportBlocks({ blocks }: { blocks: Block[] }): JSX.Element {
   return (
     <>
       {blocks.map((block, i) => {
         switch (block.kind) {
           case "heading": {
-            const Tag = (["h1", "h2", "h3"] as const)[block.level - 1];
+            const Tag = HEADING_TAG[block.level];
             return <Tag key={i}>{block.text}</Tag>;
           }
           case "paragraph":

@@ -2,23 +2,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeIntersectionObserver, neverAnswer } from "./testing";
 import { TreesCard } from "./TreesCard";
-
-/** An IntersectionObserver the test drives: `show()` brings every observed element into view. */
-class FakeIntersectionObserver {
-  static instances: FakeIntersectionObserver[] = [];
-  constructor(private readonly callback: IntersectionObserverCallback) {
-    FakeIntersectionObserver.instances.push(this);
-  }
-  observe() {}
-  disconnect() {}
-  show() {
-    this.callback(
-      [{ isIntersecting: true } as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver,
-    );
-  }
-}
 
 function renderCard(place: { lat: number; lng: number; name?: string }) {
   const client = new QueryClient();
@@ -34,7 +19,7 @@ beforeEach(() => {
   FakeIntersectionObserver.instances = [];
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
   // Every request hangs: what matters here is whether one is made.
-  fetchSpy = vi.fn(() => new Promise(() => {}));
+  fetchSpy = vi.fn(neverAnswer);
   vi.stubGlobal("fetch", fetchSpy);
 });
 afterEach(() => {
@@ -48,8 +33,15 @@ describe("TreesCard", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Trees" })).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
 
-    await act(async () => FakeIntersectionObserver.instances.forEach((o) => o.show()));
-    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    await act(() => {
+      FakeIntersectionObserver.instances.forEach((o) => {
+        o.show();
+      });
+      return Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalled();
+    });
     const hosts = new Set(fetchSpy.mock.calls.map(([url]) => new URL(String(url)).hostname));
     for (const host of hosts) {
       expect(["www.portlandmaps.com", "gis.dogami.oregon.gov", "tiles.openfreemap.org"]).toContain(
@@ -68,7 +60,12 @@ describe("TreesCard", () => {
 
   it("says where tree data exists, and asks nothing, outside Oregon", async () => {
     renderCard({ lat: 37.7912, lng: -122.4301 });
-    await act(async () => FakeIntersectionObserver.instances.forEach((o) => o.show()));
+    await act(() => {
+      FakeIntersectionObserver.instances.forEach((o) => {
+        o.show();
+      });
+      return Promise.resolve();
+    });
     expect(screen.getByText(/only available in Oregon/)).toBeInTheDocument();
     expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
     expect(fetchSpy).not.toHaveBeenCalled();

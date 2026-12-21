@@ -1,5 +1,6 @@
 "use client";
 
+import type { JSX } from "react";
 import { compassPoint, compassWords } from "@/components/shared/format";
 
 const DIRECTIONS = [0, 45, 90, 135, 180, 225, 270, 315] as const;
@@ -11,7 +12,7 @@ interface FacingPickerProps {
   facingDeg: number;
   /** Full width of the view cone, drawn as a wedge. */
   fovDeg: number;
-  onChange(facingDeg: number): void;
+  onChange: (facingDeg: number) => void;
 }
 
 /**
@@ -19,7 +20,7 @@ interface FacingPickerProps {
  * needle and wedge show where the window looks. (The slider next to it is
  * for the degrees in between.)
  */
-export function FacingPicker({ facingDeg, fovDeg, onChange }: FacingPickerProps) {
+export function FacingPicker({ facingDeg, fovDeg, onChange }: FacingPickerProps): JSX.Element {
   const half = Math.min(fovDeg, 359.9) / 2;
   const point = (deg: number, radius: number) => {
     const a = (deg * Math.PI) / 180;
@@ -77,7 +78,9 @@ export function FacingPicker({ facingDeg, fovDeg, onChange }: FacingPickerProps)
               left: SIZE / 2 + RING * Math.sin(a),
               top: SIZE / 2 - RING * Math.cos(a),
             }}
-            onClick={() => onChange(deg)}
+            onClick={() => {
+              onChange(deg);
+            }}
           >
             {compassPoint(deg)}
           </button>

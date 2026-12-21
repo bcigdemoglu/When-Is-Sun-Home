@@ -28,28 +28,29 @@ export type PlaceSuggestion = Place & {
 
 /** A suggestion's address in parts. Every part may be missing. */
 export interface SuggestionAddress {
-  houseNumber?: string;
-  street?: string;
+  houseNumber?: string | undefined;
+  street?: string | undefined;
   /** The names the place goes by: city, district, neighbourhood (never the county). */
   places: string[];
-  state?: string;
-  postcode?: string;
+  state?: string | undefined;
+  postcode?: string | undefined;
   /** ISO 3166-1 alpha-2, lower case. */
-  countryCode?: string;
+  countryCode?: string | undefined;
 }
 
+/** Options are passed on from callers that may not have them: each may be `undefined`. */
 export interface SearchPlacesOptions {
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /** Maximum number of suggestions (default 6). */
-  limit?: number;
+  limit?: number | undefined;
   /** Prefer results near this point. */
-  bias?: LatLng;
-  fetchImpl?: typeof fetch;
+  bias?: LatLng | undefined;
+  fetchImpl?: typeof fetch | undefined;
 }
 
 export interface ReverseGeocodeOptions {
-  signal?: AbortSignal;
-  fetchImpl?: typeof fetch;
+  signal?: AbortSignal | undefined;
+  fetchImpl?: typeof fetch | undefined;
 }
 
 export const DEFAULT_SEARCH_LIMIT = 6;

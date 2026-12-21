@@ -32,7 +32,7 @@ export interface SunInputs {
 
 export interface SunInputOptions {
   fetchImpl: typeof fetch;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /** Whole budget for the buildings (tiles, then Overpass), ms. */
   buildingsBudgetMs?: number;
   terrainBudgetMs?: number;
@@ -76,7 +76,7 @@ export async function loadSunInputs(place: LatLng, options: SunInputOptions): Pr
       : Promise.resolve({ grid: null, ms: 0 }),
   ]);
 
-  if (signal?.aborted) throw signal.reason;
+  if (signal?.aborted === true) throw signal.reason;
   const loaded = buildings.loaded;
   return {
     buildings: loaded ? loaded.buildings : null,

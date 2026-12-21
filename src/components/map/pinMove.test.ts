@@ -118,16 +118,16 @@ describe("createClickGate", () => {
 
   it("lets the newest of several quick clicks in different places win", () => {
     const gate = createClickGate();
-    const commits = [vi.fn(), vi.fn(), vi.fn()];
-    gate.click({ x: 10, y: 10, timeMs: 0 }, commits[0]);
+    const [first, second, third] = [vi.fn(), vi.fn(), vi.fn()];
+    gate.click({ x: 10, y: 10, timeMs: 0 }, first);
     vi.advanceTimersByTime(60);
-    gate.click({ x: 200, y: 10, timeMs: 60 }, commits[1]);
+    gate.click({ x: 200, y: 10, timeMs: 60 }, second);
     vi.advanceTimersByTime(60);
-    gate.click({ x: 400, y: 300, timeMs: 120 }, commits[2]);
+    gate.click({ x: 400, y: 300, timeMs: 120 }, third);
     vi.advanceTimersByTime(1000);
-    expect(commits[0]).not.toHaveBeenCalled();
-    expect(commits[1]).not.toHaveBeenCalled();
-    expect(commits[2]).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+    expect(third).toHaveBeenCalledTimes(1);
   });
 
   it("treats a slow second click on the same spot as a new click", () => {

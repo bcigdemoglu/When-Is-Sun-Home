@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ReportCard, ReportContext } from "./parts";
 import { REPORT_SECTION_IDS, type ReportSection } from "./sections";
+import { present } from "./testing";
 
 afterEach(cleanup);
 
@@ -34,9 +35,12 @@ describe("ReportCard share slot", () => {
     expect(heading.nextElementSibling).toBe(button);
     expect(renderSectionShare).toHaveBeenCalledWith(expect.objectContaining({ slug: "year" }));
     // the aside stays the last thing in the row
-    const header = heading.closest("header")!;
-    expect(header.lastElementChild).toHaveTextContent("2026");
-    expect(within(header.lastElementChild as HTMLElement).queryByRole("button")).toBeNull();
+    const header = present(heading.closest("header"));
+    const aside = header.lastElementChild;
+    expect(aside).toHaveTextContent("2026");
+    expect(aside).toBeInstanceOf(HTMLElement);
+    if (!(aside instanceof HTMLElement)) return;
+    expect(within(aside).queryByRole("button")).toBeNull();
   });
 
   it("renders none for a card that is not a section, or has no id", () => {

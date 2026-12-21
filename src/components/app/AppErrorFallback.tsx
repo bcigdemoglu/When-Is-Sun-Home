@@ -1,11 +1,12 @@
 "use client";
 
+import type { JSX } from "react";
 import { Button } from "@/components/ui/Button";
 import { settingsStorage, useSettings } from "@/state";
 
 function errorText(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === "string" && error) return error;
+  if (error instanceof Error && error.message !== "") return error.message;
+  if (typeof error === "string" && error !== "") return error;
   return "Unknown error";
 }
 
@@ -27,7 +28,7 @@ interface AppErrorFallbackProps {
 }
 
 /** The app-wide "something broke" screen: says so plainly and offers a way out. */
-export function AppErrorFallback({ error, onRetry }: AppErrorFallbackProps) {
+export function AppErrorFallback({ error, onRetry }: AppErrorFallbackProps): JSX.Element {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 p-6">
       <h1 className="text-2xl font-semibold text-ink">Something went wrong</h1>
@@ -39,7 +40,12 @@ export function AppErrorFallback({ error, onRetry }: AppErrorFallbackProps) {
         {errorText(error)}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => window.location.reload()}>
+        <Button
+          variant="primary"
+          onClick={() => {
+            window.location.reload();
+          }}
+        >
           Reload
         </Button>
         {onRetry && <Button onClick={onRetry}>Try again</Button>}

@@ -20,6 +20,8 @@ import { permitDate } from "@/lib/property/portland";
 import type { Signal, SystemKey } from "@/lib/property/signals";
 import { addressLabel, titleCase } from "@/lib/trees/portland";
 
+import { at, hasText } from "./guards";
+
 // ─── Numbers and dates ─────────────────────────────────────────────────────
 
 /** "$800,000". */
@@ -36,14 +38,21 @@ export function formatChange(fraction: number): string {
 
 /** "2022-07-19" → "Jul 2022". */
 export function formatMonthYear(iso: string | null): string {
-  const match = iso ? /^(\d{4})-(\d{2})/.exec(iso) : null;
-  return match ? `${MONTHS_SHORT[Number(match[2]) - 1]} ${match[1]}` : "";
+  const match = hasText(iso) ? /^(\d{4})-(\d{2})/.exec(iso) : null;
+  const month = match ? monthShort(at(match, 2)) : undefined;
+  return match && month !== undefined ? `${month} ${at(match, 1)}` : "";
 }
 
 /** "2022-07-19" → "Jul 19, 2022". */
 export function formatFullDate(iso: string | null): string {
-  const match = iso ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null;
-  return match ? `${MONTHS_SHORT[Number(match[2]) - 1]} ${Number(match[3])}, ${match[1]}` : "";
+  const match = hasText(iso) ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null;
+  const month = match ? monthShort(at(match, 2)) : undefined;
+  return match && month !== undefined ? `${month} ${Number(at(match, 3))}, ${at(match, 1)}` : "";
+}
+
+/** "07" → "Jul"; undefined for a number that is not a month (01–12). */
+function monthShort(twoDigits: string): string | undefined {
+  return MONTHS_SHORT[Number(twoDigits) - 1];
 }
 
 /** Whole years from one ISO date to another. */
@@ -135,8 +144,8 @@ function sentenceCase(sentence: string): string {
 }
 
 const sentenceStart = (text: string) =>
-  text.replace(/[a-z]/, (letter, at: number) =>
-    at === text.search(/[A-Za-z]/) ? letter.toUpperCase() : letter,
+  text.replace(/[a-z]/, (letter, offset: number) =>
+    offset === text.search(/[A-Za-z]/) ? letter.toUpperCase() : letter,
   );
 
 /** Web links, email addresses and phone numbers are cut from the city's free text. */
@@ -168,13 +177,14 @@ export function clip(text: string, max: number): string {
 export function permitLabel(permit: Permit): string {
   const kind = permit.kind;
   if (/^residential 1 & 2 family permit$/i.test(kind) || /^commercial building permit$/i.test(kind))
-    return permit.work ? `Building: ${permit.work.toLowerCase()}` : "Building";
+    return permit.work !== "" ? `Building: ${permit.work.toLowerCase()}` : "Building";
   if (/^bes - sewer repair permit$/i.test(kind)) return "Sewer repair";
   if (/^bes - sewer connection plumbing permit$/i.test(kind)) return "Sewer connection";
   if (/^mechanical minor labels$/i.test(kind)) return "Mechanical (minor)";
   if (/^home occupation permit$/i.test(kind))
     return /short term rental/i.test(permit.type) ? "Short-term rental" : "Home occupation";
-  return kind.replace(/ permit$/i, "") || "Record";
+  const label = kind.replace(/ permit$/i, "");
+  return label !== "" ? label : "Record";
 }
 
 /** "Final", "Expired", "Under review" (the bureau suffixes dropped). */
@@ -183,7 +193,7 @@ export function statusLabel(status: string): string {
     .replace(/\s*-\s*(UF|TM|PW|TR|WE)$/i, "")
     .replace(/-TM$/i, "")
     .trim();
-  return value ? value[0].toUpperCase() + value.slice(1).toLowerCase() : "";
+  return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 }
 
 // ─── The record ────────────────────────────────────────────────────────────
@@ -195,8 +205,8 @@ export function recordAddress(record: PropertyRecord): string {
 
 /** "2124 NE 36th Ave, Portland, OR 97212": for a listing search. */
 export function recordFullAddress(record: PropertyRecord): string {
-  const city = record.city ? titleCase(record.city) : "Portland";
-  return `${recordAddress(record)}, ${city}, OR${record.zip ? ` ${record.zip}` : ""}`;
+  const city = record.city !== "" ? titleCase(record.city) : "Portland";
+  return `${recordAddress(record)}, ${city}, OR${record.zip !== "" ? ` ${record.zip}` : ""}`;
 }
 
 export const OUTSIDE_PORTLAND_TEXT =
@@ -221,10 +231,9 @@ const listPermits = (permits: readonly Permit[], max = 3) => {
     .slice(0, max)
     .map((permit) => {
       const year = (permitDate(permit) ?? "").slice(0, 4);
-      const what = permit.description
-        ? clip(cityText(permit.description), 90)
-        : permitLabel(permit);
-      return year ? `${year}: ${what}` : what;
+      const what =
+        permit.description !== "" ? clip(cityText(permit.description), 90) : permitLabel(permit);
+      return year !== "" ? `${year}: ${what}` : what;
     })
     .join("; ");
   return permits.length > max ? `${shown}; and ${permits.length - max} more` : shown;
@@ -243,12 +252,11 @@ export function signalText(signal: Signal): SignalText {
       const declared = permits.reduce((sum, permit) => sum + (permit.valuationUsd ?? 0), 0);
       return {
         title: `${verb}, then worked on`,
-        fact:
-          `${verb} ${formatMonthYear(sale.date)}${price}` +
-          (signal.companyOwner ? "; the owner of record is a company" : "") +
-          `. Since then: ${countOf(permits.length, "permit")} issued, ${finaled} finaled` +
-          (declared > 0 ? `, ${formatUsd(declared)} of work declared by the applicants` : "") +
-          ` (${listPermits(permits, 2)}).`,
+        fact: `${verb} ${formatMonthYear(sale.date)}${price}${
+          signal.companyOwner ? "; the owner of record is a company" : ""
+        }. Since then: ${countOf(permits.length, "permit")} issued, ${finaled} finaled${
+          declared > 0 ? `, ${formatUsd(declared)} of work declared by the applicants` : ""
+        } (${listPermits(permits, 2)}).`,
         ask: "Ask for the contractor list, the final inspections and any warranties, and compare the work with the listing's claims. Each permit's PortlandMaps page names the contractor. The county's values are set each January 1, so work after that is not in them.",
       };
     }
@@ -286,20 +294,20 @@ export function signalText(signal: Signal): SignalText {
       const open = signal.open.length;
       return {
         title: "Complaints and code cases",
-        fact:
-          `${countOf(signal.cases.length, "case")} on file (${listPermits(signal.cases)})` +
-          (open > 0 ? `; ${open} not closed.` : "."),
+        fact: `${countOf(signal.cases.length, "case")} on file (${listPermits(signal.cases)})${
+          open > 0 ? `; ${open} not closed.` : "."
+        }`,
         ask: "Open the cases below to read what was reported and how it was resolved.",
       };
     }
     case "oilHeat":
       return {
         title: "Oil heat in the history",
-        fact:
-          `The record mentions oil heat (${listPermits([signal.permit], 1)}).` +
-          (signal.decommissioned
+        fact: `The record mentions oil heat (${listPermits([signal.permit], 1)}).${
+          signal.decommissioned
             ? ` A tank decommissioning is on file (${(signal.decommissioned.issued ?? signal.decommissioned.opened ?? "").slice(0, 4)}).`
-            : ""),
+            : ""
+        }`,
         ask: "Ask whether the oil tank was removed or decommissioned, and for the certificate (Oregon DEQ keeps them).",
       };
     case "futureAssessment":
@@ -340,9 +348,9 @@ export function signalText(signal: Signal): SignalText {
     case "noSeismic":
       return {
         title: "No seismic retrofit on file",
-        fact:
-          `Built ${signal.yearBuilt}. Houses built before Oregon's 1974 statewide building code were often not bolted to their foundations; no retrofit permit is on file.` +
-          (signal.liquefactionHigh ? " The ground here is rated high for liquefaction." : ""),
+        fact: `Built ${signal.yearBuilt}. Houses built before Oregon's 1974 statewide building code were often not bolted to their foundations; no retrofit permit is on file.${
+          signal.liquefactionHigh ? " The ground here is rated high for liquefaction." : ""
+        }`,
         ask: "Ask whether the house has been bolted and braced; an inspector can tell.",
       };
   }
@@ -403,19 +411,19 @@ const MAINTAINERS: Record<string, string> = {
 export function streetText(street: StreetSegment): string {
   return [
     SURFACES[street.surface] ??
-      (street.surface ? titleCase(street.surface) : "Surface not recorded"),
+      (street.surface !== "" ? titleCase(street.surface) : "Surface not recorded"),
     street.condition !== null && street.condition > 0
-      ? `condition ${Math.round(street.condition)}/100${street.inspected ? ` (${street.inspected})` : ""}`
+      ? `condition ${Math.round(street.condition)}/100${street.inspected !== null ? ` (${street.inspected})` : ""}`
       : "",
     MAINTAINERS[street.maintainedBy] ??
-      (street.maintainedBy ? `maintained by ${street.maintainedBy.toLowerCase()}` : ""),
+      (street.maintainedBy !== "" ? `maintained by ${street.maintainedBy.toLowerCase()}` : ""),
   ]
     .filter(Boolean)
     .join(", ");
 }
 
 const waiverWhat = (waiver: Waiver) =>
-  waiver.type ? waiver.type.toLowerCase().replace("&", " and ") : "street";
+  waiver.type !== "" ? waiver.type.toLowerCase().replace("&", " and ") : "street";
 
 function joinWords(items: readonly string[]): string {
   const unique = [...new Set(items)];
@@ -429,7 +437,7 @@ export function assessmentsText(waivers: readonly Waiver[], lids: readonly Lid[]
   const parts = [
     ...waivers.map(
       (waiver) =>
-        `Waiver of objection to a ${waiverWhat(waiver)} district${waiver.recorded ? ` (${waiver.recorded.slice(0, 4)})` : ""}${/^notver/i.test(waiver.status) ? ", not verified" : ""}`,
+        `Waiver of objection to a ${waiverWhat(waiver)} district${hasText(waiver.recorded) ? ` (${waiver.recorded.slice(0, 4)})` : ""}${/^notver/i.test(waiver.status) ? ", not verified" : ""}`,
     ),
     ...lids.map((lid) => `${lid.name} (${lid.status.toLowerCase()})`),
   ];
@@ -438,11 +446,13 @@ export function assessmentsText(waivers: readonly Waiver[], lids: readonly Lid[]
 
 /** "Not on a mapped landslide" / "On a mapped earth flow (historic)". */
 export function depositsText(deposits: readonly LandslideDeposit[]): string {
-  if (deposits.length === 0) return "Not on a mapped past landslide";
-  const first = deposits[0];
+  const [first] = deposits;
+  if (first === undefined) return "Not on a mapped past landslide";
   return `On a mapped past landslide: ${[first.movement.toLowerCase(), first.age.toLowerCase()].filter(Boolean).join(", ")}`;
 }
 
 export function liquefactionText(level: Susceptibility | null): string {
-  return level ? `${level[0].toUpperCase()}${level.slice(1)} susceptibility` : "Not rated";
+  return level !== null
+    ? `${level.charAt(0).toUpperCase()}${level.slice(1)} susceptibility`
+    : "Not rated";
 }

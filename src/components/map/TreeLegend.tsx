@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type JSX } from "react";
 import { createPortal } from "react-dom";
 import { useControl } from "react-map-gl/maplibre";
 import type { LatLng } from "@/lib/types";
@@ -33,16 +33,24 @@ interface TreeLegendProps {
  * Rendered only while the trees are drawn; a child of the map, where it
  * becomes one of the map's corner boxes (see `.tree-legend` in globals.css).
  */
-export function TreeLegend({ look, place, corner }: TreeLegendProps) {
+export function TreeLegend({ look, place, corner }: TreeLegendProps): JSX.Element {
   const survey = useTreeSurvey(place);
   const [container] = useState(() => {
     const element = document.createElement("div");
     element.className = "maplibregl-ctrl tree-legend";
     return element;
   });
-  useControl(() => ({ onAdd: () => container, onRemove: () => container.remove() }), {
-    position: corner,
-  });
+  useControl(
+    () => ({
+      onAdd: () => container,
+      onRemove: () => {
+        container.remove();
+      },
+    }),
+    {
+      position: corner,
+    },
+  );
 
   const token = look === "photo" ? "--tree-photo-" : "--tree-";
   const [when, name] = treeSurveyWords(survey);
@@ -73,7 +81,7 @@ export function TreeLegend({ look, place, corner }: TreeLegendProps) {
       {/* The survey's name stays in one piece: it goes to a line of its own rather than break. */}
       <p className="mt-0.5 text-ink-2">
         {when}
-        {name && (
+        {name !== null && (
           <>
             {" "}
             <span className="inline-block">{name}</span>

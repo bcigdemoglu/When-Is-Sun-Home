@@ -43,9 +43,7 @@ export class TerrainError extends Error {
 
 function isAbort(error: unknown): boolean {
   return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "AbortError"
+    typeof error === "object" && error !== null && "name" in error && error.name === "AbortError"
   );
 }
 
@@ -101,8 +99,7 @@ export async function decodeTileInBrowser(blob: Blob): Promise<DecodedTile> {
       canvas.width = width;
       canvas.height = height;
     }
-    const context = canvas.getContext("2d", { willReadFrequently: true }) as
-      OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) throw new TerrainError("Could not create a 2D canvas to read terrain tiles");
     context.drawImage(bitmap, 0, 0);
     return { width, height, data: context.getImageData(0, 0, width, height).data };
@@ -121,7 +118,7 @@ async function loadBlock(
   return Promise.all(
     tilesOf(block).map(async (tile) => {
       const url = tileUrl(tile, urlTemplate);
-      const response = await fetchImpl(url, { signal });
+      const response = await fetchImpl(url, { signal: signal ?? null });
       if (!response.ok) {
         throw new TerrainError(
           `Terrain tile ${tile.z}/${tile.x}/${tile.y} failed: HTTP ${response.status}`,

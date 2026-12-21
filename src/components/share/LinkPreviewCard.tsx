@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import type { PlaceSummary } from "@/lib/types";
 import { formatSunHours } from "@/state/urlCodec";
 import { bestWorstLine } from "./describe";
@@ -17,7 +18,8 @@ function MiniBars({ summary }: { summary: PlaceSummary }) {
   return (
     <div className="flex h-12 shrink-0 items-end gap-[3px]" aria-hidden="true">
       {summary.monthlySunHours.map((sun, month) => {
-        const daylight = summary.monthlyDaylightHours[month];
+        // A month without a daylight figure draws an empty track.
+        const daylight = summary.monthlyDaylightHours[month] ?? 0;
         return (
           <div
             key={month}
@@ -42,7 +44,7 @@ function MiniBars({ summary }: { summary: PlaceSummary }) {
  * of the link-preview image (`/og`) — the place, the headline number and the
  * twelve months.
  */
-export function LinkPreviewCard({ label, viewpoint, summary }: LinkPreviewCardProps) {
+export function LinkPreviewCard({ label, viewpoint, summary }: LinkPreviewCardProps): JSX.Element {
   const hasSun = summary !== null && summary.avgSunHoursPerDay > 0;
   const detail =
     summary === null

@@ -28,7 +28,7 @@ export function stateRuns(day: Pick<DayAnalysis, "samples" | "stepMinutes">): St
   const push = (state: SunStateCode, startMinute: number, endMinute: number) => {
     if (endMinute <= startMinute) return;
     const last = runs[runs.length - 1];
-    if (last && last.state === state && last.endMinute === startMinute) last.endMinute = endMinute;
+    if (last?.state === state && last.endMinute === startMinute) last.endMinute = endMinute;
     else runs.push({ state, startMinute, endMinute });
   };
 

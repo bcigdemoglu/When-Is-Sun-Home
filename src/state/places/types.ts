@@ -24,17 +24,22 @@ export interface PlaceEntry {
 
 export interface PlacesActions {
   /** Note that a place is being viewed: adds/refreshes a recent, or refreshes a saved entry. */
-  recordVisit(place: Place, observer: Observer, summary: PlaceSummary | null): void;
+  recordVisit: (place: Place, observer: Observer, summary: PlaceSummary | null) => void;
   /** Keep a place. Returns the entry. `label` defaults to the place name or coordinates. */
-  save(place: Place, observer: Observer, summary: PlaceSummary | null, label?: string): PlaceEntry;
+  save: (
+    place: Place,
+    observer: Observer,
+    summary: PlaceSummary | null,
+    label?: string,
+  ) => PlaceEntry;
   /** Stop keeping a place (it becomes a recent again). */
-  unsave(id: string): void;
-  rename(id: string, label: string): void;
-  setNote(id: string, note: string): void;
+  unsave: (id: string) => void;
+  rename: (id: string, label: string) => void;
+  setNote: (id: string, note: string) => void;
   /** New order of the saved list, by id. */
-  reorder(ids: string[]): void;
-  removeRecent(id: string): void;
-  clearRecents(): void;
+  reorder: (ids: string[]) => void;
+  removeRecent: (id: string) => void;
+  clearRecents: () => void;
 }
 
 export interface PlacesState extends PlacesActions {

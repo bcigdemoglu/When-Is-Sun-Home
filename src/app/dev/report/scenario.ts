@@ -49,7 +49,8 @@ export function withDemoRidge(horizon: HorizonProfile, peakDeg: number): Horizon
     const azimuth = ((bin + 0.5) * 360) / horizon.binCount;
     if (azimuth < 140 || azimuth > 220) continue;
     const ridge = peakDeg * Math.sin(((azimuth - 140) / 80) * Math.PI) ** 0.7;
-    if (ridge > elevationDeg[bin]) {
+    const current = elevationDeg[bin];
+    if (current !== undefined && ridge > current) {
       elevationDeg[bin] = ridge;
       blockerIndex[bin] = -2;
       blockerDistanceM[bin] = 2400;

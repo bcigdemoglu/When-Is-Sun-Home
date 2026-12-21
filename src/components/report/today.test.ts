@@ -46,8 +46,8 @@ describe("dayLegendRows", () => {
 
   it("uses the 24-hour clock when asked", () => {
     const rows = rowsFor([[551, 823, SunState.Sun]], YARD, false);
-    expect(rows[0].ranges).toBe("09:11 – 13:43");
-    expect(rows[1].ranges).toBe("until 09:11, from 13:43");
+    expect(rows[0]?.ranges).toBe("09:11 – 13:43");
+    expect(rows[1]?.ranges).toBe("until 09:11, from 13:43");
   });
 
   it("always lists direct sun, even when there is none", () => {
@@ -61,7 +61,7 @@ describe("dayLegendRows", () => {
       { state: SunState.Sun, label: "Direct sun", ranges: "all day", minutes: 1440 },
     ]);
     expect(rowsFor([]).map((row) => row.state)).toEqual([SunState.Sun, SunState.Night]);
-    expect(rowsFor([])[1].ranges).toBe("all day");
+    expect(rowsFor([])[1]?.ranges).toBe("all day");
   });
 
   it("lists out-of-view for a window, between shade and night", () => {
@@ -74,7 +74,7 @@ describe("dayLegendRows", () => {
       WINDOW,
     );
     expect(rows.map((row) => row.label)).toEqual(["Direct sun", "Sun outside the view", "Night"]);
-    expect(rows[1].ranges).toBe("6:00 AM – 10:00 AM, 1:20 PM – 6:00 PM");
+    expect(rows[1]?.ranges).toBe("6:00 AM – 10:00 AM, 1:20 PM – 6:00 PM");
   });
 
   it("counts the rest when a state comes in many pieces", () => {
@@ -89,13 +89,15 @@ describe("dayLegendRows", () => {
       [640, 660, SunState.Blocked],
       [660, 700, SunState.Sun],
     ]);
-    expect(rows[0].ranges).toBe("6:00 AM – 6:40 AM, 7:00 AM – 8:00 AM, 8:20 AM – 9:20 AM, +2 more");
-    expect(rows[0].minutes).toBe(260);
-    expect(rows[1].ranges).toMatch(/, \+1 more$/);
+    expect(rows[0]?.ranges).toBe(
+      "6:00 AM – 6:40 AM, 7:00 AM – 8:00 AM, 8:20 AM – 9:20 AM, +2 more",
+    );
+    expect(rows[0]?.minutes).toBe(260);
+    expect(rows[1]?.ranges).toMatch(/, \+1 more$/);
   });
 
   it("names hills as blockers when terrain is in the skyline", () => {
     const rows = rowsFor([[360, 1080, SunState.Blocked]], YARD, true, true);
-    expect(rows[1].label).toBe("Shaded by buildings or hills");
+    expect(rows[1]?.label).toBe("Shaded by buildings or hills");
   });
 });

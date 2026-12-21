@@ -1,6 +1,6 @@
 "use client";
 
-import type { MouseEvent, ReactNode } from "react";
+import type { JSX, MouseEvent, ReactNode } from "react";
 import { formatHours } from "@/components/places/format";
 import {
   ClockIcon,
@@ -108,12 +108,12 @@ interface OptionProps {
   secondary?: ReactNode;
   /** Right-aligned value (the place's average sun hours). */
   metric?: string | null;
-  metricLabel?: string;
+  metricLabel?: string | undefined;
   busy?: boolean;
   /** Reserve room on the right so values line up with rows that have a button there. */
   trailingSlot?: boolean;
   onActivate: () => void;
-  onHover?: () => void;
+  onHover?: (() => void) | undefined;
 }
 
 function Option({
@@ -150,14 +150,16 @@ function Option({
       {icon}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[16px] leading-[22px] text-ink">{primary}</span>
-        {secondary && <span className="text-[13px] leading-[18px] text-ink-2">{secondary}</span>}
+        {secondary !== undefined && secondary !== null && secondary !== "" && (
+          <span className="text-[13px] leading-[18px] text-ink-2">{secondary}</span>
+        )}
       </span>
       {metric !== undefined && (
         <span
           className="shrink-0 pl-1 text-[15px] leading-[22px] font-semibold text-ink tabular-nums"
           title={metric === null ? undefined : metricLabel}
         >
-          {metric === null ? <span className="font-normal text-ink-3">—</span> : metric}
+          {metric ?? <span className="font-normal text-ink-3">—</span>}
         </span>
       )}
     </div>
@@ -237,7 +239,7 @@ export function SearchResults({
   onRemoveRecent,
   onClearRecents,
   onRetry,
-}: SearchResultsProps) {
+}: SearchResultsProps): JSX.Element {
   const location = locationSubtitle(geo);
   const hasSuggestionSection = sections.some((section) => section.id === "suggestions");
   // Addresses come from OpenStreetMap, whichever service looked them up: say so.
@@ -251,8 +253,14 @@ export function SearchResults({
     const shared = {
       id: optionId(row.key),
       active: row.key === activeKey,
-      onActivate: () => onActivate(row),
-      onHover: onHover ? () => onHover(row.key) : undefined,
+      onActivate: () => {
+        onActivate(row);
+      },
+      onHover: onHover
+        ? () => {
+            onHover(row.key);
+          }
+        : undefined,
     };
     switch (row.kind) {
       case "location":
@@ -366,7 +374,9 @@ export function SearchResults({
               aria-label={`Remove ${label} from recent places`}
               className="mr-1 grid w-11 shrink-0 place-items-center rounded-full text-ink-3 hover:text-ink"
               onMouseDown={keepFocus}
-              onClick={() => onRemoveRecent(entry)}
+              onClick={() => {
+                onRemoveRecent(entry);
+              }}
             >
               <CloseIcon width={18} height={18} />
             </button>
@@ -408,7 +418,9 @@ export function SearchResults({
               )
             }
             secondary={
-              suggestion.detail ? <span className="block truncate">{suggestion.detail}</span> : null
+              suggestion.detail !== "" ? (
+                <span className="block truncate">{suggestion.detail}</span>
+              ) : null
             }
           />
         );
@@ -421,17 +433,18 @@ export function SearchResults({
       <div id={listId} role="listbox" aria-label="Places">
         {sections.map((section) => {
           const titleId = `${listId}-${section.id}`;
+          const hasTitle = section.title !== null && section.title !== "";
           return (
             <div
               key={section.id}
               role="group"
-              aria-labelledby={section.title ? titleId : undefined}
-              aria-label={section.title ? undefined : "Find a spot"}
+              aria-labelledby={hasTitle ? titleId : undefined}
+              aria-label={hasTitle ? undefined : "Find a spot"}
               className={
                 section.id === "suggestions" && stale ? "opacity-60 transition-opacity" : undefined
               }
             >
-              {section.title && (
+              {hasTitle && (
                 <div
                   role="presentation"
                   className="flex h-11 items-end justify-between pr-1 pb-1.5 pl-4"
@@ -450,7 +463,7 @@ export function SearchResults({
                   )}
                 </div>
               )}
-              {section.note && (
+              {section.note !== undefined && section.note !== "" && (
                 <p role="presentation" className="px-4 pb-1 text-[13px] leading-[18px] text-ink-2">
                   {section.note}
                 </p>

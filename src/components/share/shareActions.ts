@@ -2,6 +2,7 @@
  * The browser side of sharing: is there a native share sheet worth using,
  * and copying text to the clipboard with a fallback. Nothing here throws.
  */
+import { isRecord } from "@/lib/guards";
 
 /**
  * True on devices where one tap should open the system share sheet: the Web
@@ -22,13 +23,19 @@ export function canShareNatively(data?: ShareData): boolean {
   }
 }
 
+/**
+ * The clipboard, where this page has one. The DOM types say it is always
+ * there, but browsers only expose it to secure contexts (and test stubs
+ * remove it), so it is read as possibly missing.
+ */
+export function clipboardOf(nav: Navigator): Clipboard | undefined {
+  const clipboard: Clipboard | undefined = nav.clipboard;
+  return clipboard;
+}
+
 /** The user closed the share sheet without choosing anything: not an error. */
 export function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "AbortError"
-  );
+  return isRecord(error) && error["name"] === "AbortError";
 }
 
 /** The pre-Clipboard-API way: select a hidden textarea and ask the browser to copy it. */
@@ -63,8 +70,9 @@ function copyWithSelection(text: string): boolean {
  */
 export async function copyText(text: string): Promise<boolean> {
   try {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
+    const clipboard = typeof navigator === "undefined" ? undefined : clipboardOf(navigator);
+    if (typeof clipboard?.writeText === "function") {
+      await clipboard.writeText(text);
       return true;
     }
   } catch {

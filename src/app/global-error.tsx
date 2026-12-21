@@ -1,13 +1,19 @@
 "use client"; // Error boundaries must be Client Components
 
-import { useEffect } from "react";
+import { useEffect, type JSX } from "react";
 
 /**
  * Last resort: the root layout itself failed, so this replaces the whole
  * document and cannot rely on the app's stylesheet. Inline styles only; the
  * colours follow the system scheme through the `Canvas` system colours.
  */
-export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
+export default function GlobalError({
+  error,
+  retry,
+}: {
+  error: unknown;
+  retry: () => void;
+}): JSX.Element {
   useEffect(() => {
     console.error(error);
   }, [error]);
@@ -46,10 +52,22 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
             The app couldn’t start. Reloading the page usually fixes it.
           </p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" style={button} onClick={() => window.location.reload()}>
+            <button
+              type="button"
+              style={button}
+              onClick={() => {
+                window.location.reload();
+              }}
+            >
               Reload
             </button>
-            <button type="button" style={button} onClick={() => retry()}>
+            <button
+              type="button"
+              style={button}
+              onClick={() => {
+                retry();
+              }}
+            >
               Try again
             </button>
           </div>

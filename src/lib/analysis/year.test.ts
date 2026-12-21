@@ -6,7 +6,9 @@ import { real } from "@/lib/geo/testing";
 import { computeHorizonProfile } from "@/lib/horizon/profile";
 import { buildingFromLocal, collectionOf, rect, rotatedRect } from "@/lib/horizon/testing";
 import { dateFromDayIndex, daysInYear } from "@/lib/solar/timezone";
+import { at } from "@/lib/arrays";
 import { elevationGridFrom } from "@/lib/terrain/elevation";
+import { defined } from "@/lib/terrain/testing";
 import { computeSunYearGrid } from "@/lib/solar/yearGrid";
 import {
   SunState,
@@ -119,14 +121,14 @@ function expectInternallyConsistent(analysis: YearAnalysis, grid: SunYearGrid): 
   let best = 0;
   let worst = 0;
   for (let d = 0; d < dayCount; d++) {
-    const day = days[d];
+    const day = at(days, d);
     let sun = 0;
     let blocked = 0;
     let outOfView = 0;
     let first = -1;
     let last = -1;
     for (let s = 0; s < slotsPerDay; s++) {
-      const code = state[d * slotsPerDay + s];
+      const code = at(state, d * slotsPerDay + s);
       check(code >= 0 && code <= 3, `invalid state ${code}`);
       if (code === SunState.Sun) {
         sun++;
@@ -149,8 +151,8 @@ function expectInternallyConsistent(analysis: YearAnalysis, grid: SunYearGrid): 
     check(day.lastSunMinute === (last < 0 ? null : (last + 1) * stepMinutes), `day ${d} lastSun`);
     totalSun += day.sunMinutes;
     totalDaylight += day.daylightMinutes;
-    if (day.sunMinutes > days[best].sunMinutes) best = d;
-    if (day.sunMinutes < days[worst].sunMinutes) worst = d;
+    if (day.sunMinutes > at(days, best).sunMinutes) best = d;
+    if (day.sunMinutes < at(days, worst).sunMinutes) worst = d;
   }
 
   // Months partition the year and add up to the days they contain.
@@ -198,9 +200,9 @@ function expectNeverSunnier(less: YearAnalysis, more: YearAnalysis): void {
     }
   }
   for (let d = 0; d < less.days.length; d++) {
-    check(less.days[d].sunMinutes <= more.days[d].sunMinutes, `day ${d} has more sun`);
+    check(at(less.days, d).sunMinutes <= at(more.days, d).sunMinutes, `day ${d} has more sun`);
     check(
-      less.days[d].daylightMinutes === more.days[d].daylightMinutes,
+      at(less.days, d).daylightMinutes === at(more.days, d).daylightMinutes,
       `day ${d} daylight differs`,
     );
   }
@@ -275,7 +277,7 @@ describe("analyzeYear: hand-made grid", () => {
 
   test("days", () => {
     const analysis = analyzeYear(grid, southWallHorizon, yard());
-    expect(analysis.days[0]).toEqual({
+    expect(at(analysis.days, 0)).toEqual({
       dayIndex: 0,
       date: "2026-01-01",
       sunMinutes: 720,
@@ -286,7 +288,7 @@ describe("analyzeYear: hand-made grid", () => {
       firstSunMinute: 360,
       lastSunMinute: 1080,
     });
-    expect(analysis.days[1]).toEqual({
+    expect(at(analysis.days, 1)).toEqual({
       dayIndex: 1,
       date: "2026-01-02",
       sunMinutes: 0,
@@ -297,7 +299,7 @@ describe("analyzeYear: hand-made grid", () => {
       firstSunMinute: null,
       lastSunMinute: null,
     });
-    expect(analysis.days[2]).toEqual({
+    expect(at(analysis.days, 2)).toEqual({
       dayIndex: 2,
       date: "2026-01-03",
       sunMinutes: 360,
@@ -308,18 +310,18 @@ describe("analyzeYear: hand-made grid", () => {
       firstSunMinute: 360,
       lastSunMinute: 720,
     });
-    expect(analysis.days[3]).toMatchObject({
+    expect(at(analysis.days, 3)).toMatchObject({
       sunMinutes: 360,
       firstSunMinute: 1080,
       lastSunMinute: 1440,
     });
-    expect(analysis.days[31]).toMatchObject({
+    expect(at(analysis.days, 31)).toMatchObject({
       date: "2026-02-01",
       sunMinutes: 360,
       firstSunMinute: 0,
       lastSunMinute: 360,
     });
-    expect(analysis.days[364]).toMatchObject({
+    expect(at(analysis.days, 364)).toMatchObject({
       date: "2026-12-31",
       sunMinutes: 1440,
       daylightMinutes: 1440,
@@ -342,17 +344,21 @@ describe("analyzeYear: hand-made grid", () => {
       31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
     ]);
     // January: 12 + 0 + 6 + 6 = 24 h of sun out of 12 + 0 + 12 + 6 = 30 h of daylight.
-    expect(analysis.months[0]).toMatchObject({
+    expect(at(analysis.months, 0)).toMatchObject({
       month: 0,
       dayCount: 31,
       minSunHours: 0,
       maxSunHours: 12,
       totalSunHours: 24,
     });
-    expect(analysis.months[0].avgSunHours).toBeCloseTo(24 / 31, 12);
-    expect(analysis.months[0].avgDaylightHours).toBeCloseTo(30 / 31, 12);
-    expect(analysis.months[1]).toMatchObject({ totalSunHours: 6, maxSunHours: 6, minSunHours: 0 });
-    expect(analysis.months[5]).toEqual({
+    expect(at(analysis.months, 0).avgSunHours).toBeCloseTo(24 / 31, 12);
+    expect(at(analysis.months, 0).avgDaylightHours).toBeCloseTo(30 / 31, 12);
+    expect(at(analysis.months, 1)).toMatchObject({
+      totalSunHours: 6,
+      maxSunHours: 6,
+      minSunHours: 0,
+    });
+    expect(at(analysis.months, 5)).toEqual({
       month: 5,
       dayCount: 30,
       avgSunHours: 0,
@@ -361,7 +367,7 @@ describe("analyzeYear: hand-made grid", () => {
       maxSunHours: 0,
       totalSunHours: 0,
     });
-    expect(analysis.months[11]).toMatchObject({ totalSunHours: 24, maxSunHours: 24 });
+    expect(at(analysis.months, 11)).toMatchObject({ totalSunHours: 24, maxSunHours: 24 });
     expect(analysis.annual).toMatchObject({
       totalSunHours: 54,
       totalDaylightHours: 60,
@@ -374,7 +380,7 @@ describe("analyzeYear: hand-made grid", () => {
 
   test("without a horizon nothing is blocked", () => {
     const analysis = analyzeYear(grid, null, yard());
-    expect(analysis.days[2]).toMatchObject({
+    expect(at(analysis.days, 2)).toMatchObject({
       sunMinutes: 720,
       blockedMinutes: 0,
       lastSunMinute: 1080,
@@ -387,7 +393,7 @@ describe("analyzeYear: hand-made grid", () => {
     // South-facing, 90° wide: the northern sun is out of view; the southern
     // sun is in view but (below 71.6°) behind the wall.
     const analysis = analyzeYear(grid, southWallHorizon, windowFacing(180, 90));
-    expect(analysis.days[0]).toMatchObject({
+    expect(at(analysis.days, 0)).toMatchObject({
       sunMinutes: 0,
       outOfViewMinutes: 720,
       blockedMinutes: 0,
@@ -395,12 +401,12 @@ describe("analyzeYear: hand-made grid", () => {
       firstSunMinute: null,
       lastSunMinute: null,
     });
-    expect(analysis.days[2]).toMatchObject({
+    expect(at(analysis.days, 2)).toMatchObject({
       sunMinutes: 0,
       outOfViewMinutes: 360,
       blockedMinutes: 360,
     });
-    expect(analysis.days[3]).toMatchObject({
+    expect(at(analysis.days, 3)).toMatchObject({
       sunMinutes: 360,
       outOfViewMinutes: 0,
       blockedMinutes: 0,
@@ -427,7 +433,7 @@ describe("analyzeYear: hand-made grid", () => {
   test("NaN cells (DST gap) are night", () => {
     const withGap = syntheticGrid(2026, [{ day: 5, slot: 1, azimuth: NaN, altitude: NaN }]);
     const analysis = analyzeYear(withGap, null, yard());
-    expect(analysis.days[5].daylightMinutes).toBe(0);
+    expect(at(analysis.days, 5).daylightMinutes).toBe(0);
     expect(analysis.state[5 * 4 + 1]).toBe(SunState.Night);
   });
 
@@ -436,16 +442,16 @@ describe("analyzeYear: hand-made grid", () => {
     const leap = analyzeYear(syntheticGrid(2024, [cell]), null, yard());
     expect(leap.dayCount).toBe(366);
     expect(leap.days).toHaveLength(366);
-    expect(leap.days[59].date).toBe("2024-02-29");
-    expect(leap.months[1]).toMatchObject({ dayCount: 29, totalSunHours: 6 });
-    expect(leap.months[2].totalSunHours).toBe(0);
+    expect(at(leap.days, 59).date).toBe("2024-02-29");
+    expect(at(leap.months, 1)).toMatchObject({ dayCount: 29, totalSunHours: 6 });
+    expect(at(leap.months, 2).totalSunHours).toBe(0);
     expect(leap.months.reduce((n, m) => n + m.dayCount, 0)).toBe(366);
     expectInternallyConsistent(leap, syntheticGrid(2024, [cell]));
 
     const common = analyzeYear(syntheticGrid(2026, [cell]), null, yard());
-    expect(common.days[59].date).toBe("2026-03-01");
-    expect(common.months[1]).toMatchObject({ dayCount: 28, totalSunHours: 0 });
-    expect(common.months[2].totalSunHours).toBe(6);
+    expect(at(common.days, 59).date).toBe("2026-03-01");
+    expect(at(common.months, 1)).toMatchObject({ dayCount: 28, totalSunHours: 0 });
+    expect(at(common.months, 2).totalSunHours).toBe(6);
   });
 
   test("rejects a grid whose arrays do not match its shape", () => {
@@ -464,8 +470,8 @@ describe("analyzeYear: real sun grids", () => {
           const analysis = analyzeYear(grid, horizon, observer);
           for (let i = 0; i < analysis.state.length; i++) {
             const expected = classifySun(
-              grid.azimuthDeg[i],
-              grid.altitudeDeg[i],
+              at(grid.azimuthDeg, i),
+              at(grid.altitudeDeg, i),
               horizon,
               observer,
             );
@@ -493,25 +499,29 @@ describe("analyzeYear: real sun grids", () => {
 
   test("seasons: longer days in June in the north, in December in the south", () => {
     const north = analyzeYear(sfGrid, null, yard());
-    expect(north.months[5].avgDaylightHours).toBeGreaterThan(north.months[11].avgDaylightHours);
-    expect(north.months[5].avgDaylightHours).toBeCloseTo(14.7, 0);
-    expect(north.months[11].avgDaylightHours).toBeCloseTo(9.5, 0);
-    expect(north.days[north.annual.bestDayIndex].date.slice(0, 7)).toBe("2026-06");
-    expect(north.days[north.annual.worstDayIndex].date.slice(0, 7)).toBe("2026-12");
+    expect(at(north.months, 5).avgDaylightHours).toBeGreaterThan(
+      at(north.months, 11).avgDaylightHours,
+    );
+    expect(at(north.months, 5).avgDaylightHours).toBeCloseTo(14.7, 0);
+    expect(at(north.months, 11).avgDaylightHours).toBeCloseTo(9.5, 0);
+    expect(at(north.days, north.annual.bestDayIndex).date.slice(0, 7)).toBe("2026-06");
+    expect(at(north.days, north.annual.worstDayIndex).date.slice(0, 7)).toBe("2026-12");
 
     const south = analyzeYear(sydneyGrid, null, yard());
-    expect(south.months[11].avgDaylightHours).toBeGreaterThan(south.months[5].avgDaylightHours);
-    expect(south.months[11].avgDaylightHours).toBeCloseTo(14.3, 0);
-    expect(south.months[5].avgDaylightHours).toBeCloseTo(9.9, 0);
+    expect(at(south.months, 11).avgDaylightHours).toBeGreaterThan(
+      at(south.months, 5).avgDaylightHours,
+    );
+    expect(at(south.months, 11).avgDaylightHours).toBeCloseTo(14.3, 0);
+    expect(at(south.months, 5).avgDaylightHours).toBeCloseTo(9.9, 0);
     // Day lengths are whole steps, so many days around a solstice tie and the
     // earliest wins: the southern "best day" of a calendar year is in early
     // January (the tail of the previous summer), not in December.
-    expect(south.days[south.annual.bestDayIndex].date.slice(0, 7)).toBe("2026-01");
-    expect(south.days[south.annual.bestDayIndex].sunMinutes).toBe(
+    expect(at(south.days, south.annual.bestDayIndex).date.slice(0, 7)).toBe("2026-01");
+    expect(at(south.days, south.annual.bestDayIndex).sunMinutes).toBe(
       Math.max(...south.days.map((day) => day.sunMinutes)),
     );
     expect(["2026-05", "2026-06"]).toContain(
-      south.days[south.annual.worstDayIndex].date.slice(0, 7),
+      at(south.days, south.annual.worstDayIndex).date.slice(0, 7),
     );
   });
 
@@ -522,10 +532,10 @@ describe("analyzeYear: real sun grids", () => {
     expect(meanDaylight).toBeLessThan(12.3);
     expect(analysis.annual.avgSunHoursPerDay).toBeCloseTo(meanDaylight, 9);
     // Solstice day lengths (geometric, centre of the sun): ≈ 14 h 37 and ≈ 9 h 23.
-    expect(analysis.days[171].daylightMinutes).toBeGreaterThanOrEqual(870);
-    expect(analysis.days[171].daylightMinutes).toBeLessThanOrEqual(885);
-    expect(analysis.days[354].daylightMinutes).toBeGreaterThanOrEqual(555);
-    expect(analysis.days[354].daylightMinutes).toBeLessThanOrEqual(570);
+    expect(at(analysis.days, 171).daylightMinutes).toBeGreaterThanOrEqual(870);
+    expect(at(analysis.days, 171).daylightMinutes).toBeLessThanOrEqual(885);
+    expect(at(analysis.days, 354).daylightMinutes).toBeGreaterThanOrEqual(555);
+    expect(at(analysis.days, 354).daylightMinutes).toBeLessThanOrEqual(570);
   });
 
   test("the equator has ≈ 12 h days all year", () => {
@@ -538,14 +548,14 @@ describe("analyzeYear: real sun grids", () => {
 
   test("polar day and polar night", () => {
     const analysis = analyzeYear(tromsoGrid, null, yard());
-    const midsummer = analysis.days[171];
+    const midsummer = at(analysis.days, 171);
     expect(midsummer.date).toBe("2026-06-21");
     expect(midsummer).toMatchObject({ sunMinutes: 1440, firstSunMinute: 0, lastSunMinute: 1440 });
-    const midwinter = analysis.days[354];
+    const midwinter = at(analysis.days, 354);
     expect(midwinter.date).toBe("2026-12-21");
     expect(midwinter).toMatchObject({ sunMinutes: 0, daylightMinutes: 0, firstSunMinute: null });
-    expect(analysis.months[5].avgDaylightHours).toBe(24);
-    expect(analysis.months[11].avgDaylightHours).toBeLessThan(0.5);
+    expect(at(analysis.months, 5).avgDaylightHours).toBe(24);
+    expect(at(analysis.months, 11).avgDaylightHours).toBeLessThan(0.5);
     expect(analysis.annual.worstDayIndex).toBeLessThan(31); // the first sunless day, in January
   });
 
@@ -553,19 +563,23 @@ describe("analyzeYear: real sun grids", () => {
     const analysis = analyzeYear(sfGrid5, null, yard());
     // 8 March (spring forward) and 1 November (fall back) vs their neighbours.
     for (const day of [66, 304]) {
-      const before = analysis.days[day - 1].daylightMinutes;
-      const after = analysis.days[day + 1].daylightMinutes;
-      expect(analysis.days[day].daylightMinutes).toBeGreaterThanOrEqual(
+      const before = at(analysis.days, day - 1).daylightMinutes;
+      const after = at(analysis.days, day + 1).daylightMinutes;
+      expect(at(analysis.days, day).daylightMinutes).toBeGreaterThanOrEqual(
         Math.min(before, after) - 5,
       );
-      expect(analysis.days[day].daylightMinutes).toBeLessThanOrEqual(Math.max(before, after) + 5);
+      expect(at(analysis.days, day).daylightMinutes).toBeLessThanOrEqual(
+        Math.max(before, after) + 5,
+      );
     }
     // …but first sun moves an hour later on the clock.
     expect(
-      analysis.days[66].firstSunMinute! - analysis.days[65].firstSunMinute!,
+      defined(at(analysis.days, 66).firstSunMinute, "first sun on day 66") -
+        defined(at(analysis.days, 65).firstSunMinute, "first sun on day 65"),
     ).toBeGreaterThanOrEqual(55);
     expect(
-      analysis.days[304].firstSunMinute! - analysis.days[303].firstSunMinute!,
+      defined(at(analysis.days, 304).firstSunMinute, "first sun on day 304") -
+        defined(at(analysis.days, 303).firstSunMinute, "first sun on day 303"),
     ).toBeLessThanOrEqual(-55);
   });
 
@@ -575,10 +589,14 @@ describe("analyzeYear: real sun grids", () => {
     expectNeverSunnier(analysis, open);
     // December: the sun never climbs above 29°, and spends most of the day
     // within the wall's ±63° of south.
-    expect(analysis.months[11].avgSunHours).toBeLessThan(open.months[11].avgSunHours * 0.4);
+    expect(at(analysis.months, 11).avgSunHours).toBeLessThan(at(open.months, 11).avgSunHours * 0.4);
     // June: the sun rises and sets north of east/west and peaks at 75.7° > 71.6°.
-    expect(analysis.months[5].avgSunHours).toBeGreaterThan(open.months[5].avgSunHours * 0.5);
-    expect(analysis.months[5].avgSunHours).toBeGreaterThan(analysis.months[11].avgSunHours * 3);
+    expect(at(analysis.months, 5).avgSunHours).toBeGreaterThan(
+      at(open.months, 5).avgSunHours * 0.5,
+    );
+    expect(at(analysis.months, 5).avgSunHours).toBeGreaterThan(
+      at(analysis.months, 11).avgSunHours * 3,
+    );
     expect(analysis.annual.sunFraction).toBeGreaterThan(0);
     expect(analysis.annual.sunFraction).toBeLessThan(1);
   });
@@ -586,10 +604,10 @@ describe("analyzeYear: real sun grids", () => {
   test("windows: north-facing gets no winter sun in the north; south-facing gets the midday sun", () => {
     const north = analyzeYear(sfGrid5, null, windowFacing(0, 160));
     const south = analyzeYear(sfGrid5, null, windowFacing(180, 160));
-    expect(north.months[11].totalSunHours).toBe(0);
-    expect(north.months[0].totalSunHours).toBe(0);
-    expect(north.months[5].avgSunHours).toBeGreaterThan(2); // early morning + late evening
-    expect(south.months[11].avgSunHours).toBeGreaterThan(9);
+    expect(at(north.months, 11).totalSunHours).toBe(0);
+    expect(at(north.months, 0).totalSunHours).toBe(0);
+    expect(at(north.months, 5).avgSunHours).toBeGreaterThan(2); // early morning + late evening
+    expect(at(south.months, 11).avgSunHours).toBeGreaterThan(9);
     expect(south.annual.totalSunHours).toBeGreaterThan(north.annual.totalSunHours * 3);
     // Opposite 180° windows split the daylight between them (each cell goes to
     // at least one; cells exactly on the shared edge go to both).
@@ -626,18 +644,19 @@ describe("analyzeYear: terrain", () => {
     expectNeverSunnier(analysis, open);
     for (const day of analysis.days) {
       check(day.terrainBlockedMinutes !== undefined, `${day.date}: missing terrainBlockedMinutes`);
-      check(day.terrainBlockedMinutes! >= 0, `${day.date}: negative`);
-      check(day.terrainBlockedMinutes! <= day.blockedMinutes, `${day.date}: exceeds blocked`);
+      const terrainBlocked = defined(day.terrainBlockedMinutes, "terrainBlockedMinutes");
+      check(terrainBlocked >= 0, `${day.date}: negative`);
+      check(terrainBlocked <= day.blockedMinutes, `${day.date}: exceeds blocked`);
     }
     // Midwinter: the sun rises and sets in the south-east / south-west, low
     // behind the ridge → roughly an hour lost to it at each end of the day.
-    const midwinter = analysis.days[354];
-    expect(midwinter.terrainBlockedMinutes!).toBeGreaterThan(60);
-    expect(midwinter.terrainBlockedMinutes!).toBeLessThan(240);
+    const midwinter = at(analysis.days, 354);
+    expect(midwinter.terrainBlockedMinutes).toBeGreaterThan(60);
+    expect(midwinter.terrainBlockedMinutes).toBeLessThan(240);
     // Midsummer: the sun rises in the north-east (behind the wall, a
     // building) and never goes behind the southern ridge while low.
-    const midsummer = analysis.days[171];
-    expect(midsummer.terrainBlockedMinutes!).toBe(0);
+    const midsummer = at(analysis.days, 171);
+    expect(midsummer.terrainBlockedMinutes).toBe(0);
     expect(midsummer.blockedMinutes).toBeGreaterThan(0);
 
     // The same cells, counted independently from the state grid.
@@ -645,7 +664,7 @@ describe("analyzeYear: terrain", () => {
     for (let slot = 0; slot < 288; slot++) {
       const i = 354 * 288 + slot;
       if (analysis.state[i] !== SunState.Blocked) continue;
-      const bin = Math.floor((sfGrid5.azimuthDeg[i] * 720) / 360);
+      const bin = Math.floor((at(sfGrid5.azimuthDeg, i) * 720) / 360);
       if (horizon.blockerIndex[bin] === TERRAIN_BLOCKER) counted += 5;
     }
     expect(midwinter.terrainBlockedMinutes).toBe(counted);
@@ -786,7 +805,7 @@ describe("analyzeYear: invariants (property tests)", () => {
 });
 
 describe("analyzeYear: performance", () => {
-  test("a 5-minute year takes a few milliseconds", () => {
+  test("a 5-minute year takes a few milliseconds", async ({ annotate }) => {
     const observer = windowFacing(180, 150);
     for (let i = 0; i < 5; i++) analyzeYear(sfGrid5, southWallHorizon, observer); // warm up
     const timings: number[] = [];
@@ -796,8 +815,8 @@ describe("analyzeYear: performance", () => {
       timings.push(performance.now() - start);
     }
     timings.sort((a, b) => a - b);
-    const median = timings[Math.floor(timings.length / 2)];
-    console.log(`analyzeYear (5-min grid, 105,120 cells): median ${median.toFixed(2)} ms`);
+    const median = at(timings, Math.floor(timings.length / 2));
+    await annotate(`analyzeYear (5-min grid, 105,120 cells): median ${median.toFixed(2)} ms`);
     // Target is < 10 ms; the assertion is looser so a busy CI box does not flake.
     expect(median).toBeLessThan(30);
   });

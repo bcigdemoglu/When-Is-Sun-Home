@@ -22,6 +22,7 @@
  * fetches the heights and the buildings, asks again when the state's server
  * fails, and turns the two into the picture that is drawn.
  */
+import { z } from "zod";
 import type { LatLng } from "@/lib/types";
 import { OWN_LAYER_PREFIX } from "./mapData";
 import { TREE_CLASS_MIN_FT } from "./treeRaster";
@@ -85,10 +86,10 @@ export function parseTreeTileUrl(url: string): TreeTileRequest | null {
     url,
   );
   if (!match) return null;
-  const [z, x, y] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const [zoom, x, y] = [Number(match[1]), Number(match[2]), Number(match[3])];
   const look = TREE_LOOKS.find((candidate) => candidate === match[4]);
-  if (!look || z > 22 || x >= 2 ** z || y >= 2 ** z) return null;
-  return { z, x, y, look };
+  if (look === undefined || zoom > 22 || x >= 2 ** zoom || y >= 2 ** zoom) return null;
+  return { z: zoom, x, y, look };
 }
 
 /** Half the width of the web-mercator world, metres. */
@@ -226,7 +227,7 @@ const LITTLE_WORDS = new Set(["TO", "OF", "AND", "THE"]);
 function surveyWord(word: string): string {
   const upper = word.toUpperCase();
   if (LITTLE_WORDS.has(upper)) return upper.toLowerCase();
-  return keepsCapitals(word) ? upper : upper[0] + upper.slice(1).toLowerCase();
+  return keepsCapitals(word) ? upper : upper.charAt(0) + upper.slice(1).toLowerCase();
 }
 
 /**
@@ -248,24 +249,28 @@ export function surveyFromName(
   return { year, name: project };
 }
 
+/** The parts of the service's answer to `treeSurveyUrl` that are read: the pictures at the spot. */
+const IDENTIFY_ANSWER = z.object({
+  catalogItems: z.object({ features: z.array(z.unknown()) }),
+  catalogItemVisibilities: z.array(z.unknown()),
+});
+/** One picture of the mosaic: its name says the survey. */
+const CATALOG_ITEM = z.object({ attributes: z.object({ Name: z.string() }) });
+
 /**
  * The survey in the service's answer to `treeSurveyUrl`: the one picture of
  * the mosaic that is on top at the spot. Null where it has none, and for an
  * answer that is not what was expected.
  */
 export function surveyFromIdentify(answer: unknown, thisYear?: number): TreeSurvey | null {
-  if (typeof answer !== "object" || answer === null) return null;
-  const { catalogItems, catalogItemVisibilities } = answer as {
-    catalogItems?: { features?: unknown };
-    catalogItemVisibilities?: unknown;
-  };
-  const features = catalogItems?.features;
-  if (!Array.isArray(features) || !Array.isArray(catalogItemVisibilities)) return null;
-  for (let i = 0; i < features.length; i++) {
+  const parsed = IDENTIFY_ANSWER.safeParse(answer);
+  if (!parsed.success) return null;
+  const { catalogItems, catalogItemVisibilities } = parsed.data;
+  for (const [i, feature] of catalogItems.features.entries()) {
     if (!(Number(catalogItemVisibilities[i]) > 0)) continue;
-    const name = (features[i] as { attributes?: { Name?: unknown } } | null)?.attributes?.Name;
-    if (typeof name !== "string") continue;
-    const survey = surveyFromName(name, thisYear);
+    const item = CATALOG_ITEM.safeParse(feature);
+    if (!item.success) continue;
+    const survey = surveyFromName(item.data.attributes.Name, thisYear);
     if (survey) return survey;
   }
   return null;
@@ -278,7 +283,7 @@ export function surveyFromIdentify(answer: unknown, thisYear?: number): TreeSurv
  */
 export function treeSurveyWords(survey: TreeSurvey | null): [string, string | null] {
   if (!survey) return ["Laser surveys; the year varies by area", null];
-  return [`Laser survey, ${survey.year}`, survey.name ? `(${survey.name})` : null];
+  return [`Laser survey, ${survey.year}`, survey.name !== "" ? `(${survey.name})` : null];
 }
 
 /** The same as one line of text. */

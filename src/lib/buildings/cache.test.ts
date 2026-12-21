@@ -16,6 +16,17 @@ import {
   setCachedBuildings,
 } from "./cache";
 
+/** A function: something IndexedDB cannot structured-clone. */
+function notCloneable(): void {
+  // Never called; only stored.
+}
+
+/** A collection that also carries a function, so IndexedDB refuses to store it. */
+function uncloneableCollection(id: string): BuildingCollection {
+  const withFunction = { ...collection(id), oops: notCloneable };
+  return withFunction;
+}
+
 function collection(id: string, featureCount = 1): BuildingCollection {
   return {
     type: "FeatureCollection",
@@ -86,7 +97,7 @@ describe("building cache", () => {
       "meta:v1:b",
       "meta:v1:c",
     ]);
-    expect((await getCachedBuildings("v1:b"))?.features[0].properties.id).toBe("b/0");
+    expect((await getCachedBuildings("v1:b"))?.features[0]?.properties.id).toBe("b/0");
   });
 
   test("writing again replaces the data and renews the timestamp", async () => {
@@ -94,7 +105,7 @@ describe("building cache", () => {
     now = T0 + BUILDING_CACHE_TTL_MS - 1000;
     await setCachedBuildings("v1:a", collection("new"));
     now = T0 + BUILDING_CACHE_TTL_MS + 1000;
-    expect((await getCachedBuildings("v1:a"))?.features[0].properties.id).toBe("new/0");
+    expect((await getCachedBuildings("v1:a"))?.features[0]?.properties.id).toBe("new/0");
     expect(await storedKeys()).toHaveLength(2);
   });
 
@@ -303,7 +314,7 @@ describe("building cache without a working IndexedDB", () => {
   test("a write that fails (quota) does not throw, and reads keep working", async () => {
     await setCachedBuildings("v1:a", collection("a"));
     // Functions cannot be structured-cloned, so this write is rejected by IndexedDB.
-    const uncloneable = { ...collection("b"), oops: () => {} } as unknown as BuildingCollection;
+    const uncloneable = uncloneableCollection("b");
     await expect(setCachedBuildings("v1:b", uncloneable)).resolves.toBeUndefined();
     expect(await getCachedBuildings("v1:b")).toBeNull();
     expect(await getCachedBuildings("v1:a")).not.toBeNull();
@@ -451,7 +462,7 @@ test("a write that is refused still clears out what has expired", async () => {
   now += BUILDING_CACHE_TTL_MS + 1;
   // Functions cannot be structured-cloned: IndexedDB refuses this write, as it
   // refuses one that would exceed the storage quota.
-  const uncloneable = { ...collection("b"), oops: () => {} } as unknown as BuildingCollection;
+  const uncloneable = uncloneableCollection("b");
   await expect(setCachedBuildings("v1:b", uncloneable)).resolves.toBeUndefined();
   expect(await storedKeys()).toEqual([]);
 });

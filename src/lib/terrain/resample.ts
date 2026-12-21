@@ -5,7 +5,12 @@
 import { metersPerDegree, wrapLngDelta } from "@/lib/geo/local";
 import type { ElevationGrid, LatLng } from "@/lib/types";
 
+import { at } from "@/lib/arrays";
 import { latToTileY, lngToTileX, tileYToLat, type TileBlock } from "./tiles";
+
+function nodeOutOfBounds(): RangeError {
+  return new RangeError("resampleMosaic: a mosaic pixel is out of bounds");
+}
 
 /** The tiles of a block stitched into one raster, row 0 = north. */
 export interface TileMosaic {
@@ -39,7 +44,7 @@ export function buildMosaic(
   const elevations = new Float32Array(width * height);
   for (let tileRow = 0; tileRow < block.rows; tileRow++) {
     for (let tileCol = 0; tileCol < block.cols; tileCol++) {
-      const tile = tiles[tileRow * block.cols + tileCol];
+      const tile = at(tiles, tileRow * block.cols + tileCol);
       if (tile.length !== tileSize * tileSize) {
         throw new RangeError(
           `buildMosaic: tile has ${tile.length} pixels, expected ${tileSize * tileSize}`,
@@ -47,7 +52,12 @@ export function buildMosaic(
       }
       for (let y = 0; y < tileSize; y++) {
         const target = (tileRow * tileSize + y) * width + tileCol * tileSize;
-        for (let x = 0; x < tileSize; x++) elevations[target + x] = tile[y * tileSize + x];
+        for (let x = 0; x < tileSize; x++) {
+          const elevation = tile[y * tileSize + x];
+          if (elevation === undefined)
+            throw new RangeError(`buildMosaic: tile pixel ${x}, ${y} is missing`);
+          elevations[target + x] = elevation;
+        }
       }
     }
   }
@@ -121,11 +131,24 @@ export function resampleMosaic(
     const upper = j * pixelsWide;
     const lower = upper + pixelsWide;
     for (let col = 0; col < width; col++) {
+      // Checked inline, not through a helper: this runs for every node.
       const i = colPixel[col];
       const fx = colFraction[col];
-      const top = elevations[upper + i] + (elevations[upper + i + 1] - elevations[upper + i]) * fx;
-      const bottom =
-        elevations[lower + i] + (elevations[lower + i + 1] - elevations[lower + i]) * fx;
+      if (i === undefined || fx === undefined) throw nodeOutOfBounds();
+      const upperWest = elevations[upper + i];
+      const upperEast = elevations[upper + i + 1];
+      const lowerWest = elevations[lower + i];
+      const lowerEast = elevations[lower + i + 1];
+      if (
+        upperWest === undefined ||
+        upperEast === undefined ||
+        lowerWest === undefined ||
+        lowerEast === undefined
+      ) {
+        throw nodeOutOfBounds();
+      }
+      const top = upperWest + (upperEast - upperWest) * fx;
+      const bottom = lowerWest + (lowerEast - lowerWest) * fx;
       data[row * width + col] = top + (bottom - top) * fy;
     }
   }

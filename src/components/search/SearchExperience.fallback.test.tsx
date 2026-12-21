@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nth } from "@/components/app/testing";
 import { resetNominatimLimiter } from "@/lib/geocode/nominatim";
 import {
   PHOTON_COOL_DOWN_MS,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/geocode/photonHealth";
 import { usePlaces } from "@/state/places";
 import { SearchExperience } from "./SearchExperience";
+import type * as ListingPaste from "./listingPaste";
 import type { SearchExperienceProps } from "./types";
 
 const NOTE = "Live suggestions are unavailable right now. Press Enter to search.";
@@ -30,7 +32,7 @@ const NOMINATIM_SEARCH = readFileSync(
 
 // The clipboard row is another test's subject: here the list is as it is without it.
 vi.mock("./listingPaste", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./listingPaste")>()),
+  ...(await importOriginal<typeof ListingPaste>()),
   canReadClipboard: () => false,
 }));
 
@@ -48,12 +50,10 @@ function photonBody(name: string): string {
 }
 
 type Handler = (url: URL) => Promise<Response>;
-const failing: Handler = async () => {
-  throw new TypeError("Failed to fetch");
-};
-const photonUp: Handler = async (url) =>
-  new Response(photonBody(`${url.searchParams.get("q")} live`));
-const nominatimUp: Handler = async () => new Response(NOMINATIM_SEARCH);
+const failing: Handler = () => Promise.reject(new TypeError("Failed to fetch"));
+const photonUp: Handler = (url) =>
+  Promise.resolve(new Response(photonBody(`${url.searchParams.get("q")} live`)));
+const nominatimUp: Handler = () => Promise.resolve(new Response(NOMINATIM_SEARCH));
 
 let calls: { photon: string[]; nominatim: string[] };
 
@@ -62,7 +62,9 @@ function services(photon: Handler, nominatim: Handler) {
   vi.stubGlobal(
     "fetch",
     vi.fn<typeof fetch>(async (input) => {
-      const url = new URL(input as string);
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      );
       const q = url.searchParams.get("q") ?? "";
       if (url.hostname === "photon.komoot.io") {
         calls.photon.push(q);
@@ -89,7 +91,7 @@ function setup(props: Partial<SearchExperienceProps> = {}) {
         place={null}
         onSelect={onSelect}
         onChooseOnMap={onChooseOnMap}
-        onClear={() => {}}
+        onClear={vi.fn()}
         {...props}
       />
     </QueryClientProvider>,
@@ -196,7 +198,7 @@ describe("search when Photon is down", () => {
     await user.click(await screen.findByRole("option", { name: /^2550 Pacific Avenue/ }));
     expect(calls.nominatim).toEqual(["2550 pacific avenue"]);
     expect(onSelect).toHaveBeenCalledTimes(1);
-    expect(onSelect.mock.calls[0][0]).toMatchObject({ source: "search" });
+    expect(nth(nth(onSelect.mock.calls, 0), 0)).toMatchObject({ source: "search" });
   });
 
   it("changing the text asks for another submit; each submit is one request", async () => {
@@ -316,6 +318,6 @@ describe("search when Photon is down", () => {
     expect(calls.nominatim).toEqual(["2550 pacific avenue"]);
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
     expect(onSelect).toHaveBeenCalledTimes(1);
-    expect(onSelect.mock.calls[0][0]).toMatchObject({ source: "search" });
+    expect(nth(nth(onSelect.mock.calls, 0), 0)).toMatchObject({ source: "search" });
   });
 });

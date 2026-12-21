@@ -22,8 +22,8 @@ const nextConfig: NextConfig = {
     // JavaScript) because of it. A cold build costs ~10 s; correctness wins.
     turbopackFileSystemCacheForBuild: false,
   },
-  async rewrites() {
-    return {
+  rewrites() {
+    return Promise.resolve({
       // An agent that asks for markdown (Claude's fetcher does) gets the
       // report itself for any link to the app: same URL, same query string.
       // `via=accept` tells the route not to let shared caches keep it (the
@@ -35,10 +35,10 @@ const nextConfig: NextConfig = {
           destination: "/api/report.md?via=accept",
         },
       ],
-    };
+    });
   },
-  async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+  headers() {
+    return Promise.resolve([{ source: "/:path*", headers: securityHeaders }]);
   },
 };
 

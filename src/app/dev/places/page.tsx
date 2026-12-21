@@ -16,7 +16,7 @@
  *           "live"
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { use, useEffect, useState, type ReactNode } from "react";
+import { use, useEffect, useState, type JSX, type ReactNode } from "react";
 import { SaveButton } from "@/components/places/SaveButton";
 import { SavedPlaces } from "@/components/places/SavedPlaces";
 import { SearchExperience } from "@/components/search/SearchExperience";
@@ -93,9 +93,9 @@ function Toasts() {
 }
 
 function Harness({ query }: { query: Query }) {
-  const view = first(query.view) ?? "all";
-  const shouldSeed = first(query.seed) === "1";
-  const startPlace = first(query.place);
+  const view = first(query["view"]) ?? "all";
+  const shouldSeed = first(query["seed"]) === "1";
+  const startPlace = first(query["place"]);
   useHydratePlaces();
 
   const [place, setPlace] = useState<Place | null>(
@@ -110,11 +110,13 @@ function Harness({ query }: { query: Query }) {
     if (shouldSeed) seedPlaces();
   }, [shouldSeed]);
 
-  const photon = geocoderMode(first(query.photon), "live");
-  const nominatim = geocoderMode(first(query.nominatim), photon === "down" ? "fixture" : "live");
+  const photon = geocoderMode(first(query["photon"]), "live");
+  const nominatim = geocoderMode(first(query["nominatim"]), photon === "down" ? "fixture" : "live");
   useEffect(() => simulateGeocoders(photon, nominatim), [photon, nominatim]);
 
-  const note = (line: string) => setLog((lines) => [line, ...lines].slice(0, 12));
+  const note = (line: string) => {
+    setLog((lines) => [line, ...lines].slice(0, 12));
+  };
 
   const onSelect = (selection: PlaceSelection) => {
     note(`onSelect ${JSON.stringify(selection)}`);
@@ -127,7 +129,9 @@ function Harness({ query }: { query: Query }) {
       variant={variant}
       place={place}
       onSelect={onSelect}
-      onChooseOnMap={() => note("onChooseOnMap")}
+      onChooseOnMap={() => {
+        note("onChooseOnMap");
+      }}
       onClear={() => {
         note("onClear");
         setPlace(null);
@@ -145,7 +149,13 @@ function Harness({ query }: { query: Query }) {
           <div className="flex flex-wrap items-center gap-2">
             <HarnessButton onClick={seedPlaces}>Seed 5 saved + 4 recent</HarnessButton>
             <HarnessButton onClick={clearPlaces}>Clear storage</HarnessButton>
-            <HarnessButton onClick={() => setPlace(UNSAVED_PLACE)}>Set a place</HarnessButton>
+            <HarnessButton
+              onClick={() => {
+                setPlace(UNSAVED_PLACE);
+              }}
+            >
+              Set a place
+            </HarnessButton>
             <span className="text-[13px] text-ink-2 tabular-nums">
               {savedCount} saved · {recentCount} recent
             </span>
@@ -222,7 +232,11 @@ function Harness({ query }: { query: Query }) {
   );
 }
 
-export default function DevPlacesPage({ searchParams }: { searchParams: Promise<Query> }) {
+export default function DevPlacesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Query>;
+}): JSX.Element {
   const query = use(searchParams);
   const [queryClient] = useState(
     () =>

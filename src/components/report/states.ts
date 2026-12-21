@@ -4,6 +4,7 @@
  */
 import { SunState, type Observer, type SunInstant, type SunStateCode } from "@/lib/types";
 
+import { at } from "./guards";
 import { formatDistance } from "./format";
 
 export type Rgb = readonly [number, number, number];
@@ -21,7 +22,7 @@ export interface StateMeta {
 }
 
 /** Indexed by SunStateCode. */
-export const STATE_META: readonly StateMeta[] = [
+export const STATE_META: readonly [StateMeta, StateMeta, StateMeta, StateMeta] = [
   {
     code: SunState.Night,
     label: "Night",
@@ -106,12 +107,13 @@ export function parseCssColor(value: string): Rgb | null {
   const text = value.trim().toLowerCase();
   let match = /^#([0-9a-f]{3})$/.exec(text);
   if (match) {
-    const [r, g, b] = match[1].split("").map((c) => parseInt(c + c, 16));
-    return [r, g, b];
+    const digits = at(match, 1);
+    const channel = (i: number): number => parseInt(at(digits, i).repeat(2), 16);
+    return [channel(0), channel(1), channel(2)];
   }
   match = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/.exec(text);
   if (match) {
-    const hex = match[1];
+    const hex = at(match, 1);
     return [
       parseInt(hex.slice(0, 2), 16),
       parseInt(hex.slice(2, 4), 16),
@@ -121,7 +123,7 @@ export function parseCssColor(value: string): Rgb | null {
   match = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(text);
   if (match) {
     const channel = (s: string) => Math.max(0, Math.min(255, Math.round(Number(s))));
-    return [channel(match[1]), channel(match[2]), channel(match[3])];
+    return [channel(at(match, 1)), channel(at(match, 2)), channel(at(match, 3))];
   }
   return null;
 }
@@ -138,15 +140,22 @@ export interface StateColors {
 const HATCH_VAR = "--report-hatch";
 const HATCH_FALLBACK = "#b7b5ad";
 
+/** A fallback colour written in this module: it always parses, or the module is wrong. */
+function parseFallbackColor(value: string): Rgb {
+  const rgb = parseCssColor(value);
+  if (rgb === null) throw new Error(`Fallback colour ${value} does not parse`);
+  return rgb;
+}
+
 /**
  * Resolve the state colours through `read` (normally
  * `getComputedStyle(el).getPropertyValue`), falling back per colour.
  */
 export function resolveStateColors(read: (cssVar: string) => string): StateColors {
   const rgb = STATE_META.map(
-    (meta) => parseCssColor(read(meta.cssVar)) ?? (parseCssColor(meta.fallback) as Rgb),
+    (meta) => parseCssColor(read(meta.cssVar)) ?? parseFallbackColor(meta.fallback),
   );
-  const hatch = parseCssColor(read(HATCH_VAR)) ?? (parseCssColor(HATCH_FALLBACK) as Rgb);
+  const hatch = parseCssColor(read(HATCH_VAR)) ?? parseFallbackColor(HATCH_FALLBACK);
   const key = [...rgb, hatch].map((c) => c.join(",")).join("|");
   return { rgb, hatch, key };
 }
@@ -168,7 +177,9 @@ export function describeInstant(instant: SunInstant, observer: Pick<Observer, "m
       // The engine says what the obstruction is; older values only carry the index.
       const terrain =
         blocker !== undefined &&
-        (blocker.kind ? blocker.kind === "terrain" : isTerrainBlocker(blocker.buildingIndex));
+        (blocker.kind !== undefined
+          ? blocker.kind === "terrain"
+          : isTerrainBlocker(blocker.buildingIndex));
       const what = terrain ? "a hill" : "a building";
       const distance =
         blocker && blocker.distanceM > 0 ? ` ${formatDistance(blocker.distanceM)} away` : "";

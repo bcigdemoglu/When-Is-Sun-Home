@@ -10,6 +10,7 @@ import {
   type YearAnalysis,
 } from "@/lib/types";
 
+import { at } from "./guards";
 import { MONTHS_LONG, MONTHS_SHORT } from "./format";
 import { monthSpans } from "./heatmap";
 
@@ -25,13 +26,13 @@ export function hemisphereOf(lat: number): Hemisphere {
 /** The months that hold the equinoxes and solstices, in calendar order. */
 export const SEASON_MONTHS = [2, 5, 8, 11] as const;
 
-const NORTHERN_SEASONS: SeasonName[] = ["Winter", "Spring", "Summer", "Autumn"];
+const NORTHERN_SEASONS: readonly SeasonName[] = ["Winter", "Spring", "Summer", "Autumn"];
 
 /** Season a calendar month (0 = January) falls in, for a hemisphere. */
 export function seasonOfMonth(month: number, hemisphere: Hemisphere): SeasonName {
   // Dec–Feb, Mar–May, Jun–Aug, Sep–Nov.
   const quarter = Math.floor(((((month + 1) % 12) + 12) % 12) / 3);
-  return NORTHERN_SEASONS[hemisphere === "north" ? quarter : (quarter + 2) % 4];
+  return at(NORTHERN_SEASONS, hemisphere === "north" ? quarter : (quarter + 2) % 4);
 }
 
 // ─── Small statistics ──────────────────────────────────────────────────────
@@ -40,7 +41,7 @@ export function median(values: readonly number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return sorted.length % 2 === 1 ? at(sorted, mid) : (at(sorted, mid - 1) + at(sorted, mid)) / 2;
 }
 
 export interface TypicalSunTimes {
@@ -86,13 +87,17 @@ export function modalStates(
   const order = [SunState.Sun, SunState.Blocked, SunState.OutOfView, SunState.Night];
   for (let slot = 0; slot < slotsPerDay; slot++) {
     counts[0] = counts[1] = counts[2] = counts[3] = 0;
-    for (let day = startDay; day < endDay; day++) counts[state[day * slotsPerDay + slot]]++;
+    for (let day = startDay; day < endDay; day++) {
+      const code = at(state, day * slotsPerDay + slot);
+      counts[code] = at(counts, code) + 1;
+    }
     let best: number = SunState.Night;
     let bestCount = -1;
     for (const code of order) {
-      if (counts[code] > bestCount) {
+      const count = at(counts, code);
+      if (count > bestCount) {
         best = code;
-        bestCount = counts[code];
+        bestCount = count;
       }
     }
     result[slot] = best;
@@ -118,13 +123,14 @@ export function stateRuns(
   minutes?: ArrayLike<number>,
 ): StateRun[] {
   const runs: StateRun[] = [];
-  let current: StateRun | null = null;
+  let current: StateRun | undefined;
   for (let i = 0; i < states.length; i++) {
-    const start = minutes ? minutes[i] : i * stepMinutes;
-    if (current && current.state === states[i] && Math.abs(current.endMinute - start) < 1e-9) {
+    const start = minutes !== undefined ? at(minutes, i) : i * stepMinutes;
+    const state = at(states, i);
+    if (current?.state === state && Math.abs(current.endMinute - start) < 1e-9) {
       current.endMinute = start + stepMinutes;
     } else {
-      current = { startMinute: start, endMinute: start + stepMinutes, state: states[i] };
+      current = { startMinute: start, endMinute: start + stepMinutes, state };
       runs.push(current);
     }
   }
@@ -159,8 +165,8 @@ export function monthDetails(year: YearAnalysis): MonthDetail[] {
     const perDay = days.length > 0 ? 1 / days.length : 0;
     return {
       month: span.month,
-      label: MONTHS_SHORT[span.month],
-      longLabel: MONTHS_LONG[span.month],
+      label: at(MONTHS_SHORT, span.month),
+      longLabel: at(MONTHS_LONG, span.month),
       avgSunHours,
       avgDaylightHours,
       avgShadedHours: split.blockedHours * perDay,
@@ -187,11 +193,11 @@ export function summarizeSeasons(
   const hemisphere = hemisphereOf(lat);
   const spans = monthSpans(year.year);
   return SEASON_MONTHS.map((month) => {
-    const span = spans[month];
+    const span = at(spans, month);
     const endDay = Math.min(year.dayCount, span.startDay + span.dayCount);
     const typical = modalStates(year, span.startDay, endDay);
     return {
-      ...details[month],
+      ...at(details, month),
       season: seasonOfMonth(month, hemisphere),
       typicalRuns: stateRuns(typical, year.stepMinutes),
     };
@@ -271,7 +277,7 @@ export function dayTotals(
 ): DayTotals | null {
   const gridDay = year && dayIndex !== null ? year.days[dayIndex] : undefined;
   const isSelectedDay = dayIndex === null ? true : gridDay?.date === date;
-  if (day && day.date === date && isSelectedDay) {
+  if (day?.date === date && isSelectedDay) {
     return { sunMinutes: day.sunMinutes, daylightMinutes: day.daylightMinutes, precise: true };
   }
   if (gridDay) {

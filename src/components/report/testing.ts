@@ -135,8 +135,8 @@ export function syntheticDay(
     if (state !== 0) daylightMinutes += stepMinutes;
     if (state === 1) {
       sunMinutes += stepMinutes;
-      const last = windows[windows.length - 1];
-      if (last && last.endMinute === minute) last.endMinute = minute + stepMinutes;
+      const last = windows.at(-1);
+      if (last?.endMinute === minute) last.endMinute = minute + stepMinutes;
       else windows.push({ startMinute: minute, endMinute: minute + stepMinutes });
     }
   }
@@ -149,12 +149,126 @@ export function syntheticDay(
     windows,
     sunMinutes,
     daylightMinutes,
-    sunriseMinute: lit.length ? Math.min(...lit.map(([start]) => start)) : null,
-    sunsetMinute: lit.length ? Math.max(...lit.map(([, end]) => end)) : null,
-    solarNoonMinute: lit.length ? 720 : null,
+    sunriseMinute: lit.length > 0 ? Math.min(...lit.map(([start]) => start)) : null,
+    sunsetMinute: lit.length > 0 ? Math.max(...lit.map(([, end]) => end)) : null,
+    solarNoonMinute: lit.length > 0 ? 720 : null,
   };
+}
+
+/** The value a test expects to be there; throws (failing the test) when it is missing. */
+export function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("Expected a value, got nothing");
+  return value;
 }
 
 export function dateOfDay(year: number, dayIndex: number): string {
   return dateFromDayIndex(year, dayIndex);
+}
+
+// ─── DOM observers the tests drive (jsdom has neither) ─────────────────────
+
+/** A `width` × `height` rectangle with its top-left corner at (`left`, `top`). */
+export function rectAt(left: number, top: number, width: number, height: number): DOMRect {
+  const rect = {
+    x: left,
+    y: top,
+    width,
+    height,
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+  };
+  return { ...rect, toJSON: () => rect };
+}
+
+/** A `width` × `height` rectangle at the origin. */
+function rectOf(width: number, height: number): DOMRect {
+  return rectAt(0, 0, width, height);
+}
+
+/** An IntersectionObserver the test drives: `show()` brings every observed element into view. */
+export class FakeIntersectionObserver implements IntersectionObserver {
+  static instances: FakeIntersectionObserver[] = [];
+  readonly root = null;
+  readonly rootMargin = "0px";
+  readonly scrollMargin = "0px";
+  readonly thresholds: readonly number[] = [0];
+  private targets: Element[] = [];
+
+  constructor(private readonly callback: IntersectionObserverCallback) {
+    FakeIntersectionObserver.instances.push(this);
+  }
+
+  observe(target: Element): void {
+    this.targets.push(target);
+  }
+
+  unobserve(target: Element): void {
+    this.targets = this.targets.filter((observed) => observed !== target);
+  }
+
+  disconnect(): void {
+    this.targets = [];
+  }
+
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+
+  show(): void {
+    const entries = this.targets.map((target): IntersectionObserverEntry => ({
+      boundingClientRect: rectOf(100, 100),
+      intersectionRatio: 1,
+      intersectionRect: rectOf(100, 100),
+      isIntersecting: true,
+      rootBounds: null,
+      target,
+      time: 0,
+    }));
+    this.callback(entries, this);
+  }
+}
+
+/** A ResizeObserver class whose every observed element measures `size()` at once. */
+export function fakeResizeObserver(
+  size: () => { width: number; height: number },
+): typeof ResizeObserver {
+  return class FakeResizeObserver implements ResizeObserver {
+    private readonly targets = new Set<Element>();
+
+    constructor(private readonly callback: ResizeObserverCallback) {}
+
+    observe(target: Element): void {
+      this.targets.add(target);
+      const { width, height } = size();
+      this.callback(
+        [
+          {
+            target,
+            contentRect: rectOf(width, height),
+            borderBoxSize: [],
+            contentBoxSize: [],
+            devicePixelContentBoxSize: [],
+          },
+        ],
+        this,
+      );
+    }
+
+    unobserve(target: Element): void {
+      this.targets.delete(target);
+    }
+
+    disconnect(): void {
+      this.targets.clear();
+    }
+  };
+}
+
+/** A fetch that never answers: for tests where only whether a request is made matters. */
+export function neverAnswer(): Promise<Response> {
+  return new Promise<Response>(() => {
+    // Deliberately never settles.
+  });
 }

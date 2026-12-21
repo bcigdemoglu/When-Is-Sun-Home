@@ -5,6 +5,7 @@
 import type { Feature, FeatureCollection, Polygon, Position } from "geojson";
 
 import { metersPerDegree } from "@/lib/geo/local";
+import { at } from "@/lib/arrays";
 import type { BuildingCollection, LatLng } from "@/lib/types";
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -23,6 +24,15 @@ export interface ShadowProperties {
 
 /** Below this sun altitude (degrees) shadows are effectively endless: draw none. */
 const MIN_ALTITUDE_DEG = 0.5;
+
+/** A position's longitude and latitude (every GeoJSON position has both). */
+function lngLatOf(position: Position): [number, number] {
+  const [lng, lat] = position;
+  if (lng === undefined || lat === undefined) {
+    throw new RangeError("computeShadowPolygons: a position has no longitude or latitude");
+  }
+  return [lng, lat];
+}
 
 /**
  * Shadows cast on flat ground by every building for a sun at
@@ -86,25 +96,25 @@ export function computeShadowPolygons(
 
     for (const polygon of polygons) {
       const outer = polygon[0];
-      if (!outer || outer.length < 3) continue;
+      if (outer === undefined || outer.length < 3) continue;
+      const ring = outer.map(lngLatOf);
 
-      const moved: Position[] = outer.map((p) => [p[0] + dLng, p[1] + dLat]);
-      const first = moved[0];
-      const last = moved[moved.length - 1];
-      if (first[0] !== last[0] || first[1] !== last[1]) moved.push([first[0], first[1]]);
+      const moved: [number, number][] = ring.map(([lng, lat]) => [lng + dLng, lat + dLat]);
+      const [firstLng, firstLat] = at(moved, 0);
+      const [lastLng, lastLat] = at(moved, moved.length - 1);
+      if (firstLng !== lastLng || firstLat !== lastLat) moved.push([firstLng, firstLat]);
       push(moved);
 
       // Walk the outer ring as a closed loop; zero-length edges are skipped.
-      for (let i = 0; i < outer.length; i++) {
-        const a = outer[i];
-        const b = outer[(i + 1) % outer.length];
-        if (a[0] === b[0] && a[1] === b[1]) continue;
+      for (const [i, [aLng, aLat]] of ring.entries()) {
+        const [bLng, bLat] = at(ring, (i + 1) % ring.length);
+        if (aLng === bLng && aLat === bLat) continue;
         push([
-          [a[0], a[1]],
-          [b[0], b[1]],
-          [b[0] + dLng, b[1] + dLat],
-          [a[0] + dLng, a[1] + dLat],
-          [a[0], a[1]],
+          [aLng, aLat],
+          [bLng, bLat],
+          [bLng + dLng, bLat + dLat],
+          [aLng + dLng, aLat + dLat],
+          [aLng, aLat],
         ]);
       }
     }

@@ -53,6 +53,13 @@ const PIN: Place = { lat: -33.87, lng: 151.21 };
 
 const empty = (): PlacesData => ({ saved: [], recent: [] });
 
+/** `list[index]`, failing the test at once when it is not there. */
+function at<T>(list: readonly T[], index: number): T {
+  const value = list[index];
+  if (value === undefined) throw new RangeError(`no element ${String(index)} in the list`);
+  return value;
+}
+
 /** `count` distinct places. */
 const places = (count: number): Place[] =>
   Array.from({ length: count }, (_, i) => ({ lat: 10 + i * 0.001, lng: 20, name: `Place ${i}` }));
@@ -85,11 +92,11 @@ describe("ids and labels", () => {
   });
 
   test("the address line says what the label does not", () => {
-    const base = recordVisit(empty(), ELM, YARD, null, 1).recent[0];
+    const base = at(recordVisit(empty(), ELM, YARD, null, 1).recent, 0);
     expect(entryLabel(base)).toBe("12 Elm St");
     expect(entryAddress(base)).toBe("Springfield, CA");
     expect(entryAddress({ ...base, label: "Backyard" })).toBe("12 Elm St, Springfield, CA");
-    const pin = recordVisit(empty(), PIN, YARD, null, 1).recent[0];
+    const pin = at(recordVisit(empty(), PIN, YARD, null, 1).recent, 0);
     expect(entryAddress(pin)).toBe("Pinned on the map");
     expect(entryAddress({ ...pin, label: "Bondi flat" })).toBe("33.8700° S, 151.2100° E");
     const short = { ...base, place: { ...ELM, name: "12 Elm St" } };
@@ -101,21 +108,21 @@ describe("ids and labels", () => {
 describe("a stored summary stays paired with its viewpoint", () => {
   test("a new viewpoint without numbers yet keeps the old pair", () => {
     const first = recordVisit(empty(), ELM, YARD, summary(6.4), 1);
-    const waiting = recordVisit(first, ELM, WINDOW, null, 2).recent[0];
+    const waiting = at(recordVisit(first, ELM, WINDOW, null, 2).recent, 0);
     expect(waiting.observer).toEqual(YARD);
     expect(waiting.summary?.avgSunHoursPerDay).toBe(6.4);
   });
 
   test("numbers for the new viewpoint replace both together", () => {
     const first = recordVisit(empty(), ELM, YARD, summary(6.4), 1);
-    const done = recordVisit(first, ELM, WINDOW, summary(2.1), 2).recent[0];
+    const done = at(recordVisit(first, ELM, WINDOW, summary(2.1), 2).recent, 0);
     expect(done.observer).toEqual(WINDOW);
     expect(done.summary?.avgSunHoursPerDay).toBe(2.1);
   });
 
   test("an entry with no numbers yet follows the viewpoint at once", () => {
     const first = recordVisit(empty(), ELM, YARD, null, 1);
-    expect(recordVisit(first, ELM, WINDOW, null, 2).recent[0].observer).toEqual(WINDOW);
+    expect(at(recordVisit(first, ELM, WINDOW, null, 2).recent, 0).observer).toEqual(WINDOW);
   });
 });
 
@@ -126,7 +133,7 @@ describe("recordVisit", () => {
       data = recordVisit(data, place, YARD, null, i);
     });
     expect(data.recent).toHaveLength(PLACES_LIMITS.recent);
-    expect(data.recent[0].place.name).toBe(`Place ${PLACES_LIMITS.recent + 2}`);
+    expect(at(data.recent, 0).place.name).toBe(`Place ${PLACES_LIMITS.recent + 2}`);
     expect(data.recent.every((entry) => entry.savedAt === null)).toBe(true);
     expect(data.saved).toEqual([]);
   });
@@ -136,36 +143,36 @@ describe("recordVisit", () => {
     data = recordVisit(data, OAK, YARD, null, 2);
     data = recordVisit(data, ELM, WINDOW, summary(4), 3);
     expect(data.recent.map((entry) => entry.label)).toEqual(["12 Elm St", "7 Oak Ave"]);
-    expect(data.recent[0]).toMatchObject({ observer: WINDOW, visitedAt: 3 });
-    expect(data.recent[0].summary?.avgSunHoursPerDay).toBe(4);
+    expect(at(data.recent, 0)).toMatchObject({ observer: WINDOW, visitedAt: 3 });
+    expect(at(data.recent, 0).summary?.avgSunHoursPerDay).toBe(4);
   });
 
   test("never replaces a stored summary with null", () => {
     let data = recordVisit(empty(), ELM, YARD, summary(6.4), 1);
     data = recordVisit(data, ELM, WINDOW, null, 2);
-    expect(data.recent[0].summary?.avgSunHoursPerDay).toBe(6.4);
+    expect(at(data.recent, 0).summary?.avgSunHoursPerDay).toBe(6.4);
     data = recordVisit(data, ELM, WINDOW, { ...summary(2), monthlySunHours: [1] }, 3);
-    expect(data.recent[0].summary?.avgSunHoursPerDay).toBe(6.4);
+    expect(at(data.recent, 0).summary?.avgSunHoursPerDay).toBe(6.4);
   });
 
   test("a place that gains a name gets it, and an automatic label follows", () => {
     const bare = { lat: ELM.lat, lng: ELM.lng };
     let data = recordVisit(empty(), bare, YARD, null, 1);
-    expect(data.recent[0].label).toBe("37.7900° N, 122.4300° W");
+    expect(at(data.recent, 0).label).toBe("37.7900° N, 122.4300° W");
     data = recordVisit(data, ELM, YARD, null, 2);
-    expect(data.recent[0].place.name).toBe(ELM.name);
-    expect(data.recent[0].label).toBe("12 Elm St");
+    expect(at(data.recent, 0).place.name).toBe(ELM.name);
+    expect(at(data.recent, 0).label).toBe("12 Elm St");
     // Losing the name again (a link without one) keeps what is known.
     data = recordVisit(data, bare, YARD, null, 3);
-    expect(data.recent[0].place.name).toBe(ELM.name);
+    expect(at(data.recent, 0).place.name).toBe(ELM.name);
   });
 
   test("a label the user chose is not replaced by a later name", () => {
     const bare = { lat: ELM.lat, lng: ELM.lng };
     let { data } = save(empty(), bare, YARD, null, "Backyard", 1);
     data = recordVisit(data, ELM, YARD, null, 2);
-    expect(data.saved[0].label).toBe("Backyard");
-    expect(data.saved[0].place.name).toBe(ELM.name);
+    expect(at(data.saved, 0).label).toBe("Backyard");
+    expect(at(data.saved, 0).place.name).toBe(ELM.name);
   });
 
   test("a saved place is refreshed where it is and stays out of the recents", () => {
@@ -173,8 +180,8 @@ describe("recordVisit", () => {
     for (const place of [ELM, OAK, PIN]) data = save(data, place, YARD, null, undefined, 1).data;
     data = recordVisit(data, OAK, WINDOW, summary(3), 5 + VISIT_REFRESH_MS);
     expect(data.saved.map((entry) => entry.place.lat)).toEqual([ELM.lat, OAK.lat, PIN.lat]);
-    expect(data.saved[1]).toMatchObject({ observer: WINDOW, visitedAt: 5 + VISIT_REFRESH_MS });
-    expect(data.saved[1].savedAt).toBe(1);
+    expect(at(data.saved, 1)).toMatchObject({ observer: WINDOW, visitedAt: 5 + VISIT_REFRESH_MS });
+    expect(at(data.saved, 1).savedAt).toBe(1);
     expect(data.recent).toEqual([]);
   });
 
@@ -191,22 +198,22 @@ describe("recordVisit", () => {
     const first = recordVisit(empty(), ELM, YARD, null, 1000);
     const later = recordVisit(first, ELM, YARD, null, 1000 + VISIT_REFRESH_MS);
     expect(later).not.toBe(first);
-    expect(later.recent[0].visitedAt).toBe(1000 + VISIT_REFRESH_MS);
-    expect(later.recent[0].place).toBe(first.recent[0].place);
+    expect(at(later.recent, 0).visitedAt).toBe(1000 + VISIT_REFRESH_MS);
+    expect(at(later.recent, 0).place).toBe(at(first.recent, 0).place);
   });
 
   test("ignores places that cannot exist", () => {
     const data = empty();
     expect(recordVisit(data, { lat: 95, lng: 0 }, YARD, null, 1)).toBe(data);
     expect(recordVisit(data, { lat: NaN, lng: 0 }, YARD, null, 1)).toBe(data);
-    expect(recordVisit(data, null as unknown as Place, YARD, null, 1)).toBe(data);
+    expect(recordVisit(data, null, YARD, null, 1)).toBe(data);
   });
 
   test("repairs an observer outside the limits", () => {
-    const wild = { mode: "window", heightM: 9999, facingDeg: 370, fovDeg: 1 } as Observer;
+    const wild: Observer = { mode: "window", heightM: 9999, facingDeg: 370, fovDeg: 1 };
     const data = recordVisit(empty(), ELM, wild, null, 1);
-    expect(observerSchema.safeParse(data.recent[0].observer).success).toBe(true);
-    expect(data.recent[0].observer).toEqual({
+    expect(observerSchema.safeParse(at(data.recent, 0).observer).success).toBe(true);
+    expect(at(data.recent, 0).observer).toEqual({
       mode: "window",
       heightM: 300,
       facingDeg: 10,
@@ -241,7 +248,7 @@ describe("save / unsave", () => {
     data = save(data, OAK, YARD, null, undefined, 2).data;
     const same = save(data, ELM, YARD, null, undefined, 3);
     expect(same.data).toBe(data);
-    expect(same.entry).toBe(data.saved[0]);
+    expect(same.entry).toBe(at(data.saved, 0));
     const renamed = save(data, ELM, YARD, summary(5), "Front room", 4);
     expect(renamed.data.saved.map((entry) => entry.label)).toEqual(["Front room", "7 Oak Ave"]);
     expect(renamed.entry.savedAt).toBe(1);
@@ -261,9 +268,9 @@ describe("save / unsave", () => {
     const withRecent = recordVisit(data, OAK, YARD, summary(3), 3);
     const known = save(withRecent, OAK, YARD, null, undefined, 4);
     expect(known.data).toBe(withRecent);
-    expect(known.entry).toBe(withRecent.recent[0]);
+    expect(known.entry).toBe(at(withRecent.recent, 0));
     // …but a place that is already saved can still be updated.
-    expect(save(data, places(1)[0], YARD, null, "Renamed", 5).entry.label).toBe("Renamed");
+    expect(save(data, at(places(1), 0), YARD, null, "Renamed", 5).entry.label).toBe("Renamed");
   });
 
   test("an unusable place is not stored", () => {
@@ -276,15 +283,19 @@ describe("save / unsave", () => {
   test("unsave makes it the newest recent, label and note included", () => {
     let data = recordVisit(empty(), OAK, YARD, null, 1);
     data = save(data, ELM, YARD, summary(6.4), "Backyard", 2).data;
-    data = setNote(data, data.saved[0].id, "Lovely garden");
-    data = unsave(data, data.saved[0].id);
+    data = setNote(data, at(data.saved, 0).id, "Lovely garden");
+    data = unsave(data, at(data.saved, 0).id);
     expect(data.saved).toEqual([]);
     expect(data.recent.map((entry) => entry.label)).toEqual(["Backyard", "7 Oak Ave"]);
-    expect(data.recent[0]).toMatchObject({ savedAt: null, note: "Lovely garden" });
+    expect(at(data.recent, 0)).toMatchObject({ savedAt: null, note: "Lovely garden" });
     expect(unsave(data, "nope")).toBe(data);
     // Saving again restores it with its note.
     const back = save(data, ELM, YARD, null, undefined, 9).data;
-    expect(back.saved[0]).toMatchObject({ label: "Backyard", note: "Lovely garden", savedAt: 9 });
+    expect(at(back.saved, 0)).toMatchObject({
+      label: "Backyard",
+      note: "Lovely garden",
+      savedAt: 9,
+    });
   });
 });
 
@@ -298,9 +309,9 @@ describe("rename, notes, order, recents", () => {
 
   test("rename trims, caps at 60 and ignores an empty label", () => {
     const data = three();
-    const id = data.saved[1].id;
-    expect(rename(data, id, "  Oak   Ave flat ").saved[1].label).toBe("Oak Ave flat");
-    expect(rename(data, id, "y".repeat(80)).saved[1].label).toHaveLength(60);
+    const id = at(data.saved, 1).id;
+    expect(at(rename(data, id, "  Oak   Ave flat ").saved, 1).label).toBe("Oak Ave flat");
+    expect(at(rename(data, id, "y".repeat(80)).saved, 1).label).toHaveLength(60);
     expect(rename(data, id, "   ")).toBe(data);
     expect(rename(data, id, "7 Oak Ave")).toBe(data);
     expect(rename(data, "nope", "x")).toBe(data);
@@ -308,31 +319,33 @@ describe("rename, notes, order, recents", () => {
 
   test("setNote trims, caps at 280 and an empty note removes it", () => {
     const data = three();
-    const id = data.saved[0].id;
+    const id = at(data.saved, 0).id;
     const noted = setNote(data, id, "  noisy road ");
-    expect(noted.saved[0].note).toBe("noisy road");
+    expect(at(noted.saved, 0).note).toBe("noisy road");
     expect(setNote(noted, id, "noisy road")).toBe(noted);
-    expect(setNote(data, id, "z".repeat(500)).saved[0].note).toHaveLength(280);
+    expect(at(setNote(data, id, "z".repeat(500)).saved, 0).note).toHaveLength(280);
     const cleared = setNote(noted, id, "  ");
-    expect("note" in cleared.saved[0]).toBe(false);
+    expect("note" in at(cleared.saved, 0)).toBe(false);
     expect(setNote(data, id, "")).toBe(data);
   });
 
   test("reorder ignores unknown and repeated ids and keeps omitted ones at the end", () => {
     const data = three();
-    const [a, b, c] = ids(data);
+    const all = ids(data);
+    expect(all).toHaveLength(3);
+    const [a, b, c] = [at(all, 0), at(all, 1), at(all, 2)];
     expect(ids(reorder(data, [c, a, b]))).toEqual([c, a, b]);
     expect(ids(reorder(data, [c, "nope", c]))).toEqual([c, a, b]);
     expect(ids(reorder(data, [b]))).toEqual([b, a, c]);
     expect(reorder(data, [a, b, c])).toBe(data);
     expect(reorder(data, [])).toBe(data);
-    expect(reorder(data, null as unknown as string[])).toBe(data);
+    expect(reorder(data, null)).toBe(data);
   });
 
   test("recents can be removed one by one or all at once", () => {
     let data = recordVisit(empty(), ELM, YARD, null, 1);
     data = recordVisit(data, OAK, YARD, null, 2);
-    const one = removeRecent(data, data.recent[1].id);
+    const one = removeRecent(data, at(data.recent, 1).id);
     expect(one.recent.map((entry) => entry.label)).toEqual(["7 Oak Ave"]);
     expect(removeRecent(data, "nope")).toBe(data);
     expect(clearRecents(data).recent).toEqual([]);
@@ -374,24 +387,24 @@ describe("sanitizePlacesData", () => {
       recent: [entry(PIN, { savedAt: 99, visitedAt: -5 })],
     });
     expect(data.saved.map((e) => e.id)).toEqual([placeEntryId(ELM), placeEntryId(OAK)]);
-    expect(data.saved[1]).toMatchObject({ label: "7 Oak Ave", savedAt: 20, visitedAt: 20 });
-    expect("note" in data.saved[1]).toBe(false);
-    expect(data.recent[0]).toMatchObject({ savedAt: null, visitedAt: 99 });
+    expect(at(data.saved, 1)).toMatchObject({ label: "7 Oak Ave", savedAt: 20, visitedAt: 20 });
+    expect("note" in at(data.saved, 1)).toBe(false);
+    expect(at(data.recent, 0)).toMatchObject({ savedAt: null, visitedAt: 99 });
     // -0 is not a timestamp JSON can carry.
     const zero = sanitizePlacesData({ saved: [entry(ELM, { savedAt: -0, visitedAt: -0 })] });
-    expect(Object.is(zero.saved[0].savedAt, 0)).toBe(true);
-    expect(Object.is(zero.saved[0].visitedAt, 0)).toBe(true);
+    expect(Object.is(at(zero.saved, 0).savedAt, 0)).toBe(true);
+    expect(Object.is(at(zero.saved, 0).visitedAt, 0)).toBe(true);
   });
 
   test("the id always comes from the coordinates", () => {
     const data = sanitizePlacesData({ saved: [entry(ELM, { id: "evil" })], recent: [] });
-    expect(data.saved[0].id).toBe(placeEntryId(ELM));
+    expect(at(data.saved, 0).id).toBe(placeEntryId(ELM));
   });
 
   test("a bad summary becomes null and a bad observer is repaired", () => {
     const bad = [
       { ...summary(5), monthlySunHours: [1, 2, 3] },
-      { ...summary(5), monthlyDaylightHours: [...Array(11).fill(1), null] },
+      { ...summary(5), monthlyDaylightHours: [...new Array<number>(11).fill(1), null] },
       { ...summary(5), avgSunHoursPerDay: "6" },
       { ...summary(5), bestMonth: 12 },
       { ...summary(5), sunFraction: 2 },
@@ -405,8 +418,8 @@ describe("sanitizePlacesData", () => {
     const data = sanitizePlacesData({
       saved: [entry(ELM, { summary: bad[0], observer: { mode: "tent", heightM: -4 } })],
     });
-    expect(data.saved[0].summary).toBeNull();
-    expect(data.saved[0].observer).toEqual({ ...DEFAULT_OBSERVER, heightM: 0 });
+    expect(at(data.saved, 0).summary).toBeNull();
+    expect(at(data.saved, 0).observer).toEqual({ ...DEFAULT_OBSERVER, heightM: 0 });
   });
 
   test("duplicates are dropped; a place in both lists stays saved; caps apply", () => {
@@ -416,7 +429,7 @@ describe("sanitizePlacesData", () => {
       recent: [entry(ELM), ...places(20).map((place) => entry({ ...place, lng: 30 }))],
     });
     expect(data.saved).toHaveLength(PLACES_LIMITS.saved);
-    expect(data.saved[0].label).toBe("Label");
+    expect(at(data.saved, 0).label).toBe("Label");
     expect(data.recent).toHaveLength(PLACES_LIMITS.recent);
     expect(data.recent.some((e) => e.id === placeEntryId(ELM))).toBe(false);
   });
@@ -441,9 +454,9 @@ describe("sanitizePlacesData", () => {
   test("canonical data survives a JSON round trip unchanged", () => {
     let data = recordVisit(empty(), OAK, WINDOW, summary(2), 5);
     data = save(data, ELM, YARD, summary(6.4), "Backyard", 6).data;
-    data = setNote(data, data.saved[0].id, "note");
+    data = setNote(data, at(data.saved, 0).id, "note");
     expect(sanitizePlacesData(JSON.parse(JSON.stringify(data)))).toEqual(data);
-    expect(sanitizeEntry(data.saved[0], "saved")).toEqual(data.saved[0]);
+    expect(sanitizeEntry(at(data.saved, 0), "saved")).toEqual(at(data.saved, 0));
   });
 });
 
@@ -453,12 +466,14 @@ describe("sharing and merging", () => {
     data = recordVisit(data, OAK, YARD, null, 2);
     const copy = sanitizePlacesData(JSON.parse(JSON.stringify(data)));
     expect(shareList(data.recent, copy.recent)).toBe(data.recent);
-    const changed = [copy.recent[0], { ...copy.recent[1], label: "Other" }];
+    const changed = [at(copy.recent, 0), { ...at(copy.recent, 1), label: "Other" }];
     const shared = shareList(data.recent, changed);
     expect(shared).not.toBe(data.recent);
-    expect(shared[0]).toBe(data.recent[0]);
+    expect(at(shared, 0)).toBe(at(data.recent, 0));
     expect(shared[1]).toBe(changed[1]);
-    expect(shareList(data.recent, [copy.recent[1], copy.recent[0]])[0]).toBe(data.recent[1]);
+    expect(at(shareList(data.recent, [at(copy.recent, 1), at(copy.recent, 0)]), 0)).toBe(
+      at(data.recent, 1),
+    );
     expect(shareList(data.recent, [])).toEqual([]);
   });
 
@@ -488,7 +503,7 @@ const arbPoolPlace: fc.Arbitrary<Place> = fc
     fc.integer({ min: 0, max: POOL.length - 1 }),
     fc.option(fc.constantFrom("1 A St, Town", "B Road", "C, D, E"), { nil: undefined }),
   )
-  .map(([index, name]) => (name === undefined ? POOL[index] : { ...POOL[index], name }));
+  .map(([index, name]) => (name === undefined ? at(POOL, index) : { ...at(POOL, index), name }));
 
 const arbHours = fc.integer({ min: 0, max: 240 }).map((tenths) => tenths / 10);
 
@@ -504,13 +519,19 @@ const arbSummary: fc.Arbitrary<PlaceSummary> = fc.record({
 });
 
 const arbId = fc.oneof(
-  fc.integer({ min: 0, max: POOL.length - 1 }).map((index) => placeEntryId(POOL[index])),
+  fc.integer({ min: 0, max: POOL.length - 1 }).map((index) => placeEntryId(at(POOL, index))),
   fc.string({ maxLength: 8 }),
 );
 
 type Action =
   | { type: "visit"; place: Place; observer: Observer; summary: PlaceSummary | null }
-  | { type: "save"; place: Place; observer: Observer; summary: PlaceSummary | null; label?: string }
+  | {
+      type: "save";
+      place: Place;
+      observer: Observer;
+      summary: PlaceSummary | null;
+      label?: string | undefined;
+    }
   | { type: "unsave"; id: string }
   | { type: "rename"; id: string; label: string }
   | { type: "note"; id: string; note: string }
@@ -719,8 +740,13 @@ describe("properties", () => {
             data = apply(data, action, step);
           });
           fc.pre(data.saved.length >= 2);
-          const raw = JSON.parse(JSON.stringify(data));
-          raw.saved[0][field] = junk;
+          // What storage holds: plain objects (canonical data is JSON-safe), with
+          // one field of the first saved entry replaced.
+          const raw: { saved: Record<string, unknown>[]; recent: unknown[] } = {
+            saved: data.saved.map((entry) => ({ ...entry })),
+            recent: data.recent,
+          };
+          at(raw.saved, 0)[field] = junk;
           const cleaned = sanitizePlacesData(raw);
           expectCanonical(cleaned);
           // Whatever happened to the first entry, the rest are intact.

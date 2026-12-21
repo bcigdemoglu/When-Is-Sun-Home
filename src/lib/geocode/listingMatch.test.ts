@@ -17,7 +17,8 @@ function result(
   extra: Partial<PlaceSuggestion> = {},
 ): PlaceSuggestion {
   serial += 1;
-  const label = [address.houseNumber, address.street].filter(Boolean).join(" ") || "Somewhere";
+  const named = [address.houseNumber, address.street].filter(Boolean).join(" ");
+  const label = named !== "" ? named : "Somewhere";
   return {
     id: `W${serial}`,
     lat: 37.79143,

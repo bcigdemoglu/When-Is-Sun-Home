@@ -155,8 +155,8 @@ describe("the county's record of the test house", () => {
       owners: ["EXAMPLE HOLDINGS LLC"],
       lastSale: null,
     });
-    expect(record.values.map((value) => value.year)).toEqual([2023, 2024, 2025]);
-    expect(record.values[0]).toEqual({
+    expect(record?.values.map((value) => value.year)).toEqual([2023, 2024, 2025]);
+    expect(record?.values[0]).toEqual({
       year: 2023,
       landUsd: 355000,
       buildingUsd: 353220,
@@ -170,11 +170,11 @@ describe("the county's record of the test house", () => {
         { attributes: { STATE_ID, SITEADDR: "1 A ST", SALEDATE: sale, SALEPRICE: price } },
       ],
     });
-    expect(parsePropertyRecords(answer("07/19/2022", 800000))[0].lastSale).toEqual({
+    expect(parsePropertyRecords(answer("07/19/2022", 800000))[0]?.lastSale).toEqual({
       date: "2022-07-19",
       priceUsd: 800000,
     });
-    expect(parsePropertyRecords(answer("03/02/2020", 0))[0].lastSale).toEqual({
+    expect(parsePropertyRecords(answer("03/02/2020", 0))[0]?.lastSale).toEqual({
       date: "2020-03-02",
       priceUsd: null,
     });
@@ -273,15 +273,16 @@ describe("permits and cases", () => {
     expect(permits.length).toBeGreaterThanOrEqual(5);
     const dates = permits.map((permit) => permit.issued ?? permit.opened ?? "");
     expect([...dates].sort().reverse()).toEqual(dates);
-    const furnace = permits.find((permit) => /OIL FIRED FURNACE/.test(permit.description));
+    const furnace = permits.find((permit) => permit.description.includes("OIL FIRED FURNACE"));
     expect(furnace).toMatchObject({
       kind: "Mechanical Permit",
       category: "work",
       status: "Final",
     });
     for (const permit of permits) {
-      if (permit.url)
+      if (permit.url !== null) {
         expect(permit.url).toMatch(/^https:\/\/www\.portlandmaps\.com\/detail\/permit\//);
+      }
     }
   });
 
@@ -389,6 +390,7 @@ describe("whose records these are", () => {
 
   it("knows a condominium's common property from a house", () => {
     const [house] = parsePropertyRecords(fixture("taxlot"));
+    if (house === undefined) throw new Error("Expected the test house's record");
     expect(isCondoCommon(house)).toBe(false);
     expect(
       isCondoCommon({

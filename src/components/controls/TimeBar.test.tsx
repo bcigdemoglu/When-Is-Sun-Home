@@ -102,7 +102,7 @@ describe("TimeBar", () => {
     expect(screen.getByRole("button", { name: /Sat, Jan 2, 2027/ })).toBeInTheDocument();
   });
 
-  it("shows a large readout while the thumb is held, and after a key press", async () => {
+  it("shows a large readout while the thumb is held, and after a key press", () => {
     setup();
     const slider = screen.getByRole("slider", { name: "Time of day" });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();

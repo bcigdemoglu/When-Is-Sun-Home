@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { SunState, type DaySummary } from "@/lib/types";
 
+import { at } from "./guards";
 import { buildReportModel } from "./model";
 import {
   bestAndWorstMonths,
@@ -151,18 +152,21 @@ describe("year summaries", () => {
       sunDays: 31,
       dayCount: 31,
     });
-    expect(details[0].avgSunHours).toBeCloseTo(9, 5);
-    expect(details[0].avgDaylightHours).toBeCloseTo(12, 5);
-    expect(details[0].sunFraction).toBeCloseTo(0.75, 5);
+    const january = at(details, 0);
+    expect(january.avgSunHours).toBeCloseTo(9, 5);
+    expect(january.avgDaylightHours).toBeCloseTo(12, 5);
+    expect(january.sunFraction).toBeCloseTo(0.75, 5);
     // The wall takes 15:00–18:00: three hours of shade a day, nothing out of view (a yard).
-    expect(details[0].avgShadedHours).toBeCloseTo(3, 5);
-    expect(details[0].avgOutOfViewHours).toBe(0);
-    expect(
-      details[0].avgSunHours + details[0].avgShadedHours + details[0].avgOutOfViewHours,
-    ).toBeCloseTo(details[0].avgDaylightHours, 5);
+    expect(january.avgShadedHours).toBeCloseTo(3, 5);
+    expect(january.avgOutOfViewHours).toBe(0);
+    expect(january.avgSunHours + january.avgShadedHours + january.avgOutOfViewHours).toBeCloseTo(
+      january.avgDaylightHours,
+      5,
+    );
     // June: 14 h of daylight; the wall sits at azimuth 225° = 3/4 of the way.
-    expect(details[5].firstMinute).toBe(4 * 60);
-    expect(details[5].avgDaylightHours).toBeCloseTo(14, 5);
+    const june = at(details, 5);
+    expect(june.firstMinute).toBe(4 * 60);
+    expect(june.avgDaylightHours).toBeCloseTo(14, 5);
   });
 
   it("summarises the four season months with a typical-day strip", () => {
@@ -173,13 +177,13 @@ describe("year summaries", () => {
       ["Sep", "Autumn"],
       ["Dec", "Winter"],
     ]);
-    expect(seasons[3].typicalRuns).toEqual([
+    expect(seasons[3]?.typicalRuns).toEqual([
       { startMinute: 0, endMinute: 360, state: SunState.Night },
       { startMinute: 360, endMinute: 900, state: SunState.Sun },
       { startMinute: 900, endMinute: 1080, state: SunState.Blocked },
       { startMinute: 1080, endMinute: 1440, state: SunState.Night },
     ]);
-    expect(seasons[1].typicalRuns[1]).toMatchObject({ startMinute: 240, state: SunState.Sun });
+    expect(seasons[1]?.typicalRuns[1]).toMatchObject({ startMinute: 240, state: SunState.Sun });
     expect(summarizeSeasons(year, -40).map((s) => s.season)).toEqual([
       "Autumn",
       "Winter",

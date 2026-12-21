@@ -38,6 +38,7 @@ const noFeatures = () => serve(JSON.stringify({ features: [] }), "application/js
 
 function atHouse(url: URL): boolean {
   const [lng, lat] = (url.searchParams.get("geometry") ?? "").split(",").map(Number);
+  if (lng === undefined || lat === undefined) return false;
   return Math.abs(lat - TREES_HOUSE.lat) < 3e-4 && Math.abs(lng - TREES_HOUSE.lng) < 4e-4;
 }
 
@@ -67,11 +68,11 @@ const HOUSE_LOOKUP = {
 export function fakeUpstreamResponse(href: string): Response {
   const url = new URL(href);
   if (TILEJSON_URL.test(href)) return json("fixtures/openfreemap/planet.json");
-  const tile = BUILDING_TILE_URL.exec(href);
-  if (tile) {
+  const [, tileX, tileY] = BUILDING_TILE_URL.exec(href) ?? [];
+  if (tileX !== undefined && tileY !== undefined) {
     for (const candidate of [
-      file("fixtures/openfreemap/14", tile[1], `${tile[2]}.pbf`),
-      file("e2e/fixtures/trees", `buildings-14-${tile[1]}-${tile[2]}.pbf`),
+      file("fixtures/openfreemap/14", tileX, `${tileY}.pbf`),
+      file("e2e/fixtures/trees", `buildings-14-${tileX}-${tileY}.pbf`),
     ]) {
       if (fs.existsSync(candidate))
         return serve(fs.readFileSync(candidate), "application/vnd.mapbox-vector-tile");
@@ -92,15 +93,15 @@ export function fakeUpstreamResponse(href: string): Response {
     for (const [pattern, name] of PROPERTY_SERVICES) {
       if (!pattern.test(href)) continue;
       const where = url.searchParams.get("where");
-      if (where && !where.includes("1N1E25DB  1900")) return noFeatures();
+      if (where !== null && where !== "" && !where.includes("1N1E25DB  1900")) return noFeatures();
       return json(`e2e/fixtures/property/${name}.json`);
     }
     if (STREET_TREES_URL.test(href)) {
       const groups = url.searchParams.get("groupByFieldsForStatistics");
       if (groups === "SPECIES") return json("e2e/fixtures/trees/area-species.json");
-      if (groups) return json("e2e/fixtures/trees/area-traits.json");
+      if (groups !== null && groups !== "") return json("e2e/fixtures/trees/area-traits.json");
       const where = url.searchParams.get("where");
-      if (where)
+      if (where !== null && where !== "")
         return where.includes("21__ NE 36TH AVE")
           ? json("e2e/fixtures/trees/block-trees.json")
           : noFeatures();
@@ -110,7 +111,7 @@ export function fakeUpstreamResponse(href: string): Response {
     if (NEIGHBORHOODS_URL.test(href)) return json("e2e/fixtures/trees/neighborhood.json");
     if (TAXLOTS_URL.test(href)) {
       const where = url.searchParams.get("where");
-      if (where)
+      if (where !== null && where !== "")
         return where.includes("21__ NE 36TH AVE")
           ? json("e2e/fixtures/trees/block-lots.json")
           : noFeatures();
@@ -123,10 +124,13 @@ export function fakeUpstreamResponse(href: string): Response {
 /** A `fetch` that answers from the fixtures (records every URL it was asked). */
 export function createFakeUpstream(): { fetch: typeof fetch; asked: string[] } {
   const asked: string[] = [];
-  const fake = (async (input: RequestInfo | URL) => {
+  const fake: typeof fetch = (input) => {
     const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     asked.push(href);
-    return fakeUpstreamResponse(href);
-  }) as typeof fetch;
+    // Like an async function: a fixture that cannot be read rejects, it does not throw.
+    return new Promise<Response>((resolve) => {
+      resolve(fakeUpstreamResponse(href));
+    });
+  };
   return { fetch: fake, asked };
 }

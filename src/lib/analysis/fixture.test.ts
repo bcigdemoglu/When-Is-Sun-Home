@@ -6,6 +6,8 @@
 import { describe, expect, test } from "vitest";
 
 import { loadPacificHeights, PACIFIC_HEIGHTS } from "@/lib/horizon/testing";
+import { at } from "@/lib/arrays";
+import { defined } from "@/lib/terrain/testing";
 import { SunState, type Observer } from "@/lib/types";
 
 import {
@@ -86,17 +88,17 @@ describe("Pacific Heights fixture, end to end", () => {
     expect(year.stepMinutes).toBe(5);
     expect(year.state.length).toBe(365 * 288);
     expect(year.months).toHaveLength(12);
-    expect(year.days[0].date).toBe("2026-01-01");
-    expect(year.days[364].date).toBe("2026-12-31");
+    expect(at(year.days, 0).date).toBe("2026-01-01");
+    expect(at(year.days, 364).date).toBe("2026-12-31");
   });
 
-  test("the skyline is plausible for a dense low-rise neighbourhood", () => {
+  test("the skyline is plausible for a dense low-rise neighbourhood", async ({ annotate }) => {
     expect(horizon.binCount).toBe(720);
     const elevations = Array.from(horizon.elevationDeg);
     const blocked = elevations.filter((e) => e > 0).length;
     const max = Math.max(...elevations);
     const mean = elevations.reduce((a, b) => a + b, 0) / elevations.length;
-    console.log(
+    await annotate(
       `horizon: ${blocked}/720 bins obstructed, mean ${mean.toFixed(1)}°, max ${max.toFixed(1)}°, ` +
         `containing building index ${horizon.containingBuildingIndex}`,
     );
@@ -104,17 +106,17 @@ describe("Pacific Heights fixture, end to end", () => {
     expect(max).toBeGreaterThan(5);
     expect(max).toBeLessThan(90);
     for (let bin = 0; bin < 720; bin++) {
-      const index = horizon.blockerIndex[bin];
-      if (horizon.elevationDeg[bin] > 0) {
+      const index = at(horizon.blockerIndex, bin);
+      if (at(horizon.elevationDeg, bin) > 0) {
         expect(index).toBeGreaterThanOrEqual(0);
         expect(index).toBeLessThan(buildings.features.length);
         expect(index).not.toBe(horizon.containingBuildingIndex);
-        const rise = buildings.features[index].properties.heightM - observer.heightM;
-        const distance = horizon.blockerDistanceM[bin];
+        const rise = at(buildings.features, index).properties.heightM - observer.heightM;
+        const distance = at(horizon.blockerDistanceM, bin);
         expect(distance).toBeGreaterThanOrEqual(0.5);
         expect(distance).toBeLessThan(1000);
         expect((Math.atan2(rise, distance) * 180) / Math.PI).toBeCloseTo(
-          horizon.elevationDeg[bin],
+          at(horizon.elevationDeg, bin),
           3,
         );
       } else {
@@ -123,7 +125,7 @@ describe("Pacific Heights fixture, end to end", () => {
     }
   });
 
-  test("annual result is sane: some sun, some shade", () => {
+  test("annual result is sane: some sun, some shade", async ({ annotate }) => {
     const { annual } = year;
     expect(annual.sunFraction).toBeGreaterThan(0);
     expect(annual.sunFraction).toBeLessThan(1);
@@ -136,15 +138,17 @@ describe("Pacific Heights fixture, end to end", () => {
     expect(meanDaylight).toBeLessThan(12.3);
     expect(annual.avgSunHoursPerDay).toBeCloseTo(annual.totalSunHours / 365, 9);
     expect(annual.sunFraction).toBeCloseTo(annual.totalSunHours / annual.totalDaylightHours, 12);
-    expect(year.days[annual.bestDayIndex].sunMinutes).toBe(
+    expect(at(year.days, annual.bestDayIndex).sunMinutes).toBe(
       Math.max(...year.days.map((d) => d.sunMinutes)),
     );
-    expect(year.days[annual.worstDayIndex].sunMinutes).toBe(
+    expect(at(year.days, annual.worstDayIndex).sunMinutes).toBe(
       Math.min(...year.days.map((d) => d.sunMinutes)),
     );
     // Northern hemisphere: more daylight, and here more sun, in June than December.
-    expect(year.months[5].avgDaylightHours).toBeGreaterThan(year.months[11].avgDaylightHours);
-    expect(year.months[5].avgSunHours).toBeGreaterThan(year.months[11].avgSunHours);
+    expect(at(year.months, 5).avgDaylightHours).toBeGreaterThan(
+      at(year.months, 11).avgDaylightHours,
+    );
+    expect(at(year.months, 5).avgSunHours).toBeGreaterThan(at(year.months, 11).avgSunHours);
 
     const lines = [
       `Pacific Heights (${place.lat}, ${place.lng}), yard observer at ${observer.heightM} m, 2026, 5-minute steps`,
@@ -159,9 +163,9 @@ describe("Pacific Heights fixture, end to end", () => {
       `year   ${String(year.dayCount).padStart(4)}  ${annual.avgSunHoursPerDay.toFixed(2).padStart(9)}  ` +
         `${meanDaylight.toFixed(2).padStart(14)}  ${(100 * annual.sunFraction).toFixed(0).padStart(11)}%  ` +
         `total ${annual.totalSunHours.toFixed(0)} h of ${annual.totalDaylightHours.toFixed(0)} h; ` +
-        `best ${year.days[annual.bestDayIndex].date}, worst ${year.days[annual.worstDayIndex].date}`,
+        `best ${at(year.days, annual.bestDayIndex).date}, worst ${at(year.days, annual.worstDayIndex).date}`,
     ];
-    console.log(lines.join("\n"));
+    await annotate(lines.join("\n"));
   });
 
   test("every invariant holds on the real data", () => {
@@ -172,11 +176,13 @@ describe("Pacific Heights fixture, end to end", () => {
       expect(day.outOfViewMinutes).toBe(0); // yard
       expect(day.date).toBe(dateFromDayIndex(2026, day.dayIndex));
       // Buildings never add sun, and never change daylight.
-      expect(day.sunMinutes).toBeLessThanOrEqual(open.days[day.dayIndex].sunMinutes);
-      expect(day.daylightMinutes).toBe(open.days[day.dayIndex].daylightMinutes);
+      expect(day.sunMinutes).toBeLessThanOrEqual(at(open.days, day.dayIndex).sunMinutes);
+      expect(day.daylightMinutes).toBe(at(open.days, day.dayIndex).daylightMinutes);
       if (day.sunMinutes > 0) {
         expect(day.firstSunMinute).not.toBeNull();
-        expect(day.lastSunMinute! - day.firstSunMinute!).toBeGreaterThanOrEqual(day.sunMinutes);
+        const firstSun = defined(day.firstSunMinute, "first sun");
+        const lastSun = defined(day.lastSunMinute, "last sun");
+        expect(lastSun - firstSun).toBeGreaterThanOrEqual(day.sunMinutes);
       } else {
         expect(day.firstSunMinute).toBeNull();
         expect(day.lastSunMinute).toBeNull();
@@ -195,7 +201,12 @@ describe("Pacific Heights fixture, end to end", () => {
 
     // Cell by cell: analyzeYear is exactly classifySun over the grid.
     for (let i = 0; i < year.state.length; i++) {
-      const expected = classifySun(grid.azimuthDeg[i], grid.altitudeDeg[i], horizon, observer);
+      const expected = classifySun(
+        at(grid.azimuthDeg, i),
+        at(grid.altitudeDeg, i),
+        horizon,
+        observer,
+      );
       if (year.state[i] !== expected) throw new Error(`cell ${i}: ${year.state[i]} vs ${expected}`);
     }
   });
@@ -263,7 +274,7 @@ describe("Pacific Heights fixture, end to end", () => {
     for (const dayIndex of [14, 79, 171, 265, 354]) {
       const date = dateFromDayIndex(2026, dayIndex);
       const fine = analyzeDay(place, date, timeZone, horizon, observer);
-      const summary = year.days[dayIndex];
+      const summary = at(year.days, dayIndex);
       // 1-minute vs 5-minute sampling: each sun/shade edge moves by < 5 minutes.
       const edges = 2 * Math.max(fine.windows.length, 1);
       expect(Math.abs(fine.sunMinutes - summary.sunMinutes), date).toBeLessThanOrEqual(5 * edges);
@@ -279,8 +290,8 @@ describe("Pacific Heights fixture, end to end", () => {
         summary.sunMinutes,
       );
       if (summary.firstSunMinute !== null) {
-        expect(rowWindows[0].startMinute).toBe(summary.firstSunMinute);
-        expect(rowWindows[rowWindows.length - 1].endMinute).toBe(summary.lastSunMinute);
+        expect(at(rowWindows, 0).startMinute).toBe(summary.firstSunMinute);
+        expect(at(rowWindows, rowWindows.length - 1).endMinute).toBe(summary.lastSunMinute);
       }
       expect(fine.sunriseMinute).not.toBeNull();
       expect(fine.sunsetMinute).not.toBeNull();
@@ -296,8 +307,9 @@ describe("Pacific Heights fixture, end to end", () => {
     expect(instant.azimuthDeg).toBeLessThan(140);
     expect([SunState.Sun, SunState.Blocked]).toContain(instant.state);
     if (instant.state === SunState.Blocked) {
-      expect(instant.blocker!.elevationDeg).toBeGreaterThan(instant.altitudeDeg);
-      expect(buildings.features[instant.blocker!.buildingIndex]).toBeDefined();
+      const blocker = defined(instant.blocker, "the blocker");
+      expect(blocker.elevationDeg).toBeGreaterThan(instant.altitudeDeg);
+      expect(buildings.features[blocker.buildingIndex]).toBeDefined();
     } else {
       expect(instant.blocker).toBeUndefined();
     }
@@ -309,14 +321,18 @@ describe("Pacific Heights fixture, end to end", () => {
       instant.altitudeDeg,
     );
     const outerEdges = buildings.features.reduce(
-      (sum, f) => sum + (f.geometry.coordinates as number[][][])[0].length - 1,
+      (sum, { geometry }) =>
+        (geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates).reduce(
+          (edges, polygon) => edges + at(polygon, 0).length - 1,
+          sum,
+        ),
       0,
     );
     expect(shadows.features).toHaveLength(buildings.features.length + outerEdges);
   });
 
-  test("performance budgets", () => {
-    console.log(
+  test("performance budgets", async ({ annotate }) => {
+    await annotate(
       [
         "timings (ms): first call / best repeat",
         `  computeHorizonProfile (${buildings.features.length} buildings): ` +

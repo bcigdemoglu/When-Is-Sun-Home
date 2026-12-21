@@ -10,7 +10,7 @@
 import { z } from "zod";
 import type { LatLng } from "@/lib/types";
 import { describeAddress, shortAddressLabel, suggestionAddress, type AddressParts } from "./labels";
-import { getJson, isAbortError } from "./net";
+import { getJson, isAborted, isAbortError } from "./net";
 import { NOMINATIM_ENABLED, reverseGeocodeNominatim } from "./nominatim";
 import { isPhotonResting, reportPhotonFailure, reportPhotonSuccess } from "./photonHealth";
 import {
@@ -54,7 +54,7 @@ const photonPropertiesSchema = z.object({
 const photonFeatureSchema = z.object({
   geometry: z.object({
     // GeoJSON order: [lon, lat].
-    coordinates: z.array(z.number()).min(2),
+    coordinates: z.tuple([z.number(), z.number()], z.number()),
   }),
   properties: photonPropertiesSchema.optional().catch(undefined),
 });
@@ -106,12 +106,14 @@ function toSuggestion(feature: unknown): PlaceSuggestion | null {
   if (!description) return null;
   const { label, detail } = description;
   const id =
-    osm?.osm_type && osm.osm_id !== undefined ? `${osm.osm_type}${osm.osm_id}` : `${lat},${lng}`;
+    osm?.osm_type !== undefined && osm.osm_type !== "" && osm.osm_id !== undefined
+      ? `${osm.osm_type}${String(osm.osm_id)}`
+      : `${String(lat)},${String(lng)}`;
   return {
     id,
     lat,
     lng,
-    name: detail ? `${label}, ${detail}` : label,
+    name: detail !== "" ? `${label}, ${detail}` : label,
     label,
     detail,
     // A street's own name is its `name`; only addresses have a `street`.
@@ -194,7 +196,7 @@ export async function reverseGeocodePhoton(
     const parsed = photonFeatureSchema.safeParse(feature);
     if (!parsed.success) continue;
     const label = shortAddressLabel(parsed.data.properties ?? {});
-    if (label) return label;
+    if (label !== null) return label;
   }
   return null;
 }
@@ -214,7 +216,7 @@ export async function reverseGeocode(
 ): Promise<string | null> {
   if (!Number.isFinite(place.lat) || !Number.isFinite(place.lng)) return null;
   const { signal } = options;
-  if (signal?.aborted) return null;
+  if (isAborted(signal)) return null;
 
   if (!(NOMINATIM_ENABLED && isPhotonResting())) {
     try {
@@ -222,7 +224,7 @@ export async function reverseGeocode(
       reportPhotonSuccess();
       return label;
     } catch (error) {
-      if (signal?.aborted || isAbortError(error)) return null;
+      if (isAborted(signal) || isAbortError(error)) return null;
       reportPhotonFailure();
     }
   }

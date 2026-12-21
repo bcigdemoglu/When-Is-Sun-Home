@@ -19,6 +19,22 @@ import { TILE_KEEP_RADIUS_M } from "@/lib/buildings/tiles";
 import { TILE_DEFAULT_HEIGHT_M } from "@/lib/buildings/vectorTiles";
 import type { BuildingCollection, BuildingFeature, LatLng } from "@/lib/types";
 
+/** A position's longitude and latitude: a GeoJSON position always has both. */
+function lngLat(position: Position): [number, number] {
+  const [lng, lat] = position;
+  if (lng === undefined || lat === undefined) {
+    throw new RangeError("A GeoJSON position needs a longitude and a latitude");
+  }
+  return [lng, lat];
+}
+
+/** `items[i]`, where the caller already keeps `i` inside the list. */
+function nth<T>(items: readonly T[], i: number): T {
+  const item = items[i];
+  if (item === undefined) throw new RangeError(`Index ${i} is outside 0..${items.length - 1}`);
+  return item;
+}
+
 /** Shadows are drawn for buildings within this distance of the pin, metres. */
 export const SHADOW_RADIUS_M = 250;
 
@@ -48,9 +64,11 @@ export function buildingsNear(
       let maxX = -Infinity;
       let minY = Infinity;
       let maxY = -Infinity;
-      for (const position of outer) {
-        const x = (position[0] - center.lng) * metersPerDegLng;
-        const y = (position[1] - center.lat) * metersPerDegLat;
+      for (const [lng, lat] of outer) {
+        // A position without both numbers has no place: it widens nothing.
+        if (lng === undefined || lat === undefined) continue;
+        const x = (lng - center.lng) * metersPerDegLng;
+        const y = (lat - center.lat) * metersPerDegLat;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -86,8 +104,7 @@ export const OWN_LAYER_PREFIX = "sun-";
  */
 export function labelAnchorId(layers: readonly { id: string; type: string }[]): string | undefined {
   let anchor: string | undefined;
-  for (let i = layers.length - 1; i >= 0; i--) {
-    const { id, type } = layers[i];
+  for (const { id, type } of [...layers].reverse()) {
     // Ours may sit on top until the anchor is known: look past them.
     if (id.startsWith(OWN_LAYER_PREFIX)) continue;
     if (type !== "symbol") break;
@@ -218,47 +235,47 @@ const MIN_MITER_DIVISOR = 0.25;
  * keeping the corners sharp. Works for either winding, closed or open rings.
  */
 export function outsetRing(ring: readonly Position[], meters: number): Position[] {
-  const unchanged = () => ring.map((position): Position => [position[0], position[1]]);
+  const unchanged = () => ring.map((position): Position => lngLat(position));
   if (ring.length < 3 || meters === 0) return unchanged();
-  const first = ring[0];
-  const last = ring[ring.length - 1];
-  const closed = first[0] === last[0] && first[1] === last[1];
+  const [firstLng, firstLat] = lngLat(nth(ring, 0));
+  const [lastLng, lastLat] = lngLat(nth(ring, ring.length - 1));
+  const closed = firstLng === lastLng && firstLat === lastLat;
   // Local metres around the first point; repeated points would have no direction.
-  const kx = METERS_PER_DEG * Math.max(1e-6, Math.cos((first[1] * Math.PI) / 180));
+  const kx = METERS_PER_DEG * Math.max(1e-6, Math.cos((firstLat * Math.PI) / 180));
   const points: [number, number][] = [];
   for (const position of closed ? ring.slice(0, -1) : ring) {
-    const x = (position[0] - first[0]) * kx;
-    const y = (position[1] - first[1]) * METERS_PER_DEG;
-    const previous = points[points.length - 1];
-    if (!previous || previous[0] !== x || previous[1] !== y) points.push([x, y]);
+    const [lng, lat] = lngLat(position);
+    const x = (lng - firstLng) * kx;
+    const y = (lat - firstLat) * METERS_PER_DEG;
+    const previous = points.at(-1);
+    if (previous?.[0] !== x || previous[1] !== y) points.push([x, y]);
   }
   const count = points.length;
   if (count < 3) return unchanged();
 
   let doubleArea = 0;
-  for (let i = 0; i < count; i++) {
-    const [x1, y1] = points[i];
-    const [x2, y2] = points[(i + 1) % count];
+  for (const [i, [x1, y1]] of points.entries()) {
+    const [x2, y2] = nth(points, (i + 1) % count);
     doubleArea += x1 * y2 - x2 * y1;
   }
   // Outside is to the right of the direction of travel on a counter-clockwise ring.
   const side = doubleArea >= 0 ? 1 : -1;
   const normals = points.map(([x1, y1], i): [number, number] => {
-    const [x2, y2] = points[(i + 1) % count];
+    const [x2, y2] = nth(points, (i + 1) % count);
     const length = Math.hypot(x2 - x1, y2 - y1);
     return [(side * (y2 - y1)) / length, (-side * (x2 - x1)) / length];
   });
 
   const moved = points.map(([x, y], i): Position => {
-    const before = normals[(i + count - 1) % count];
-    const after = normals[i];
+    const before = nth(normals, (i + count - 1) % count);
+    const after = nth(normals, i);
     // Where the two moved edges meet: along the sum of their normals.
     const divisor = Math.max(MIN_MITER_DIVISOR, 1 + before[0] * after[0] + before[1] * after[1]);
     const dx = ((before[0] + after[0]) / divisor) * meters;
     const dy = ((before[1] + after[1]) / divisor) * meters;
-    return [first[0] + (x + dx) / kx, first[1] + (y + dy) / METERS_PER_DEG];
+    return [firstLng + (x + dx) / kx, firstLat + (y + dy) / METERS_PER_DEG];
   });
-  if (closed) moved.push([moved[0][0], moved[0][1]]);
+  if (closed) moved.push(lngLat(nth(moved, 0)));
   return moved;
 }
 

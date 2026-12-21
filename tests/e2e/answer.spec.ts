@@ -12,6 +12,7 @@ import {
   test,
 } from "./fixtures";
 import { localPath, stubNativeShare } from "./pages/share";
+import { nth } from "./helpers/present";
 
 /**
  * PINNED NUMBERS — a regression guard for the whole pipeline (tile decoding,
@@ -197,7 +198,7 @@ test.describe("The answer", () => {
     const link = await share.currentLink();
     expect(new URL(link).searchParams.get("s")).toBeTruthy();
     if (isPhone) {
-      const [shared] = await share.shared();
+      const shared = nth(await share.shared(), 0);
       expect(shared.title).toBe(`This spot: ${average} h of direct sun a day`);
       expect(shared.text).toContain(`${average} h of direct sun on an average day`);
     }

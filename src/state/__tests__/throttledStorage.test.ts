@@ -6,6 +6,7 @@ import {
   flushWhenPageHides,
   type StorageLike,
 } from "../throttledStorage";
+import { isRecord } from "@/lib/guards";
 
 interface FakeStorage extends StorageLike {
   data: Map<string, string>;
@@ -24,6 +25,14 @@ function fakeStorage(initial: Record<string, string> = {}): FakeStorage {
   };
 }
 
+/** What the stores do with stored state: take what is valid, repair the rest. */
+const parseNumber = (stored: unknown): number => (typeof stored === "number" ? stored : 0);
+const parseN = (stored: unknown): { n: number } => {
+  const n = isRecord(stored) ? stored["n"] : undefined;
+  return { n: typeof n === "number" ? n : 0 };
+};
+const parseObject = (stored: unknown): object => (isRecord(stored) ? stored : {});
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -32,10 +41,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The time between each call and the one before it. */
+function gaps(times: readonly number[]): number[] {
+  const result: number[] = [];
+  let previous: number | null = null;
+  for (const time of times) {
+    if (previous !== null) result.push(time - previous);
+    previous = time;
+  }
+  return result;
+}
+
 describe("createThrottledStorage: writes", () => {
   test("a burst of 1000 setItem calls costs one write, of the latest value", () => {
     const backing = fakeStorage();
-    const storage = createThrottledStorage<{ n: number }>({ getStorage: () => backing });
+    const storage = createThrottledStorage<{ n: number }>({
+      getStorage: () => backing,
+      parse: parseN,
+    });
 
     for (let n = 0; n < 1000; n++) storage.setItem("k", { state: { n }, version: 1 });
 
@@ -60,7 +83,11 @@ describe("createThrottledStorage: writes", () => {
 
   test("a continuous stream is written at most once per interval", () => {
     const backing = fakeStorage();
-    const storage = createThrottledStorage<number>({ getStorage: () => backing, intervalMs: 500 });
+    const storage = createThrottledStorage<number>({
+      getStorage: () => backing,
+      intervalMs: 500,
+      parse: parseNumber,
+    });
     const writeTimes: number[] = [];
     backing.setItem.mockImplementation(() => void writeTimes.push(Date.now()));
 
@@ -73,14 +100,16 @@ describe("createThrottledStorage: writes", () => {
 
     expect(writeTimes.length).toBeGreaterThanOrEqual(19);
     expect(writeTimes.length).toBeLessThanOrEqual(21);
-    for (let i = 1; i < writeTimes.length; i++) {
-      expect(writeTimes[i] - writeTimes[i - 1]).toBeGreaterThanOrEqual(500);
-    }
+    for (const gap of gaps(writeTimes)) expect(gap).toBeGreaterThanOrEqual(500);
   });
 
   test("the final value always lands", () => {
     const backing = fakeStorage();
-    const storage = createThrottledStorage<number>({ getStorage: () => backing, intervalMs: 500 });
+    const storage = createThrottledStorage<number>({
+      getStorage: () => backing,
+      intervalMs: 500,
+      parse: parseNumber,
+    });
     storage.setItem("k", { state: 1 });
     vi.advanceTimersByTime(499);
     storage.setItem("k", { state: 2 });
@@ -94,7 +123,10 @@ describe("createThrottledStorage: writes", () => {
 
   test("flush() writes immediately and disarms the timer", () => {
     const backing = fakeStorage();
-    const storage = createThrottledStorage<number>({ getStorage: () => backing });
+    const storage = createThrottledStorage<number>({
+      getStorage: () => backing,
+      parse: parseNumber,
+    });
     storage.setItem("k", { state: 7 });
     storage.flush();
     expect(backing.setItem).toHaveBeenCalledTimes(1);
@@ -106,7 +138,10 @@ describe("createThrottledStorage: writes", () => {
 
   test("cancel() drops the pending value", () => {
     const backing = fakeStorage();
-    const storage = createThrottledStorage<number>({ getStorage: () => backing });
+    const storage = createThrottledStorage<number>({
+      getStorage: () => backing,
+      parse: parseNumber,
+    });
     expect(storage.cancel()).toBe(false);
     storage.setItem("k", { state: 7 });
     expect(storage.cancel()).toBe(true);
@@ -117,7 +152,10 @@ describe("createThrottledStorage: writes", () => {
 
   test("removeItem removes and forgets a pending write for that key", () => {
     const backing = fakeStorage({ k: "{}" });
-    const storage = createThrottledStorage<number>({ getStorage: () => backing });
+    const storage = createThrottledStorage<number>({
+      getStorage: () => backing,
+      parse: parseNumber,
+    });
     storage.setItem("k", { state: 7 });
     storage.removeItem("k");
     vi.advanceTimersByTime(5000);
@@ -127,7 +165,10 @@ describe("createThrottledStorage: writes", () => {
 
   test("serialisation happens at flush time, not per call", () => {
     const backing = fakeStorage();
-    const storage = createThrottledStorage<object>({ getStorage: () => backing });
+    const storage = createThrottledStorage<object>({
+      getStorage: () => backing,
+      parse: parseObject,
+    });
     const toJSON = vi.fn(() => ({ ok: true }));
     for (let i = 0; i < 100; i++) storage.setItem("k", { state: { toJSON } });
     expect(toJSON).not.toHaveBeenCalled();
@@ -139,13 +180,17 @@ describe("createThrottledStorage: writes", () => {
 describe("createThrottledStorage: failures never escape", () => {
   test("no backing storage (server render): nothing happens, no timer is started", () => {
     for (const none of [() => null, () => undefined]) {
-      const storage = createThrottledStorage<number>({ getStorage: none });
+      const storage = createThrottledStorage<number>({ getStorage: none, parse: parseNumber });
       expect(storage.getItem("k")).toBeNull();
       storage.setItem("k", { state: 1 });
       expect(storage.hasPending()).toBe(false);
       expect(vi.getTimerCount()).toBe(0);
-      expect(() => storage.removeItem("k")).not.toThrow();
-      expect(() => storage.flush()).not.toThrow();
+      expect(() => {
+        storage.removeItem("k");
+      }).not.toThrow();
+      expect(() => {
+        storage.flush();
+      }).not.toThrow();
     }
   });
 
@@ -154,10 +199,15 @@ describe("createThrottledStorage: failures never escape", () => {
       getStorage: () => {
         throw new DOMException("The operation is insecure.", "SecurityError");
       },
+      parse: parseNumber,
     });
     expect(storage.getItem("k")).toBeNull();
-    expect(() => storage.setItem("k", { state: 1 })).not.toThrow();
-    expect(() => storage.removeItem("k")).not.toThrow();
+    expect(() => {
+      storage.setItem("k", { state: 1 });
+    }).not.toThrow();
+    expect(() => {
+      storage.removeItem("k");
+    }).not.toThrow();
     expect(() => vi.advanceTimersByTime(1000)).not.toThrow();
   });
 
@@ -166,13 +216,18 @@ describe("createThrottledStorage: failures never escape", () => {
     backing.setItem.mockImplementation(() => {
       throw new DOMException("quota", "QuotaExceededError");
     });
-    const storage = createThrottledStorage<number>({ getStorage: () => backing });
+    const storage = createThrottledStorage<number>({
+      getStorage: () => backing,
+      parse: parseNumber,
+    });
     storage.setItem("k", { state: 1 });
     expect(() => vi.advanceTimersByTime(500)).not.toThrow();
     expect(backing.setItem).toHaveBeenCalledTimes(1);
     // and it keeps trying on later changes
     storage.setItem("k", { state: 2 });
-    expect(() => storage.flush()).not.toThrow();
+    expect(() => {
+      storage.flush();
+    }).not.toThrow();
     expect(backing.setItem).toHaveBeenCalledTimes(2);
   });
 
@@ -184,18 +239,28 @@ describe("createThrottledStorage: failures never escape", () => {
     backing.removeItem.mockImplementation(() => {
       throw new Error("nope");
     });
-    const storage = createThrottledStorage<number>({ getStorage: () => backing });
+    const storage = createThrottledStorage<number>({
+      getStorage: () => backing,
+      parse: parseNumber,
+    });
     expect(storage.getItem("k")).toBeNull();
-    expect(() => storage.removeItem("k")).not.toThrow();
+    expect(() => {
+      storage.removeItem("k");
+    }).not.toThrow();
   });
 
   test("values that cannot be serialised", () => {
     const backing = fakeStorage();
-    const storage = createThrottledStorage<unknown>({ getStorage: () => backing });
+    const storage = createThrottledStorage<unknown>({
+      getStorage: () => backing,
+      parse: (stored) => stored,
+    });
     const cyclic: Record<string, unknown> = {};
-    cyclic.self = cyclic;
+    cyclic["self"] = cyclic;
     storage.setItem("k", { state: cyclic });
-    expect(() => storage.flush()).not.toThrow();
+    expect(() => {
+      storage.flush();
+    }).not.toThrow();
     expect(backing.setItem).not.toHaveBeenCalled();
   });
 
@@ -211,21 +276,32 @@ describe("createThrottledStorage: failures never escape", () => {
     ["an object without state", '{"version":1}'],
   ])("corrupt content reads as 'nothing stored': %s", (_label, raw) => {
     const backing = fakeStorage(raw === undefined ? {} : { k: raw });
-    const storage = createThrottledStorage<unknown>({ getStorage: () => backing });
+    const storage = createThrottledStorage<unknown>({
+      getStorage: () => backing,
+      parse: (stored) => stored,
+    });
     expect(storage.getItem("k")).toBeNull();
   });
 
   test("reads back what it wrote; a non-numeric version is dropped", () => {
     const backing = fakeStorage();
-    const storage = createThrottledStorage<{ a: number }>({ getStorage: () => backing });
+    const parseA = (stored: unknown): { a: number } => {
+      const a = isRecord(stored) ? stored["a"] : undefined;
+      return { a: typeof a === "number" ? a : 0 };
+    };
+    const storage = createThrottledStorage<{ a: number }>({
+      getStorage: () => backing,
+      parse: parseA,
+    });
     storage.setItem("k", { state: { a: 1 }, version: 3 });
     storage.flush();
     expect(storage.getItem("k")).toEqual({ state: { a: 1 }, version: 3 });
 
     backing.data.set("k", '{"state":{"a":2},"version":"three"}');
     expect(storage.getItem("k")).toEqual({ state: { a: 2 } });
+    // What was stored is never handed on as it is: `parse` repairs it.
     backing.data.set("k", '{"state":null}');
-    expect(storage.getItem("k")).toEqual({ state: null });
+    expect(storage.getItem("k")).toEqual({ state: { a: 0 } });
   });
 });
 

@@ -3,7 +3,11 @@
 import { useSyncExternalStore } from "react";
 import { detectHour12 } from "./format";
 
-const subscribeNever = () => () => {};
+/** The locale does not change while the page is open: there is nothing to listen to. */
+function unsubscribeNothing(): void {
+  // Nothing was subscribed.
+}
+const subscribeNever = (): (() => void) => unsubscribeNothing;
 const getHour12 = () => detectHour12();
 const getServerHour12 = () => true;
 

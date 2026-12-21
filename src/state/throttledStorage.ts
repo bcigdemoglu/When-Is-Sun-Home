@@ -15,11 +15,12 @@
  * No React, no zustand runtime import; safe to load on the server.
  */
 import type { PersistStorage, StorageValue } from "zustand/middleware";
+import { isRecord } from "@/lib/guards";
 
 /** The slice of the Web Storage API this module needs. */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export interface ThrottledStorageOptions {
+export interface ThrottledStorageOptions<S> {
   /**
    * Returns the backing storage, or null/undefined when there is none. Called
    * on every access and allowed to throw (reading `window.localStorage` itself
@@ -27,7 +28,12 @@ export interface ThrottledStorageOptions {
    */
   getStorage: () => StorageLike | null | undefined;
   /** Minimum time between two writes, ms. Default 500. */
-  intervalMs?: number;
+  intervalMs?: number | undefined;
+  /**
+   * Turns whatever was stored (hand-edited, truncated, written by another
+   * build) into a valid state: what is read is never trusted as it is.
+   */
+  parse: (stored: unknown) => S;
 }
 
 export interface ThrottledStorage<S> extends PersistStorage<S, void> {
@@ -40,7 +46,9 @@ export interface ThrottledStorage<S> extends PersistStorage<S, void> {
 
 export const DEFAULT_PERSIST_INTERVAL_MS = 500;
 
-export function createThrottledStorage<S>(options: ThrottledStorageOptions): ThrottledStorage<S> {
+export function createThrottledStorage<S>(
+  options: ThrottledStorageOptions<S>,
+): ThrottledStorage<S> {
   const intervalMs = options.intervalMs ?? DEFAULT_PERSIST_INTERVAL_MS;
   let pending: { name: string; value: StorageValue<S> } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -85,11 +93,10 @@ export function createThrottledStorage<S>(options: ThrottledStorageOptions): Thr
         const raw = backing()?.getItem(name);
         if (typeof raw !== "string") return null;
         const parsed: unknown = JSON.parse(raw);
-        if (typeof parsed !== "object" || parsed === null || !("state" in parsed)) return null;
-        const { state, version } = parsed as { state: unknown; version?: unknown };
-        // `state` is untrusted from here on; the store's `merge` sanitises it.
+        if (!isRecord(parsed) || !("state" in parsed)) return null;
+        const version = parsed["version"];
         return {
-          state: state as S,
+          state: options.parse(parsed["state"]),
           ...(typeof version === "number" ? { version } : null),
         };
       } catch {
@@ -101,7 +108,7 @@ export function createThrottledStorage<S>(options: ThrottledStorageOptions): Thr
       // Without a backing store (server render) never start a timer.
       if (!backing()) return;
       pending = { name, value };
-      if (timer === null) timer = setTimeout(flush, intervalMs);
+      timer ??= setTimeout(flush, intervalMs);
     },
 
     removeItem(name) {
@@ -126,7 +133,9 @@ export function createThrottledStorage<S>(options: ThrottledStorageOptions): Thr
  * the listeners.
  */
 export function flushWhenPageHides(flush: () => void, win: Window = window): () => void {
-  const onPageHide = () => flush();
+  const onPageHide = () => {
+    flush();
+  };
   const onVisibilityChange = () => {
     if (win.document.visibilityState === "hidden") flush();
   };

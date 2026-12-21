@@ -15,7 +15,7 @@ export function unsaveWithUndo(entry: PlaceEntry): void {
       const places = usePlaces.getState();
       const restored = places.save(entry.place, entry.observer, entry.summary, entry.label);
       if (restored.savedAt === null) return;
-      if (entry.note) places.setNote(entry.id, entry.note);
+      if (entry.note !== undefined && entry.note !== "") places.setNote(entry.id, entry.note);
       places.reorder(order);
     },
   });

@@ -53,6 +53,7 @@ import {
   type TileRef,
 } from "../src/lib/buildings/vectorTiles";
 import type { BuildingCollection } from "../src/lib/types";
+import { isRecord } from "../src/lib/guards";
 
 const DEFAULT_PIN = { lat: 37.7912, lng: -122.4301 };
 const DEFAULT_RAW_OUTPUT = "tests/fixtures/pacific-heights.overpass.json";
@@ -97,7 +98,8 @@ async function fetchRaw(area: FetchArea, output: string): Promise<void> {
   const query = buildOverpassQuery(area.center, area.radiusM);
   console.log(query);
   const json = await fetchOverpassJson(query, { fetchImpl: identifiedFetch, timeoutMs: 60_000 });
-  const elementCount = (json as { elements: unknown[] }).elements.length;
+  const elements = isRecord(json) ? json["elements"] : undefined;
+  const elementCount = Array.isArray(elements) ? elements.length : 0;
   await save(output, json);
   console.log(
     `Wrote ${elementCount} elements (${summary(parseOverpassResponse(json))}) to ${output}`,
@@ -112,7 +114,7 @@ function readVarint(bytes: Uint8Array, at: number): [value: number, next: number
     if (byte === undefined) throw new Error("Truncated tile");
     value += (byte & 0x7f) * 2 ** shift;
     shift += 7;
-    if (!(byte & 0x80)) return [value, i + 1];
+    if ((byte & 0x80) === 0) return [value, i + 1];
   }
 }
 
@@ -160,7 +162,9 @@ async function fetchTiles(area: FetchArea): Promise<void> {
 
   const tileJsonBytes = await get(OPENFREEMAP_TILEJSON_URL);
   const template = templateFromTileJson(JSON.parse(new TextDecoder().decode(tileJsonBytes)));
-  if (!template) throw new Error("The TileJSON has no usable tile template");
+  if (template === null || template === "") {
+    throw new Error("The TileJSON has no usable tile template");
+  }
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, "planet.json"), tileJsonBytes);
   console.log(`TileJSON → ${template}`);
@@ -199,8 +203,8 @@ async function fetchVia(origin: string, area: FetchArea, output: string): Promis
   const url = buildingsApiUrl(area.key, new URL(origin).origin);
   console.log(`GET ${url}`);
   const headers: Record<string, string> = { "User-Agent": USER_AGENT };
-  const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  if (bypass) headers["x-vercel-protection-bypass"] = bypass;
+  const bypass = process.env["VERCEL_AUTOMATION_BYPASS_SECRET"];
+  if (bypass !== undefined && bypass !== "") headers["x-vercel-protection-bypass"] = bypass;
 
   const started = Date.now();
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(40_000) });
@@ -233,13 +237,15 @@ async function main(): Promise<void> {
   const viaIndex = args.indexOf("--via");
   if (viaIndex !== -1) {
     via = args[viaIndex + 1];
-    if (!via || !/^https?:\/\//.test(via)) throw new Error(USAGE);
+    if (via === undefined || !/^https?:\/\//.test(via)) throw new Error(USAGE);
     args.splice(viaIndex, 2);
   }
   const overpassIndex = args.indexOf("--overpass");
   const overpass = overpassIndex !== -1;
   if (overpass) args.splice(overpassIndex, 1);
-  if ((via && overpass) || args.some((arg) => arg.startsWith("--"))) throw new Error(USAGE);
+  if ((via !== undefined && overpass) || args.some((arg) => arg.startsWith("--"))) {
+    throw new Error(USAGE);
+  }
 
   const [latArg, lngArg, outputArg] = args;
   const pin = {
@@ -251,7 +257,7 @@ async function main(): Promise<void> {
   const area = fetchAreaFor(pin);
   console.log(`Pin ${pin.lat}, ${pin.lng} → area ${area.key} (radius ${area.radiusM} m)`);
 
-  if (via) {
+  if (via !== undefined) {
     await fetchVia(via, area, path.resolve(process.cwd(), outputArg ?? DEFAULT_VIA_OUTPUT));
   } else if (overpass) {
     await fetchRaw(area, path.resolve(process.cwd(), outputArg ?? DEFAULT_RAW_OUTPUT));

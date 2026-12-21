@@ -29,6 +29,23 @@ import {
 import { labelAnchorId } from "./mapData";
 import { PLACE_PITCH } from "./pinMove";
 
+/** The address a fetch was asked for. */
+function addressOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+/** Nothing is waiting to be released yet. */
+function nothingYet(): void {
+  // The first request has not started.
+}
+
+/** The value the test's own setup guarantees is there (fails the test otherwise). */
+function defined<T>(value: T | null | undefined): T {
+  if (value === undefined || value === null) throw new Error("Expected a value");
+  return value;
+}
+
 const SAN_FRANCISCO = { lat: 37.7912, lng: -122.4301 };
 const ISTANBUL = { lat: 41.0082, lng: 28.9784 };
 
@@ -141,14 +158,14 @@ describe("cameraPitch", () => {
 
 describe("the imagery sources", () => {
   /** Where the detail is really fetched from (MapLibre asks under our own scheme). */
-  const detailTemplate = imageryRequestUrl(IMAGERY_DETAIL.tiles[0]);
+  const detailTemplate = imageryRequestUrl(defined(IMAGERY_DETAIL.tiles[0]));
   const templates = [...IMAGERY_BASE.tiles, detailTemplate];
 
   it("are the two public USGS services and nothing else", () => {
     expect(IMAGERY_BASE.tiles).toHaveLength(1);
     expect(IMAGERY_DETAIL.tiles).toHaveLength(1);
-    expect(new URL(IMAGERY_BASE.tiles[0]).origin).toBe("https://basemap.nationalmap.gov");
-    expect(IMAGERY_DETAIL.tiles[0].startsWith(`${IMAGERY_DETAIL_PROTOCOL}://`)).toBe(true);
+    expect(new URL(defined(IMAGERY_BASE.tiles[0])).origin).toBe("https://basemap.nationalmap.gov");
+    expect(defined(IMAGERY_DETAIL.tiles[0]).startsWith(`${IMAGERY_DETAIL_PROTOCOL}://`)).toBe(true);
     expect(new URL(detailTemplate).origin).toBe("https://imagery.nationalmap.gov");
   });
 
@@ -159,7 +176,7 @@ describe("the imagery sources", () => {
       expect(url.username).toBe("");
       expect(url.password).toBe("");
     }
-    expect([...new URL(IMAGERY_BASE.tiles[0]).searchParams.keys()]).toEqual([]);
+    expect([...new URL(defined(IMAGERY_BASE.tiles[0])).searchParams.keys()]).toEqual([]);
     expect([...new URL(detailTemplate).searchParams.keys()]).toEqual([
       "bbox",
       "bboxSR",
@@ -171,7 +188,7 @@ describe("the imagery sources", () => {
   });
 
   it("the base is ordinary map tiles (row before column), down to zoom 16", () => {
-    expect(IMAGERY_BASE.tiles[0]).toMatch(
+    expect(defined(IMAGERY_BASE.tiles[0])).toMatch(
       /\/USGSImageryOnly\/MapServer\/tile\/\{z\}\/\{y\}\/\{x\}$/,
     );
     expect(IMAGERY_BASE.tileSize).toBe(256);
@@ -181,7 +198,7 @@ describe("the imagery sources", () => {
   it("the detail is asked for by the bounds of a web-mercator tile, 512 px, transparent where empty", () => {
     const url = new URL(detailTemplate);
     expect(url.pathname).toBe("/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage");
-    expect(IMAGERY_DETAIL.tiles[0]).toContain("bbox={bbox-epsg-3857}");
+    expect(defined(IMAGERY_DETAIL.tiles[0])).toContain("bbox={bbox-epsg-3857}");
     expect(url.searchParams.get("bboxSR")).toBe("3857");
     expect(url.searchParams.get("imageSR")).toBe("3857");
     expect(url.searchParams.get("size")).toBe("512,512");
@@ -225,19 +242,22 @@ describe("loading a detail picture", () => {
   /** Waits that take no time, and are written down. */
   function instantPauses() {
     const waits: number[] = [];
-    const pause = vi.fn(async (ms: number) => void waits.push(ms));
+    const pause = vi.fn((ms: number) => {
+      waits.push(ms);
+      return Promise.resolve();
+    });
     return { waits, pause };
   }
 
   it("is fetched from the real address, over https", async () => {
     expect(imageryRequestUrl(ASKED)).toBe(FETCHED);
     expect(imageryRequestUrl(FETCHED)).toBe(FETCHED);
-    const fetchImpl = vi.fn<typeof fetch>(async () => picture());
+    const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(picture()));
     const { pause } = instantPauses();
     const { data } = await loadImageryDetail(ASKED, { fetchImpl, pause });
     expect([...new Uint8Array(data)]).toEqual([1, 2, 3]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(fetchImpl.mock.calls[0][0]).toBe(FETCHED);
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(FETCHED);
     expect(pause).not.toHaveBeenCalled();
   });
 
@@ -255,7 +275,9 @@ describe("loading a detail picture", () => {
   });
 
   it("is given up after the last try, with the reason", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("bad gateway", { status: 502 }));
+    const fetchImpl = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("bad gateway", { status: 502 })),
+    );
     const { waits, pause } = instantPauses();
     await expect(loadImageryDetail(ASKED, { fetchImpl, pause })).rejects.toThrow(/HTTP 502/);
     expect(fetchImpl).toHaveBeenCalledTimes(IMAGERY_RETRY_WAITS_MS.length + 1);
@@ -264,9 +286,9 @@ describe("loading a detail picture", () => {
 
   it("stops at once when the tile is no longer wanted", async () => {
     const controller = new AbortController();
-    const fetchImpl = vi.fn<typeof fetch>(async () => {
+    const fetchImpl = vi.fn<typeof fetch>(() => {
       controller.abort();
-      throw new DOMException("The operation was aborted.", "AbortError");
+      return Promise.reject(new DOMException("The operation was aborted.", "AbortError"));
     });
     const { pause } = instantPauses();
     await expect(
@@ -280,10 +302,12 @@ describe("loading a detail picture", () => {
     vi.useFakeTimers();
     try {
       const controller = new AbortController();
-      const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 504 }));
+      const fetchImpl = vi.fn<typeof fetch>(() =>
+        Promise.resolve(new Response(null, { status: 504 })),
+      );
       const loading = loadImageryDetail(ASKED, { fetchImpl, signal: controller.signal });
       const outcome = expect(loading).rejects.toMatchObject({ name: "AbortError" });
-      await vi.advanceTimersByTimeAsync(IMAGERY_RETRY_WAITS_MS[0] / 2);
+      await vi.advanceTimersByTimeAsync(defined(IMAGERY_RETRY_WAITS_MS[0]) / 2);
       controller.abort();
       await outcome;
       await vi.advanceTimersByTimeAsync(60_000);
@@ -303,7 +327,7 @@ describe("loading a detail picture", () => {
 
 // ─── Regional photos ───────────────────────────────────────────────────────
 
-const PORTLAND = REGIONAL_IMAGERY.find((region) => region.id === "portland")!;
+const PORTLAND = defined(REGIONAL_IMAGERY.find((region) => region.id === "portland"));
 /** 2124 NE 36th Ave, Portland: the house this was built for. */
 const NE_36TH_AVE = { lat: 45.5385, lng: -122.6265 };
 const BEAVERTON = { lat: 45.4871, lng: -122.8037 };
@@ -317,7 +341,7 @@ describe("the regional photo sources", () => {
     expect(REGIONAL_IMAGERY.map((region) => region.id).sort()).toEqual(Object.keys(hosts).sort());
     for (const region of REGIONAL_IMAGERY) {
       expect(region.tiles).toHaveLength(1);
-      const [template] = region.tiles;
+      const template = defined(region.tiles[0]);
       expect(template.startsWith(`${IMAGERY_REGIONAL_PROTOCOL}://`), region.id).toBe(true);
       const url = new URL(imageryRequestUrl(template));
       expect(url.protocol).toBe("https:");
@@ -358,7 +382,7 @@ describe("the regional photo sources", () => {
   });
 
   it("Portland: the city's summer 2025 flight, down to zoom 21", () => {
-    expect(imageryRequestUrl(PORTLAND.tiles[0])).toBe(
+    expect(imageryRequestUrl(defined(PORTLAND.tiles[0]))).toBe(
       "https://www.portlandmaps.com/arcgis/rest/services/Public/Aerial_Photos_Summer_2025/MapServer/tile/{z}/{y}/{x}",
     );
     expect(PORTLAND.maxzoom).toBe(21);
@@ -492,20 +516,28 @@ describe("loading a region's photo", () => {
   const picture = () => new Response(new Uint8Array([9, 8, 7]));
   const noWaiting = () => {
     const waits: number[] = [];
-    return { waits, pause: vi.fn(async (ms: number) => void waits.push(ms)) };
+    return {
+      waits,
+      pause: vi.fn((ms: number) => {
+        waits.push(ms);
+        return Promise.resolve();
+      }),
+    };
   };
   /** Each test its own queue: nothing waits behind another test's pictures. */
   const turn = () => createLimiter(REGIONAL_PARALLEL_REQUESTS);
 
   it("is fetched from the real address, over https", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => picture());
+    const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(picture()));
     const { data } = await loadRegionalImagery(ASKED, { fetchImpl, turn: turn(), ...noWaiting() });
     expect([...new Uint8Array(data)]).toEqual([9, 8, 7]);
-    expect(fetchImpl.mock.calls[0][0]).toBe(FETCHED);
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(FETCHED);
   });
 
   it("where the region has no photo, that is the answer: no second try, and MapLibre is told '404'", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("Not Found", { status: 404 }));
+    const fetchImpl = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("Not Found", { status: 404 })),
+    );
     const { pause } = noWaiting();
     const loading = loadRegionalImagery(ASKED, { fetchImpl, pause, turn: turn() });
     await expect(loading).rejects.toBeInstanceOf(NoSuchPictureError);
@@ -527,7 +559,9 @@ describe("loading a region's photo", () => {
   });
 
   it("is given up when every try failed", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("busy", { status: 503 }));
+    const fetchImpl = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("busy", { status: 503 })),
+    );
     const { waits, pause } = noWaiting();
     await expect(loadRegionalImagery(ASKED, { fetchImpl, pause, turn: turn() })).rejects.toThrow(
       /HTTP 503/,
@@ -557,14 +591,16 @@ describe("loading a region's photo", () => {
     const all = [0, 1, 2, 3, 4].map((i) =>
       loadRegionalImagery(`${ASKED}${i}`, { fetchImpl, turn: queue }).then(() => started.push(i)),
     );
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(limit));
+    await vi.waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalledTimes(limit);
+    });
     while (finish.length > 0) {
-      finish.shift()!();
+      defined(finish.shift())();
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     await Promise.all(all);
     expect(most).toBe(limit);
-    expect(fetchImpl.mock.calls.map(([url]) => String(url).slice(-1))).toEqual([
+    expect(fetchImpl.mock.calls.map(([url]) => addressOf(url).slice(-1))).toEqual([
       "0",
       "1",
       "2",
@@ -576,9 +612,15 @@ describe("loading a region's photo", () => {
 
   it("a tile no longer wanted leaves the queue without ever being asked for", async () => {
     const queue = createLimiter(1);
-    let release = () => {};
+    let release: () => void = nothingYet;
     const fetchImpl = vi.fn<typeof fetch>(
-      () => new Promise<Response>((resolve) => (release = () => resolve(picture()))),
+      () =>
+        new Promise<Response>(
+          (resolve) =>
+            (release = () => {
+              resolve(picture());
+            }),
+        ),
     );
     const first = loadRegionalImagery(`${ASKED}0`, { fetchImpl, turn: queue });
     const controller = new AbortController();
@@ -593,10 +635,12 @@ describe("loading a region's photo", () => {
     await dropped;
     release();
     await first;
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
     release();
     await third;
-    expect(fetchImpl.mock.calls.map(([url]) => String(url).slice(-1))).toEqual(["0", "2"]);
+    expect(fetchImpl.mock.calls.map(([url]) => addressOf(url).slice(-1))).toEqual(["0", "2"]);
     // Already aborted on arrival: not even queued.
     await expect(
       loadRegionalImagery(ASKED, { fetchImpl, turn: queue, signal: controller.signal }),

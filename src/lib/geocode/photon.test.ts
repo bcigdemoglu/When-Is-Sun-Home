@@ -26,7 +26,24 @@ function captured(name: string): string {
 }
 
 function fetchReturning(body: string, init: ResponseInit = {}) {
-  return vi.fn<typeof fetch>(async () => new Response(body, { status: 200, ...init }));
+  return vi.fn<typeof fetch>(() => Promise.resolve(new Response(body, { status: 200, ...init })));
+}
+
+/** The value, which the test needs to be there: fails the test when it is not. */
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`Expected ${what}`);
+  return value;
+}
+
+/** The address a mocked `fetch` was asked for, whichever form it came in. */
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+/** The executor of a promise that never settles: a request that never answers. */
+function neverSettle(): void {
+  // Deliberately calls neither resolve nor reject.
 }
 
 function feature(properties: Record<string, unknown>, coordinates: unknown = [13.4, 52.5]) {
@@ -106,15 +123,15 @@ describe("searchPlaces", () => {
   test("requests Photon with the query, a limit and English labels", async () => {
     const fetchImpl = fetchReturning(collectionOf());
     await searchPlaces("  2140 Pacific Ave & Co  ", { fetchImpl });
-    const [input, init] = fetchImpl.mock.calls[0];
-    const url = new URL(input as string);
+    const [input, init] = must(fetchImpl.mock.calls[0], "a fetch call");
+    const url = new URL(requestUrl(input));
     expect(url.origin + url.pathname).toBe("https://photon.komoot.io/api/");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       q: "2140 Pacific Ave & Co",
       limit: "6",
       lang: "en",
     });
-    expect(input).toContain("q=2140+Pacific+Ave+%26+Co");
+    expect(requestUrl(input)).toContain("q=2140+Pacific+Ave+%26+Co");
     // A plain GET with no custom headers (no forbidden User-Agent, no preflight).
     // Nothing but a signal (for the deadline): no headers, so it stays a CORS "simple request".
     expect(Object.keys(init ?? {})).toEqual(["signal"]);
@@ -130,8 +147,8 @@ describe("searchPlaces", () => {
       bias: { lat: 37.8, lng: -122.4 },
       signal: controller.signal,
     });
-    const [input, init] = fetchImpl.mock.calls[0];
-    const params = new URL(input as string).searchParams;
+    const [input, init] = must(fetchImpl.mock.calls[0], "a fetch call");
+    const params = new URL(requestUrl(input)).searchParams;
     expect(params.get("limit")).toBe("3");
     expect(params.get("lat")).toBe("37.8");
     expect(params.get("lon")).toBe("-122.4");
@@ -145,9 +162,9 @@ describe("searchPlaces", () => {
       (_input, init) =>
         new Promise<Response>((_resolve, reject) => {
           requestSignal = init?.signal ?? undefined;
-          requestSignal?.addEventListener("abort", () =>
-            reject(new DOMException("Aborted", "AbortError")),
-          );
+          requestSignal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
         }),
     );
     const pending = searchPlaces("pacific", { fetchImpl });
@@ -162,13 +179,13 @@ describe("searchPlaces", () => {
     const fetchImpl = vi.fn<typeof fetch>(
       (_input, init) =>
         new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () =>
-            reject(new DOMException("Aborted", "AbortError")),
-          );
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
         }),
     );
     const pending = searchPlaces("pacific", { fetchImpl, signal: controller.signal });
-    const requestSignal = fetchImpl.mock.calls[0][1]?.signal;
+    const requestSignal = must(fetchImpl.mock.calls[0], "a fetch call")[1]?.signal;
     expect(requestSignal?.aborted).toBe(false);
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
@@ -222,8 +239,8 @@ describe("searchPlaces", () => {
       fetchImpl: fetchReturning(captured("photon-search-duplicates.json")),
     });
     expect(suggestions.map((s) => s.id)).toEqual(["W847908673", "W742353543"]);
-    expect(suggestions[0].label).toBe("San Francisco RV Resort");
-    expect(suggestions[0].detail).toBe("700 Palmetto Ave, Pacifica, California, United States");
+    expect(suggestions[0]?.label).toBe("San Francisco RV Resort");
+    expect(suggestions[0]?.detail).toBe("700 Palmetto Ave, Pacifica, California, United States");
   });
 
   test("places without an address: cities", async () => {
@@ -366,14 +383,12 @@ describe("searchPlaces", () => {
   });
 
   test("network errors and aborts propagate", async () => {
-    const offline = vi.fn<typeof fetch>(async () => {
-      throw new TypeError("Failed to fetch");
-    });
+    const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch")));
     await expect(searchPlaces("berlin", { fetchImpl: offline })).rejects.toThrow("Failed to fetch");
 
-    const aborting = vi.fn<typeof fetch>(async () => {
-      throw new DOMException("Aborted", "AbortError");
-    });
+    const aborting = vi.fn<typeof fetch>(() =>
+      Promise.reject(new DOMException("Aborted", "AbortError")),
+    );
     await expect(searchPlaces("berlin", { fetchImpl: aborting })).rejects.toMatchObject({
       name: "AbortError",
     });
@@ -401,8 +416,8 @@ describe("reverseGeocode", () => {
     );
     expect(label).toBe("2200 Sacramento Street, San Francisco");
 
-    const [input, init] = fetchImpl.mock.calls[0];
-    const url = new URL(input as string);
+    const [input, init] = must(fetchImpl.mock.calls[0], "a fetch call");
+    const url = new URL(requestUrl(input));
     expect(url.origin + url.pathname).toBe("https://photon.komoot.io/reverse");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       lat: "37.7906",
@@ -423,7 +438,7 @@ describe("reverseGeocode", () => {
     ] as const) {
       fetchImpl.mockClear();
       await reverseGeocode(place, { fetchImpl });
-      const sent = String(fetchImpl.mock.calls[0][0]);
+      const sent = requestUrl(must(fetchImpl.mock.calls[0], "a fetch call")[0]);
       const params = new URL(sent).searchParams;
       expect(params.get("lat")).toBe(lat);
       expect(params.get("lon")).toBe(lon);
@@ -468,12 +483,8 @@ describe("reverseGeocode", () => {
       fetchReturning("server error", { status: 500 }),
       fetchReturning("not json"),
       fetchReturning('{"unexpected":true}'),
-      vi.fn<typeof fetch>(async () => {
-        throw new TypeError("Failed to fetch");
-      }),
-      vi.fn<typeof fetch>(async () => {
-        throw new DOMException("Aborted", "AbortError");
-      }),
+      vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch"))),
+      vi.fn<typeof fetch>(() => Promise.reject(new DOMException("Aborted", "AbortError"))),
     ];
     for (const fetchImpl of failures) {
       resetPhotonHealth();
@@ -503,7 +514,7 @@ describe("reverseGeocode — the second path", () => {
   }) {
     const asked: string[] = [];
     const fetchImpl = vi.fn<typeof fetch>(async (input) => {
-      const host = new URL(input as string).hostname;
+      const host = new URL(requestUrl(input)).hostname;
       asked.push(host);
       if (host === "photon.komoot.io") return handlers.photon();
       if (host === "nominatim.openstreetmap.org" && handlers.nominatim) return handlers.nominatim();
@@ -511,10 +522,10 @@ describe("reverseGeocode — the second path", () => {
     });
     return { fetchImpl, asked };
   }
-  const ok = (body: string) => async () => new Response(body);
-  const status = (code: number) => async () => new Response("no", { status: code });
-  const networkError = async (): Promise<Response> => {
-    throw new TypeError("Failed to fetch");
+  const ok = (body: string) => () => Promise.resolve(new Response(body));
+  const status = (code: number) => () => Promise.resolve(new Response("no", { status: code }));
+  const networkError = (): Promise<Response> => {
+    return Promise.reject(new TypeError("Failed to fetch"));
   };
 
   test.each([
@@ -527,7 +538,8 @@ describe("reverseGeocode — the second path", () => {
     const { fetchImpl, asked } = hosts({ photon, nominatim: ok(NOMINATIM_REVERSE) });
     expect(await reverseGeocode(PLACE, { fetchImpl })).toBe("2698 Pacific Avenue, San Francisco");
     expect(asked).toEqual(["photon.komoot.io", "nominatim.openstreetmap.org"]);
-    const params = new URL(fetchImpl.mock.calls[1][0] as string).searchParams;
+    const params = new URL(requestUrl(must(fetchImpl.mock.calls[1], "a second fetch call")[0]))
+      .searchParams;
     // The same rounding as for Photon: about 11 m, never the exact pin.
     expect(params.get("lat")).toBe("37.7930");
     expect(params.get("lon")).toBe("-122.4394");
@@ -537,7 +549,7 @@ describe("reverseGeocode — the second path", () => {
   test("a Photon that does not answer in time counts as failed", async () => {
     vi.useFakeTimers();
     const { fetchImpl, asked } = hosts({
-      photon: () => new Promise<Response>(() => {}),
+      photon: () => new Promise<Response>(neverSettle),
       nominatim: ok(NOMINATIM_REVERSE),
     });
     const pending = reverseGeocode(PLACE, { fetchImpl });
@@ -568,9 +580,9 @@ describe("reverseGeocode — the second path", () => {
     const { fetchImpl, asked } = hosts({
       photon: () =>
         new Promise<Response>((_resolve, reject) => {
-          controller.signal.addEventListener("abort", () =>
-            reject(new DOMException("Aborted", "AbortError")),
-          );
+          controller.signal.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
         }),
       nominatim: ok(NOMINATIM_REVERSE),
     });
@@ -592,13 +604,15 @@ describe("reverseGeocode — the second path", () => {
       photon: networkError,
       nominatim: () =>
         new Promise<Response>((_resolve, reject) => {
-          controller.signal.addEventListener("abort", () =>
-            reject(new DOMException("Aborted", "AbortError")),
-          );
+          controller.signal.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
         }),
     });
     const pending = reverseGeocode(PLACE, { fetchImpl, signal: controller.signal });
-    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    await vi.waitFor(() => {
+      expect(asked).toHaveLength(2);
+    });
     controller.abort();
     expect(await pending).toBeNull();
   });

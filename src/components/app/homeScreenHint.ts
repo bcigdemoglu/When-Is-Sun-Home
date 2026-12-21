@@ -42,7 +42,7 @@ interface NavigatorFacts {
 /** iPads introduce themselves as iPads, or (by default) as a Mac with a touch screen. */
 export function iosDevice(nav: NavigatorFacts): "iPhone" | "iPad" {
   const ua = nav.userAgent ?? "";
-  if (/iPad/.test(ua)) return "iPad";
+  if (ua.includes("iPad")) return "iPad";
   if (!/iPhone|iPod/.test(ua) && nav.platform === "MacIntel" && (nav.maxTouchPoints ?? 0) > 1)
     return "iPad";
   return "iPhone";
@@ -83,7 +83,7 @@ function readDismissed(): boolean {
  */
 export function homeScreenHintSnapshot(): "" | "iPhone" | "iPad" {
   if (typeof window === "undefined" || typeof navigator === "undefined") return "";
-  const nav = navigator as Navigator & { standalone?: boolean };
+  const nav = navigator;
   if (detectLocationPlatform(nav) !== "ios-safari") return "";
   const media =
     typeof window.matchMedia === "function" ? window.matchMedia.bind(window) : undefined;

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { buildingsApiUrl, parseBuildingCollection } from "@/lib/buildings/api";
 import {
   OVERPASS_ENDPOINTS,
@@ -40,14 +41,40 @@ function overpassBody(count: number, extra: Record<string, unknown> = {}): strin
 }
 
 type Upstream = (input: string, init?: RequestInit) => Response | Promise<Response>;
+
+/** The value, which the test needs to be there: fails the test when it is not. */
+function present<T>(value: T | null | undefined, what: string): T {
+  if (value === undefined || value === null) throw new Error(`Expected ${what}`);
+  return value;
+}
+
+/** The address a mocked `fetch` was asked for, whichever form it came in. */
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+/** The Overpass query in a request's form body. */
+function sentQuery(init: RequestInit | undefined): string | null {
+  const body = init?.body;
+  if (!(body instanceof URLSearchParams)) throw new Error("Expected a form body");
+  return body.get("data");
+}
+
+/** An error answer: exactly an error kind and a message. */
+const errorBodySchema = z.object({ error: z.string(), message: z.string() }).strict();
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 
 /** Script the Overpass servers: one answer per request, in order. The last one repeats. */
 function upstream(...answers: Upstream[]) {
   let call = 0;
-  fetchMock.mockImplementation(async (input, init) =>
-    answers[Math.min(call++, answers.length - 1)](String(input), init),
-  );
+  fetchMock.mockImplementation((input, init) => {
+    const next = present(answers[Math.min(call++, answers.length - 1)], "a scripted answer");
+    // Like an async function: an answer that throws rejects.
+    return new Promise<Response>((resolve) => {
+      resolve(next(requestUrl(input), init));
+    });
+  });
 }
 
 const answer =
@@ -59,9 +86,9 @@ const offline: Upstream = () => {
 };
 const hang: Upstream = (_input, init) =>
   new Promise<Response>((_, reject) => {
-    init?.signal?.addEventListener("abort", () =>
-      reject(new DOMException("The operation was aborted.", "AbortError")),
-    );
+    init?.signal?.addEventListener("abort", () => {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    });
   });
 
 function get(query: string, init?: RequestInit): Promise<Response> {
@@ -116,10 +143,10 @@ describe("GET /api/buildings: success", () => {
   test("asks Overpass for exactly that area, identifying itself", async () => {
     await get(forArea());
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = present(fetchMock.mock.calls[0], "a request");
     expect(url).toBe(OVERPASS_ENDPOINTS[0]);
     expect(init?.method).toBe("POST");
-    expect((init?.body as URLSearchParams).get("data")).toBe(buildOverpassQuery(AREA.center, 500));
+    expect(sentQuery(init)).toBe(buildOverpassQuery(AREA.center, 500));
 
     const headers = new Headers(init?.headers);
     expect(headers.get("user-agent")).toBe(
@@ -150,7 +177,7 @@ describe("GET /api/buildings: success", () => {
     const pin = { lat: 51.50735, lng: -0.12776 };
     const area = fetchAreaFor(pin);
     await get(forArea(area.key));
-    const query = (fetchMock.mock.calls[0][1]?.body as URLSearchParams).get("data");
+    const query = sentQuery(present(fetchMock.mock.calls[0], "a request")[1]);
     expect(query).toBe(buildOverpassQuery(area.center, area.radiusM));
   });
 
@@ -242,8 +269,8 @@ describe("GET /api/buildings: invalid requests", () => {
     expect(response.status).toBe(400);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    const body = await response.json();
-    expect(body).toEqual({ error: "bad-area", message: expect.any(String) });
+    const body = errorBodySchema.parse(await response.json());
+    expect(body.error).toBe("bad-area");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -259,7 +286,7 @@ describe("GET /api/buildings: Overpass failures", () => {
     // Never cached by browsers, and by shared caches for half a minute only.
     expect(response.headers.get("cache-control")).toBe(CACHE_FAILED);
     expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    const body = (await response.json()) as { error: string; message: string };
+    const body = errorBodySchema.parse(await response.json());
     expect(Object.keys(body).sort()).toEqual(["error", "message"]);
     expect(body.error).toBe(kind);
     expect(body.message.length).toBeGreaterThan(5);
@@ -295,7 +322,10 @@ describe("GET /api/buildings: Overpass failures", () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([...OVERPASS_ENDPOINTS]);
     expect(response.headers.get("x-buildings-source")).toBe("overpass.private.coffee");
     // One entry per server asked: host=kind[/status]/duration.
-    const attempts = response.headers.get("x-buildings-attempts")!.split(", ");
+    const attempts = present(
+      response.headers.get("x-buildings-attempts"),
+      "the attempts header",
+    ).split(", ");
     expect(attempts).toHaveLength(OVERPASS_ENDPOINTS.length);
     expect(attempts[0]).toMatch(/^overpass-api\.de=[a-z-]+(\/\d+)?\/\d+ms$/);
     expect(attempts[1]).toMatch(/^overpass\.private\.coffee=[a-z-]+(\/\d+)?\/\d+ms$/);
@@ -341,13 +371,13 @@ describe("GET /api/buildings: Overpass failures", () => {
     await vi.advanceTimersByTimeAsync(9_999);
     expect(response).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
-    expect(response).toBeDefined();
-    await expectError(response!, 504, "timeout");
+    const answered = present(response, "a response");
+    await expectError(answered, 504, "timeout");
     expect(fetchMock).toHaveBeenCalledTimes(2);
     for (const [, init] of fetchMock.mock.calls) {
-      expect((init?.signal as AbortSignal).aborted).toBe(true);
+      expect(present(init?.signal, "a signal").aborted).toBe(true);
     }
-    expect(response!.headers.get("x-buildings-attempts")).toBe(
+    expect(answered.headers.get("x-buildings-attempts")).toBe(
       "overpass-api.de=timeout/10000ms, overpass.private.coffee=timeout/10000ms",
     );
     expect(vi.getTimerCount()).toBe(0);
@@ -358,8 +388,8 @@ describe("GET /api/buildings: Overpass failures", () => {
     let response: Response | undefined;
     const request = new Request(`${ORIGIN}/api/buildings${forArea()}`);
     void handleBuildingsRequest(request, {
-      fetchImpl: vi.fn<typeof fetch>(
-        (input, init) => hang(String(input), init) as Promise<Response>,
+      fetchImpl: vi.fn<typeof fetch>((input, init) =>
+        Promise.resolve(hang(requestUrl(input), init)),
       ),
       endpoints: ["https://a.test/i", "https://b.test/i", "https://c.test/i", "https://d.test/i"],
     }).then((r) => (response = r));
@@ -368,7 +398,7 @@ describe("GET /api/buildings: Overpass failures", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(response?.status).toBe(504);
     // 10 s, 10 s, then the 5 s that are left; the fourth server is not asked.
-    expect(response!.headers.get("x-buildings-attempts")).toBe(
+    expect(response?.headers.get("x-buildings-attempts")).toBe(
       "a.test=timeout/10000ms, b.test=timeout/10000ms, c.test=timeout/5000ms",
     );
   });
@@ -387,7 +417,9 @@ describe("GET /api/buildings: Overpass failures", () => {
     upstream(hang);
     const controller = new AbortController();
     const pending = get(forArea(), { signal: controller.signal });
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
     controller.abort();
     const response = await pending;
     expect(response.status).toBe(504);
@@ -409,7 +441,7 @@ describe("GET /api/buildings: a burst of requests while Overpass is down", () =>
     expect(first.headers.get("cache-control")).toBe(CACHE_FAILED);
     expect(first.headers.has("x-buildings-replayed")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    const firstBody = await first.json();
+    const firstBody: unknown = await first.json();
 
     vi.setSystemTime(Date.now() + 29_000);
     for (let i = 0; i < 5; i++) {

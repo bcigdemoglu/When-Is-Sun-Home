@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type JSX } from "react";
 import {
   CrosshairIcon,
   LocateIcon,
@@ -47,7 +47,7 @@ interface MapControlsProps {
  * commands through `useMapUi`, so they work the same whether the map has
  * loaded yet or not.
  */
-export function MapControls({ variant, hasPlace, className = "" }: MapControlsProps) {
+export function MapControls({ variant, hasPlace, className = "" }: MapControlsProps): JSX.Element {
   const ready = useMapUi((state) => state.ready);
   const tilted = useMapUi((state) => state.tilted);
   const bearing = useMapUi((state) => state.bearing);
@@ -59,11 +59,11 @@ export function MapControls({ variant, hasPlace, className = "" }: MapControlsPr
   const toggleSatellite = () => {
     const { setSatellite } = useMapUi.getState();
     if (imagery) setSatellite(false);
-    else if (place && hasAerialPhotos(place)) setSatellite(true);
+    else if (place !== null && hasAerialPhotos(place)) setSatellite(true);
     else showToast(NO_AERIAL_PHOTOS_MESSAGE);
   };
 
-  const { state, locate } = useGeolocation(
+  const geolocation = useGeolocation(
     (spot, accuracyM) => {
       pinSpot(spot);
       if (accuracyM !== null && accuracyM > IMPRECISE_ACCURACY_M) {
@@ -73,11 +73,12 @@ export function MapControls({ variant, hasPlace, className = "" }: MapControlsPr
     // A fix that arrives after the person moved the pin or opened another place is not wanted.
     { getContext: currentSpot },
   );
+  const { state } = geolocation;
   // Problems are said once, as a toast: there is no room for them next to the button.
   const problem = state.status === "error" ? state.message : null;
   const locating = state.status === "locating";
   useEffect(() => {
-    if (problem) showToast(problem);
+    if (problem !== null && problem !== "") showToast(problem);
   }, [problem]);
 
   return (
@@ -89,7 +90,9 @@ export function MapControls({ variant, hasPlace, className = "" }: MapControlsPr
             aria-label="Zoom in"
             disabled={!ready}
             className="flex h-12 w-12 items-center justify-center text-ink hover:bg-surface-2 disabled:opacity-60"
-            onClick={() => send({ type: "zoom", delta: 1 })}
+            onClick={() => {
+              send({ type: "zoom", delta: 1 });
+            }}
           >
             <PlusIcon />
           </button>
@@ -99,7 +102,9 @@ export function MapControls({ variant, hasPlace, className = "" }: MapControlsPr
             aria-label="Zoom out"
             disabled={!ready}
             className="flex h-12 w-12 items-center justify-center text-ink hover:bg-surface-2 disabled:opacity-60"
-            onClick={() => send({ type: "zoom", delta: -1 })}
+            onClick={() => {
+              send({ type: "zoom", delta: -1 });
+            }}
           >
             <MinusIcon />
           </button>
@@ -110,7 +115,9 @@ export function MapControls({ variant, hasPlace, className = "" }: MapControlsPr
           type="button"
           aria-label="Turn the map north up"
           className={FAB}
-          onClick={() => send({ type: "north" })}
+          onClick={() => {
+            send({ type: "north" });
+          }}
         >
           <svg
             viewBox="0 0 24 24"
@@ -130,7 +137,9 @@ export function MapControls({ variant, hasPlace, className = "" }: MapControlsPr
           aria-label="Centre the map on the pin"
           disabled={!ready}
           className={FAB}
-          onClick={() => send({ type: "recenter" })}
+          onClick={() => {
+            send({ type: "recenter" });
+          }}
         >
           <CrosshairIcon />
         </button>
@@ -143,7 +152,7 @@ export function MapControls({ variant, hasPlace, className = "" }: MapControlsPr
           disabled={locating}
           className={FAB}
           onClick={() => {
-            locate();
+            geolocation.locate();
           }}
         >
           {locating ? (
@@ -177,7 +186,9 @@ export function MapControls({ variant, hasPlace, className = "" }: MapControlsPr
           }
           disabled={!ready}
           className={`${FAB} text-[13px] font-semibold ${tilted ? FAB_ON : ""}`}
-          onClick={() => send({ type: "tilt", tilted: !tilted })}
+          onClick={() => {
+            send({ type: "tilt", tilted: !tilted });
+          }}
         >
           3D
         </button>

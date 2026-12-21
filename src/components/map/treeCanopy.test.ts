@@ -9,6 +9,18 @@ import { buildingTilesOfWindow, canopyWindowUrl, nearWindow, windowAround } from
 import { loadCanopyGrid } from "./treeCanopy";
 import { GROUND_BUILDING, GROUND_NO_DATA, GROUND_TREE, runCanopyJob } from "./treeTileJob";
 
+/** The address a fetch was asked for. */
+function addressOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+/** The value the test's own setup guarantees is there (fails the test otherwise). */
+function defined<T>(value: T | null | undefined): T {
+  if (value === undefined || value === null) throw new Error("Expected a value");
+  return value;
+}
+
 /**
  * The real thing, cut small: the laser heights of the window around
  * 2124 NE 36th Ave, Portland (2014 survey) and the buildings of the two
@@ -18,7 +30,7 @@ import { GROUND_BUILDING, GROUND_NO_DATA, GROUND_TREE, runCanopyJob } from "./tr
 const FIXTURES = path.join(__dirname, "..", "..", "..", "tests", "e2e", "fixtures", "trees");
 const read = (name: string) => {
   const data = fs.readFileSync(path.join(FIXTURES, name));
-  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
 };
 const HOUSE = { lat: 45.5382208, lng: -122.6257477 };
 const TEMPLATE = "https://tiles.openfreemap.org/planet/20260101_001001_pt/{z}/{x}/{y}.pbf";
@@ -37,18 +49,20 @@ function network() {
       new Response(read(`buildings-14-${tile.x}-${tile.y}.pbf`));
   }
   const asked: string[] = [];
-  const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
+  const fetchImpl = vi.fn<typeof fetch>((input) => {
+    const url = addressOf(input);
     asked.push(url);
     const route = routes[url];
-    if (!route) throw new Error(`unexpected request: ${url}`);
-    return route();
-  }) as unknown as typeof fetch;
+    if (!route) return Promise.reject(new Error(`unexpected request: ${url}`));
+    return Promise.resolve(route());
+  });
   return { fetchImpl, asked };
 }
 
 describe("loadCanopyGrid", () => {
-  beforeEach(() => resetTileTemplate());
+  beforeEach(() => {
+    resetTileTemplate();
+  });
 
   it("measures the window around a real house: its lot, its backyard, its street trees", async () => {
     const { fetchImpl, asked } = network();
@@ -61,12 +75,12 @@ describe("loadCanopyGrid", () => {
     expect(grid.ground.some((kind) => kind === GROUND_BUILDING)).toBe(true);
     expect(grid.ground.some((kind) => kind === GROUND_TREE)).toBe(true);
     // A building's pixels are never a tree.
-    for (let i = 0; i < grid.ground.length; i++) {
-      if (grid.labels![i] > 0) expect(grid.ground[i]).toBe(GROUND_BUILDING);
+    for (const [i, label] of defined(grid.labels).entries()) {
+      if (label > 0) expect(grid.ground[i]).toBe(GROUND_BUILDING);
     }
 
-    const [lot] = parseTaxlots(
-      JSON.parse(fs.readFileSync(path.join(FIXTURES, "taxlot.json"), "utf8")),
+    const lot = defined(
+      parseTaxlots(JSON.parse(fs.readFileSync(path.join(FIXTURES, "taxlot.json"), "utf8")))[0],
     );
     // The street trees recorded at the address stand west of the lot, on NE 36th Ave.
     const street = { lat: 45.5382, lng: -122.62595 };
@@ -85,11 +99,11 @@ describe("loadCanopyGrid", () => {
   });
 
   it("rejects when the heights cannot be had", async () => {
-    const fetchImpl = vi.fn(
-      async () => new Response("down", { status: 503 }),
-    ) as unknown as typeof fetch;
+    const fetchImpl = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("down", { status: 503 })),
+    );
     await expect(
-      loadCanopyGrid(windowAround(HOUSE, 16, 8), { fetchImpl, pause: async () => {} }),
+      loadCanopyGrid(windowAround(HOUSE, 16, 8), { fetchImpl, pause: () => Promise.resolve() }),
     ).rejects.toThrow();
   });
 });
@@ -125,13 +139,13 @@ describe("runCanopyJob", () => {
   });
 
   it("refuses a picture of the wrong size", async () => {
-    const png = await encodePng(4, 4, new Uint8Array(64), { alpha: true });
+    const png = encodePng(4, 4, new Uint8Array(64), { alpha: true });
     await expect(
       runCanopyJob({
         kind: "canopy",
         id: 2,
         window: windowAround(HOUSE, 16, 8),
-        heights: png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer,
+        heights: png.slice().buffer,
         buildings: [],
         labels: false,
       }),

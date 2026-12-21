@@ -27,18 +27,33 @@ export function coordinatesLabel(place: Place): string {
  * Francisco, CA"), or null when the place has no usable name.
  */
 export function shortPlaceName(place: Place): string | null {
-  const first = (place.name ?? "").split(",")[0].trim();
+  // `split` always gives at least one part.
+  const [head = ""] = (place.name ?? "").split(",");
+  const first = head.trim();
   return first === "" ? null : first;
 }
 
 // The viewpoint wording is the app-wide one ("Yard · ground", "Window · 2nd floor · facing S").
 export { viewpointLabel } from "@/components/shared/viewpoint";
 
-/** "12.7 h in May · none in January", or null when every month is the same. */
+/**
+ * "12.7 h in May · none in January", or null when every month is the same
+ * (or the summary names a month it has no figure for).
+ */
 export function bestWorstLine(summary: PlaceSummary, separator = " · "): string | null {
   const best = summary.monthlySunHours[summary.bestMonth];
   const worst = summary.monthlySunHours[summary.worstMonth];
+  const bestName = MONTH_NAMES[summary.bestMonth];
+  const worstName = MONTH_NAMES[summary.worstMonth];
+  if (
+    best === undefined ||
+    worst === undefined ||
+    bestName === undefined ||
+    worstName === undefined
+  ) {
+    return null;
+  }
   if (formatSunHours(best) === formatSunHours(worst)) return null;
   const least = formatSunHours(worst) === formatSunHours(0) ? "none" : formatSunHours(worst);
-  return `${formatSunHours(best)} in ${MONTH_NAMES[summary.bestMonth]}${separator}${least} in ${MONTH_NAMES[summary.worstMonth]}`;
+  return `${formatSunHours(best)} in ${bestName}${separator}${least} in ${worstName}`;
 }

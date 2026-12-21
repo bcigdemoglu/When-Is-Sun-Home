@@ -7,10 +7,6 @@ import { FIXTURE_PIN, FIXTURE_QUERY, MOCK_ADDRESS, SUMMER_NOON, expect, test } f
 
 const PIN = `lat=${FIXTURE_PIN.lat}&lng=${FIXTURE_PIN.lng}`;
 
-interface HistorySpy {
-  __replaceStateCalls: number;
-}
-
 test.describe("Links", () => {
   test("a 120-step slider burst costs a handful of history writes, and the link ends up right", async ({
     app,
@@ -18,15 +14,14 @@ test.describe("Links", () => {
     page,
   }) => {
     await page.addInitScript(() => {
-      const spy = window as unknown as HistorySpy;
-      spy.__replaceStateCalls = 0;
+      window.__replaceStateCalls = 0;
       const original = history.replaceState.bind(history);
       history.replaceState = (...args: Parameters<typeof history.replaceState>) => {
-        spy.__replaceStateCalls += 1;
-        return original(...args);
+        window.__replaceStateCalls = (window.__replaceStateCalls ?? 0) + 1;
+        original(...args);
       };
     });
-    const calls = () => page.evaluate(() => (window as unknown as HistorySpy).__replaceStateCalls);
+    const calls = () => page.evaluate(() => window.__replaceStateCalls);
 
     await app.openPlace(FIXTURE_QUERY);
     // The link is brought into its canonical form once.
@@ -168,9 +163,7 @@ test.describe("Links", () => {
     const name = '<img src=x onerror="window.__xss=1"><b>Elm</b> & "St"';
     await app.openPlace(`${PIN}&n=${encodeURIComponent(name)}`);
     await expect(app.placeTitle).toHaveText(name);
-    expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBe(
-      undefined,
-    );
+    expect(await page.evaluate(() => window.__xss)).toBe(undefined);
     await expect(page.locator("img[src='x']")).toHaveCount(0);
   });
 
@@ -189,7 +182,7 @@ test.describe("Links", () => {
 
   test("development harnesses are reachable in development", async ({ page, request }) => {
     // They are 404 in a production build (which is what CI runs): nothing to assert there.
-    test.skip(!!process.env.CI, "the /dev pages only exist under `next dev`");
+    test.skip(Boolean(process.env["CI"]), "the /dev pages only exist under `next dev`");
     for (const path of ["/dev/report", "/dev/places", "/dev/share", "/dev/report/summary"]) {
       const response = await request.get(path);
       expect(response.status(), path).toBe(200);

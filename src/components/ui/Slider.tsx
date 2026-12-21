@@ -1,4 +1,4 @@
-import { useId, type CSSProperties, type ReactNode } from "react";
+import { useId, type CSSProperties, type JSX, type ReactNode } from "react";
 
 interface SliderProps {
   label: string;
@@ -12,9 +12,9 @@ interface SliderProps {
   step?: number;
   /** What a screen reader announces for the value, e.g. "3:42 PM". */
   valueText: string;
-  onChange(value: number): void;
+  onChange: (value: number) => void;
   /** The user took hold of the slider (pointer or keyboard). */
-  onGrab?(): void;
+  onGrab?: () => void;
   /** CSS background for the track (a gradient showing what lies along it). */
   track?: string;
   disabled?: boolean;
@@ -40,10 +40,17 @@ export function Slider({
   track,
   disabled = false,
   className = "",
-}: SliderProps) {
+}: SliderProps): JSX.Element {
   const id = useId();
-  const style = track ? ({ "--range-track": track } as CSSProperties) : undefined;
-  const grab = onGrab ? () => onGrab() : undefined;
+  const style: (CSSProperties & { "--range-track": string }) | undefined =
+    track !== undefined && track !== "" ? { "--range-track": track } : undefined;
+  // Called without the event: the grab is all it is told.
+  const grab =
+    onGrab === undefined
+      ? undefined
+      : () => {
+          onGrab();
+        };
 
   return (
     <div className={className}>

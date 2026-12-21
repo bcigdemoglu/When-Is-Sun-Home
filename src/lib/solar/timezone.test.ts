@@ -3,6 +3,7 @@ import fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { at, defined } from "@/lib/geo/testing";
 
 import {
   OLDER_ZONE_NAMES,
@@ -95,7 +96,7 @@ describe("timeZoneAt on a runtime with older time-zone data", () => {
         throw new RangeError(`Invalid time zone specified: ${options.timeZone}`);
       }
       return new Real(locales, options);
-    } as never);
+    });
     vi.resetModules();
     return import("./timezone");
   }
@@ -256,12 +257,12 @@ describe("zoneOffsetTable", () => {
         const end = Date.UTC(year + 1, 0, 1) + 12 * 3_600_000;
         for (let ms = start; ms < end; ms += 2 * 3_600_000) {
           let segment = 0;
-          while (segment + 1 < table.startsMs.length && table.startsMs[segment + 1] <= ms)
+          while (segment + 1 < table.startsMs.length && at(table.startsMs, segment + 1) <= ms)
             segment++;
           const actual = utcOffsetMinutes(zone, ms);
-          if (table.offsetsMin[segment] !== actual) {
+          if (at(table.offsetsMin, segment) !== actual) {
             throw new Error(
-              `${zone} at ${new Date(ms).toISOString()}: table says ${table.offsetsMin[segment]}, Intl says ${actual}`,
+              `${zone} at ${new Date(ms).toISOString()}: table says ${at(table.offsetsMin, segment)}, Intl says ${actual}`,
             );
           }
         }
@@ -279,9 +280,11 @@ describe("zoneOffsetTable", () => {
       for (const year of [2011, 2026]) {
         const table = zoneOffsetTable(zone, year);
         for (let i = 1; i < table.startsMs.length; i++) {
-          expect(table.offsetsMin[i]).not.toBe(table.offsetsMin[i - 1]);
-          expect(utcOffsetMinutes(zone, table.startsMs[i])).toBe(table.offsetsMin[i]);
-          expect(utcOffsetMinutes(zone, table.startsMs[i] - 1000)).toBe(table.offsetsMin[i - 1]);
+          expect(at(table.offsetsMin, i)).not.toBe(at(table.offsetsMin, i - 1));
+          expect(utcOffsetMinutes(zone, at(table.startsMs, i))).toBe(at(table.offsetsMin, i));
+          expect(utcOffsetMinutes(zone, at(table.startsMs, i) - 1000)).toBe(
+            at(table.offsetsMin, i - 1),
+          );
         }
       }
     }
@@ -397,7 +400,8 @@ describe("zonedToUtc", () => {
     for (const zone of ZONES) {
       for (let day = 0; day < 365; day++) {
         const date = dateFromDayIndex(2026, day);
-        const [y, m, d] = date.split("-").map(Number);
+        const parts = date.split("-").map(Number);
+        const [y, m, d] = [at(parts, 0), at(parts, 1), at(parts, 2)];
         for (const minute of [5 * 60 + 7, 12 * 60, 18 * 60 + 30, 21 * 60 + 45]) {
           const expected = new TZDate(y, m - 1, d, Math.floor(minute / 60), minute % 60, zone);
           expect(zonedToUtcMs(date, minute, zone), `${zone} ${date} ${minute}`).toBe(
@@ -419,7 +423,7 @@ describe("zonedToUtc", () => {
           const date = dateFromDayIndex(year, day);
           const instant = zonedToUtc(date, minute, zone);
           fc.pre(instant !== null);
-          expect(utcToZoned(instant!, zone)).toEqual({ date, minuteOfDay: minute });
+          expect(utcToZoned(instant, zone)).toEqual({ date, minuteOfDay: minute });
         },
       ),
       { numRuns: 500 },
@@ -434,15 +438,14 @@ describe("zonedToUtc", () => {
         (zone, seconds) => {
           const instant = new Date(seconds * 1000);
           const wall = utcToZoned(instant, zone);
-          const back = zonedToUtc(wall.date, wall.minuteOfDay, zone);
           // A time that was just read off a clock always exists.
-          expect(back).not.toBeNull();
-          expect(utcToZoned(back!, zone)).toEqual(wall);
-          const diffMs = instant.getTime() - back!.getTime();
+          const back = defined(zonedToUtc(wall.date, wall.minuteOfDay, zone), "instant");
+          expect(utcToZoned(back, zone)).toEqual(wall);
+          const diffMs = instant.getTime() - back.getTime();
           if (diffMs !== 0) {
             // Only possible in a fall-back overlap: `back` is the first occurrence.
             expect(diffMs).toBeGreaterThan(0);
-            expect(utcOffsetMinutes(zone, back!.getTime())).toBeGreaterThan(
+            expect(utcOffsetMinutes(zone, back.getTime())).toBeGreaterThan(
               utcOffsetMinutes(zone, instant.getTime()),
             );
           }

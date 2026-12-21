@@ -7,6 +7,7 @@ import { describe, expect, test } from "vitest";
 
 import { fromLocalMeters, toLocalMeters } from "@/lib/geo/local";
 import { real } from "@/lib/geo/testing";
+import { at } from "@/lib/arrays";
 import { elevationAt, elevationGridFrom } from "@/lib/terrain/elevation";
 import { computeTerrainSkyline } from "@/lib/terrain/skyline";
 import { TERRAIN_BLOCKER, type ElevationGrid, type LatLng, type Terrain } from "@/lib/types";
@@ -131,13 +132,13 @@ describe("computeHorizonProfile: terrain as an obstruction", () => {
       atanDeg(0.2 * Math.cos(59.75 * DEG), 1),
       1,
     );
-    expect(profile.blockerIndex[horizonBinFor(profile, 0)]).toBe(TERRAIN_BLOCKER);
-    expect(profile.blockerDistanceM[horizonBinFor(profile, 0)]).toBeGreaterThan(0);
+    expect(at(profile.blockerIndex, horizonBinFor(profile, 0))).toBe(TERRAIN_BLOCKER);
+    expect(at(profile.blockerDistanceM, horizonBinFor(profile, 0))).toBeGreaterThan(0);
     // Downhill: open sky.
     for (const azimuth of [100, 180, 260]) {
       expect(horizonElevationAt(profile, azimuth)).toBe(0);
-      expect(profile.blockerIndex[horizonBinFor(profile, azimuth)]).toBe(-1);
-      expect(profile.blockerDistanceM[horizonBinFor(profile, azimuth)]).toBe(0);
+      expect(at(profile.blockerIndex, horizonBinFor(profile, azimuth))).toBe(-1);
+      expect(at(profile.blockerDistanceM, horizonBinFor(profile, azimuth))).toBe(0);
     }
   });
 
@@ -147,16 +148,16 @@ describe("computeHorizonProfile: terrain as an obstruction", () => {
     const terrain = { near: grid(PLACE, 1000, 10, ridge) };
     const profile = computeHorizonProfile(PLACE, none, 0, { terrain });
     const south = horizonBinFor(profile, 180);
-    expect(profile.elevationDeg[south]).toBeCloseTo(atanDeg(100, 500), 1);
-    expect(profile.blockerIndex[south]).toBe(TERRAIN_BLOCKER);
-    expect(profile.blockerDistanceM[south]).toBeGreaterThan(495);
-    expect(profile.blockerDistanceM[south]).toBeLessThan(515);
+    expect(at(profile.elevationDeg, south)).toBeCloseTo(atanDeg(100, 500), 1);
+    expect(at(profile.blockerIndex, south)).toBe(TERRAIN_BLOCKER);
+    expect(at(profile.blockerDistanceM, south)).toBeGreaterThan(495);
+    expect(at(profile.blockerDistanceM, south)).toBeLessThan(515);
     expect(horizonElevationAt(profile, 180 + 34)).toBe(0);
     expect(horizonElevationAt(profile, 0)).toBe(0);
     // Every bin matches the terrain skyline on its own.
     const skyline = computeTerrainSkyline(terrain, 0, 0, 0, 720);
     for (let bin = 0; bin < 720; bin++) {
-      expect(profile.elevationDeg[bin]).toBeCloseTo(Math.atan(skyline.slope[bin]) / DEG, 4);
+      expect(at(profile.elevationDeg, bin)).toBeCloseTo(Math.atan(at(skyline.slope, bin)) / DEG, 4);
     }
     // From 30 m up: atan(70/500).
     const raised = computeHorizonProfile(PLACE, none, 30, { terrain });
@@ -196,8 +197,11 @@ describe("computeHorizonProfile: terrain as an obstruction", () => {
     expect(horizonElevationAt(centred, 180)).toBeCloseTo(atanDeg(100, 510), 1);
     let differing = 0;
     for (let bin = 0; bin < 720; bin++) {
-      if (Math.abs(shifted.elevationDeg[bin] - centred.elevationDeg[bin]) > 0.05) differing++;
-      expect(shifted.blockerIndex[bin] === TERRAIN_BLOCKER).toBe(shifted.elevationDeg[bin] > 0);
+      if (Math.abs(at(shifted.elevationDeg, bin) - at(centred.elevationDeg, bin)) > 0.05)
+        differing++;
+      expect(at(shifted.blockerIndex, bin) === TERRAIN_BLOCKER).toBe(
+        at(shifted.elevationDeg, bin) > 0,
+      );
     }
     // Only the few bins grazing the ridge's two ends may differ.
     expect(differing).toBeLessThanOrEqual(6);
@@ -215,7 +219,7 @@ describe("computeHorizonProfile: buildings on real ground", () => {
     const terrain = { near: grid(PLACE, 500, 5, () => 50) };
     const profile = computeHorizonProfile(PLACE, house, 0, { terrain });
     expect(horizonElevationAt(profile, north)).toBeCloseTo(atanDeg(10, 100), 2);
-    expect(profile.blockerIndex[horizonBinFor(profile, north)]).toBe(0);
+    expect(at(profile.blockerIndex, horizonBinFor(profile, north))).toBe(0);
   });
 
   test("on a rise 20 m above the observer it blocks three times as much", () => {
@@ -224,13 +228,16 @@ describe("computeHorizonProfile: buildings on real ground", () => {
     const profile = computeHorizonProfile(PLACE, house, 0, { terrain });
     const bin = horizonBinFor(profile, north);
     // Roof at 70 + 10 = 80 m, eye at 50 m, 100 m away.
-    expect(profile.elevationDeg[bin]).toBeCloseTo(atanDeg(30, 100), 1);
-    expect(profile.blockerIndex[bin]).toBe(0);
-    expect(profile.blockerDistanceM[bin]).toBeCloseTo(100, 0);
+    expect(at(profile.elevationDeg, bin)).toBeCloseTo(atanDeg(30, 100), 1);
+    expect(at(profile.blockerIndex, bin)).toBe(0);
+    expect(at(profile.blockerDistanceM, bin)).toBeCloseTo(100, 0);
     // Beside the house the terrace edge itself is the skyline.
     const beside = horizonBinFor(profile, 30);
-    expect(profile.blockerIndex[beside]).toBe(TERRAIN_BLOCKER);
-    expect(profile.elevationDeg[beside]).toBeCloseTo(atanDeg(20, 95 / Math.cos(30.25 * DEG)), 0);
+    expect(at(profile.blockerIndex, beside)).toBe(TERRAIN_BLOCKER);
+    expect(at(profile.elevationDeg, beside)).toBeCloseTo(
+      atanDeg(20, 95 / Math.cos(30.25 * DEG)),
+      0,
+    );
   });
 
   test("in a hollow 20 m below the observer it no longer blocks at all", () => {
@@ -265,15 +272,18 @@ describe("computeHorizonProfile: buildings on real ground", () => {
     const terrain = { near: grid(PLACE, 500, 5, (_x, y) => 50 + 0.1 * y) };
     const profile = computeHorizonProfile(PLACE, house, 0, { terrain });
     const bin = horizonBinFor(profile, north);
-    expect(profile.elevationDeg[bin]).toBeCloseTo(atanDeg(11 + 10, 100), 1);
-    expect(profile.blockerIndex[bin]).toBe(0);
+    expect(at(profile.elevationDeg, bin)).toBeCloseTo(atanDeg(11 + 10, 100), 1);
+    expect(at(profile.blockerIndex, bin)).toBe(0);
     // Away from the house the hillside itself (5.7°) is the skyline.
     const beside = horizonBinFor(profile, 30);
-    expect(profile.blockerIndex[beside]).toBe(TERRAIN_BLOCKER);
-    expect(profile.elevationDeg[beside]).toBeCloseTo(atanDeg(0.1 * Math.cos(30.25 * DEG), 1), 1);
+    expect(at(profile.blockerIndex, beside)).toBe(TERRAIN_BLOCKER);
+    expect(at(profile.elevationDeg, beside)).toBeCloseTo(
+      atanDeg(0.1 * Math.cos(30.25 * DEG), 1),
+      1,
+    );
     // The observer's height comes off both.
     const raised = computeHorizonProfile(PLACE, house, 6, { terrain });
-    expect(raised.elevationDeg[bin]).toBeCloseTo(atanDeg(11 + 10 - 6, 100), 1);
+    expect(at(raised.elevationDeg, bin)).toBeCloseTo(atanDeg(11 + 10 - 6, 100), 1);
     expect(raised.observerHeightM).toBe(6);
   });
 
@@ -288,13 +298,13 @@ describe("computeHorizonProfile: buildings on real ground", () => {
     ]);
     const profile = computeHorizonProfile(PLACE, scene, 0, { terrain });
     const behindLowHouse = horizonBinFor(profile, 180);
-    expect(profile.blockerIndex[behindLowHouse]).toBe(TERRAIN_BLOCKER);
-    expect(profile.elevationDeg[behindLowHouse]).toBeCloseTo(atanDeg(100, 500), 1);
-    expect(profile.blockerDistanceM[behindLowHouse]).toBeGreaterThan(495);
+    expect(at(profile.blockerIndex, behindLowHouse)).toBe(TERRAIN_BLOCKER);
+    expect(at(profile.elevationDeg, behindLowHouse)).toBeCloseTo(atanDeg(100, 500), 1);
+    expect(at(profile.blockerDistanceM, behindLowHouse)).toBeGreaterThan(495);
     const atTower = horizonBinFor(profile, 180 + atanDeg(70, 100));
-    expect(profile.blockerIndex[atTower]).toBe(1);
-    expect(profile.elevationDeg[atTower]).toBeGreaterThan(25);
-    expect(profile.blockerDistanceM[atTower]).toBeLessThan(150);
+    expect(at(profile.blockerIndex, atTower)).toBe(1);
+    expect(at(profile.elevationDeg, atTower)).toBeGreaterThan(25);
+    expect(at(profile.blockerDistanceM, atTower)).toBeLessThan(150);
     // Without terrain the low house would have been the blocker there.
     expect(computeHorizonProfile(PLACE, scene, 0).blockerIndex[behindLowHouse]).toBe(0);
   });
@@ -327,7 +337,7 @@ describe("computeHorizonProfile: buildings on real ground", () => {
             rotatedRect(b.cx, b.cy, b.halfWidth, b.halfHeight, b.rotation),
           );
           const features = collectionOf(
-            buildings.map((b, i) => building(rings[i], b.heightM, `way/${i}`)),
+            buildings.map((b, i) => building(at(rings, i), b.heightM, `way/${i}`)),
           );
           const profile = computeHorizonProfile(PLACE, features, observerHeightM, { terrain });
 
@@ -336,10 +346,10 @@ describe("computeHorizonProfile: buildings on real ground", () => {
           const observerGround = plane(pin.x, pin.y);
           const rebased = collectionOf(
             buildings.map((b, i) => {
-              const corners = rings[i].slice(0, 4);
+              const corners = at(rings, i).slice(0, 4);
               const meanBase =
                 corners.reduce((sum, [x, y]) => sum + plane(pin.x + x, pin.y + y), 0) / 4;
-              return building(rings[i], b.heightM + meanBase - observerGround, `way/${i}`);
+              return building(at(rings, i), b.heightM + meanBase - observerGround, `way/${i}`);
             }),
           );
           const flat = computeHorizonProfile(PLACE, rebased, observerHeightM);
@@ -348,22 +358,22 @@ describe("computeHorizonProfile: buildings on real ground", () => {
 
           expect(profile.containingBuildingIndex).toBe(flat.containingBuildingIndex);
           for (let bin = 0; bin < 720; bin++) {
-            const groundDeg = Math.atan(ground.slope[bin]) / DEG;
-            const expected = Math.max(flat.elevationDeg[bin], groundDeg);
-            if (Math.abs(profile.elevationDeg[bin] - expected) > 0.02) {
-              throw new Error(`bin ${bin}: ${profile.elevationDeg[bin]}° vs ${expected}°`);
+            const groundDeg = Math.atan(at(ground.slope, bin)) / DEG;
+            const expected = Math.max(at(flat.elevationDeg, bin), groundDeg);
+            if (Math.abs(at(profile.elevationDeg, bin) - expected) > 0.02) {
+              throw new Error(`bin ${bin}: ${at(profile.elevationDeg, bin)}° vs ${expected}°`);
             }
-            const blocker = profile.blockerIndex[bin];
+            const blocker = at(profile.blockerIndex, bin);
             // Skip the blocker check where the two candidates are a near-tie.
-            if (Math.abs(flat.elevationDeg[bin] - groundDeg) < 0.05) continue;
-            if (groundDeg > flat.elevationDeg[bin]) {
+            if (Math.abs(at(flat.elevationDeg, bin) - groundDeg) < 0.05) continue;
+            if (groundDeg > at(flat.elevationDeg, bin)) {
               if (blocker !== TERRAIN_BLOCKER) throw new Error(`bin ${bin}: expected terrain`);
-              if (Math.abs(profile.blockerDistanceM[bin] - ground.distanceM[bin]) > 0.01) {
+              if (Math.abs(at(profile.blockerDistanceM, bin) - at(ground.distanceM, bin)) > 0.01) {
                 throw new Error(`bin ${bin}: terrain distance`);
               }
-            } else if (blocker !== flat.blockerIndex[bin]) {
+            } else if (blocker !== at(flat.blockerIndex, bin)) {
               throw new Error(
-                `bin ${bin}: expected building ${flat.blockerIndex[bin]}, got ${blocker}`,
+                `bin ${bin}: expected building ${at(flat.blockerIndex, bin)}, got ${blocker}`,
               );
             }
           }
@@ -387,25 +397,27 @@ describe("computeHorizonProfile: real buildings on real terrain (Pacific Heights
     expect(elevationAt(terrain.near, pin.x, pin.y + 600)).toBeLessThan(here - 30);
     expect(elevationAt(terrain.near, pin.x, pin.y - 400)).toBeLessThan(here - 20);
     expect(terrain.far).toBeDefined();
-    expect(terrain.far!.origin).toEqual(terrain.near.origin);
+    expect(terrain.far?.origin).toEqual(terrain.near.origin);
   });
 
-  test("terrain changes the skyline, names hills, and never produces nonsense", () => {
+  test("terrain changes the skyline, names hills, and never produces nonsense", async ({
+    annotate,
+  }) => {
     const flat = computeHorizonProfile(PACIFIC_HEIGHTS, fixture, 1);
     const real3d = computeHorizonProfile(PACIFIC_HEIGHTS, fixture, 1, { terrain });
     expect(real3d.containingBuildingIndex).toBe(flat.containingBuildingIndex);
     let changed = 0;
     let terrainBins = 0;
     for (let bin = 0; bin < 720; bin++) {
-      const elevation = real3d.elevationDeg[bin];
+      const elevation = at(real3d.elevationDeg, bin);
       expect(elevation).toBeGreaterThanOrEqual(0);
       expect(elevation).toBeLessThan(90);
-      if (Math.abs(elevation - flat.elevationDeg[bin]) > 0.5) changed++;
-      const blocker = real3d.blockerIndex[bin];
+      if (Math.abs(elevation - at(flat.elevationDeg, bin)) > 0.5) changed++;
+      const blocker = at(real3d.blockerIndex, bin);
       if (blocker === TERRAIN_BLOCKER) {
         terrainBins++;
         expect(elevation).toBeGreaterThan(0);
-        expect(real3d.blockerDistanceM[bin]).toBeGreaterThanOrEqual(5);
+        expect(at(real3d.blockerDistanceM, bin)).toBeGreaterThanOrEqual(5);
       } else if (blocker >= 0) {
         expect(blocker).toBeLessThan(fixture.features.length);
         expect(elevation).toBeGreaterThan(0);
@@ -417,7 +429,7 @@ describe("computeHorizonProfile: real buildings on real terrain (Pacific Heights
     // On a ridge with streets dropping away on both sides, most of the
     // skyline moves by more than half a degree.
     expect(changed).toBeGreaterThan(200);
-    console.log(
+    await annotate(
       `Pacific Heights skyline with terrain: ${changed}/720 bins moved by > 0.5°, ` +
         `${terrainBins} bins where the ground itself is the skyline`,
     );

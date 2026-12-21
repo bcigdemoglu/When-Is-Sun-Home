@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX } from "react";
 import { formatClock, formatDate } from "@/components/shared/format";
 import { useHour12 } from "@/components/shared/useHour12";
 import { Button } from "@/components/ui/Button";
@@ -20,14 +20,14 @@ export const COPIED_MS = 2000;
 
 interface SharePopoverProps {
   /** The button that opened the popover: it is positioned next to it. */
-  getAnchor(): HTMLElement | null;
+  getAnchor: () => HTMLElement | null;
   place: Place;
   label: string;
   summary: PlaceSummary | null;
   /** Link to this section of the report (`#slug`) rather than to the whole of it. */
-  section?: ReportSection;
+  section?: ReportSection | undefined;
   /** `restoreFocus` is false when the user clicked somewhere else. */
-  onClose(options: { restoreFocus: boolean }): void;
+  onClose: (options: { restoreFocus: boolean }) => void;
 }
 
 /**
@@ -60,7 +60,7 @@ export function SharePopover({
   summary,
   section,
   onClose,
-}: SharePopoverProps) {
+}: SharePopoverProps): JSX.Element {
   const panelRef = useRef<HTMLDivElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
@@ -98,7 +98,11 @@ export function SharePopover({
   const qrUrl = shareLink({ ...link, summary: null });
   const viewed = viewedDateTime(settings, place, openedAt);
 
-  const cardLabel = truncate(label.trim() || shortPlaceName(place) || coordinatesLabel(place), 40);
+  const trimmedLabel = label.trim();
+  const cardLabel = truncate(
+    trimmedLabel !== "" ? trimmedLabel : (shortPlaceName(place) ?? coordinatesLabel(place)),
+    40,
+  );
 
   // ── Position: next to the anchor, inside the viewport, kept there. ──
   useLayoutEffect(() => {
@@ -123,7 +127,7 @@ export function SharePopover({
       panel.style.left = `${placement.left}px`;
       panel.style.maxHeight = `${placement.maxHeight}px`;
       panel.style.visibility = "visible";
-      panel.dataset.side = placement.side;
+      panel.dataset["side"] = placement.side;
     };
     position();
     window.addEventListener("resize", position);
@@ -150,9 +154,9 @@ export function SharePopover({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
-      if (panelRef.current?.contains(target)) return;
+      if (panelRef.current?.contains(target) === true) return;
       // A press on the Share button itself is its own toggle.
-      if (getAnchor()?.contains(target)) return;
+      if (getAnchor()?.contains(target) === true) return;
       onClose({ restoreFocus: false });
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -180,9 +184,9 @@ export function SharePopover({
   const keepFocusInside = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab") return;
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE));
-    if (items.length === 0) return;
     const first = items[0];
-    const last = items[items.length - 1];
+    const last = items.at(-1);
+    if (first === undefined || last === undefined) return;
     const active = document.activeElement;
     if (event.shiftKey && (active === first || !event.currentTarget.contains(active))) {
       event.preventDefault();
@@ -202,7 +206,9 @@ export function SharePopover({
       urlRef.current?.select();
     }
     if (copyTimer.current) clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopyState("idle"), COPIED_MS);
+    copyTimer.current = setTimeout(() => {
+      setCopyState("idle");
+    }, COPIED_MS);
   };
 
   return (
@@ -229,7 +235,9 @@ export function SharePopover({
           iconOnly
           aria-label="Close"
           className="-my-2 -mr-2"
-          onClick={() => onClose({ restoreFocus: true })}
+          onClick={() => {
+            onClose({ restoreFocus: true });
+          }}
         >
           <CloseIcon />
         </Button>
@@ -247,10 +255,20 @@ export function SharePopover({
           value={url}
           aria-label="Link to this report"
           spellCheck={false}
-          onFocus={(event) => event.currentTarget.select()}
+          onFocus={(event) => {
+            event.currentTarget.select();
+          }}
           className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-surface-2 px-3 font-mono text-[13px] text-ink-2"
         />
-        <Button variant="primary" className="min-w-[104px]" data-share-copy="" onClick={copy}>
+        <Button
+          variant="primary"
+          className="min-w-[104px]"
+          data-share-copy=""
+          onClick={() => {
+            // `copy` never rejects: a failed copy is shown, not thrown.
+            void copy();
+          }}
+        >
           {copyState === "copied" ? (
             <>
               Copied <CheckIcon width={16} height={16} />
@@ -288,7 +306,9 @@ export function SharePopover({
             id={checkboxId}
             type="checkbox"
             checked={includeDateTime}
-            onChange={(event) => setIncludeDateTime(event.currentTarget.checked)}
+            onChange={(event) => {
+              setIncludeDateTime(event.currentTarget.checked);
+            }}
             aria-describedby={hintId}
             className="size-[18px] shrink-0 accent-ink"
           />

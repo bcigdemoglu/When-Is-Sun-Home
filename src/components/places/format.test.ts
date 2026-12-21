@@ -14,19 +14,20 @@ import {
 } from "./format";
 
 function summary(monthlySunHours: number[], overrides: Partial<PlaceSummary> = {}): PlaceSummary {
+  // The first month wins a tie.
   let best = 0;
   let worst = 0;
-  monthlySunHours.forEach((hours, month) => {
-    if (hours > monthlySunHours[best]) best = month;
-    if (hours < monthlySunHours[worst]) worst = month;
-  });
+  for (const [month, hours] of monthlySunHours.entries()) {
+    if (hours > (monthlySunHours[best] ?? -Infinity)) best = month;
+    if (hours < (monthlySunHours[worst] ?? Infinity)) worst = month;
+  }
   return {
     year: 2026,
     avgSunHoursPerDay: 6.4,
     sunFraction: 0.52,
     totalSunHours: 2336,
     monthlySunHours,
-    monthlyDaylightHours: Array(12).fill(12),
+    monthlyDaylightHours: Array.from({ length: 12 }, () => 12),
     bestMonth: best,
     worstMonth: worst,
     ...overrides,
@@ -124,7 +125,7 @@ describe("viewpointLabel", () => {
 
 describe("commonMonthlyMax", () => {
   it("is the largest month of any place, and at least 1", () => {
-    const low = summary(Array(12).fill(0.2));
+    const low = summary(Array.from({ length: 12 }, () => 0.2));
     expect(commonMonthlyMax([NORTHERN, low, null])).toBe(9.8);
     expect(commonMonthlyMax([low])).toBe(1);
     expect(commonMonthlyMax([null])).toBe(1);

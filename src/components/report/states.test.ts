@@ -127,7 +127,7 @@ describe("describeInstant", () => {
     azimuthDeg: 200,
     altitudeDeg: state === SunState.Night ? -5 : 30,
     state,
-    blocker,
+    ...(blocker !== undefined ? { blocker } : {}),
   });
 
   it("describes each state in plain language", () => {

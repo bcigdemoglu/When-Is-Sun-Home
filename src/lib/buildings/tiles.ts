@@ -118,7 +118,7 @@ export function fetchAreaFor(place: LatLng): FetchArea {
  * This is the server's gatekeeper: only the finite set of real cells is
  * accepted, never arbitrary coordinates.
  */
-export function areaFromKey(key: string): FetchArea | null {
+export function areaFromKey(key: unknown): FetchArea | null {
   if (typeof key !== "string" || key.length > 40) return null;
   const centre = parseAreaKey(key);
   if (!centre || Math.abs(centre.lat) > 90 || Math.abs(centre.lng) > 180) return null;

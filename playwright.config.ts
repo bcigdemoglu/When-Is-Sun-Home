@@ -1,9 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = Number(process.env.PORT ?? 3000);
+const PORT = Number(process.env["PORT"] ?? 3000);
 /** The fake upstreams the SERVER's report asks in tests (`tests/upstream/server.ts`). */
-const UPSTREAM_PORT = Number(process.env.UPSTREAM_PORT ?? 3999);
-const isCI = !!process.env.CI;
+const UPSTREAM_PORT = Number(process.env["UPSTREAM_PORT"] ?? 3999);
+const isCI = Boolean(process.env["CI"]);
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -38,10 +38,7 @@ export default defineConfig({
       url: `http://localhost:${PORT}`,
       reuseExistingServer: !isCI,
       timeout: 120_000,
-      env: { ...process.env, SUN_UPSTREAM_ORIGIN: `http://localhost:${UPSTREAM_PORT}` } as Record<
-        string,
-        string
-      >,
+      env: { ...process.env, SUN_UPSTREAM_ORIGIN: `http://localhost:${UPSTREAM_PORT}` },
     },
   ],
 });

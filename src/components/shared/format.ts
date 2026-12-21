@@ -52,6 +52,11 @@ const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as cons
 
 const EN_DASH = "–";
 
+/** 0 for -0 (it would print as "-0.0"), else the number itself. */
+function withoutNegativeZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
 // ─── Clock ─────────────────────────────────────────────────────────────────
 
 /**
@@ -61,7 +66,8 @@ const EN_DASH = "–";
 export function detectHour12(locale?: string | string[]): boolean {
   try {
     const options = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions();
-    if (options.hourCycle) return options.hourCycle === "h12" || options.hourCycle === "h11";
+    if (options.hourCycle !== undefined)
+      return options.hourCycle === "h12" || options.hourCycle === "h11";
     return options.hour12 ?? true;
   } catch {
     return true;
@@ -128,8 +134,7 @@ export function formatDuration(minutes: number): string {
  */
 export function formatHours(hours: number): string {
   if (!Number.isFinite(hours)) return "–";
-  // `|| 0` avoids "-0.0".
-  return (Math.round(Math.max(0, hours) * 10) / 10 || 0).toFixed(1);
+  return withoutNegativeZero(Math.round(Math.max(0, hours) * 10) / 10).toFixed(1);
 }
 
 /** The same with its unit: "6.4 h". */
@@ -176,7 +181,9 @@ export function toIsoDate(year: number, month: number, day: number): string {
 
 export function daysInMonth(year: number, month: number): number {
   const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  return [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month];
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month];
+  if (days === undefined) throw new RangeError(`No month ${month}: months count 0..11`);
+  return days;
 }
 
 /** Day of the week of a calendar date, 0 = Sunday. Zone-free arithmetic. */
@@ -188,12 +195,15 @@ export function weekdayOf(parts: DateParts): number {
  * A calendar date in words: "Nov 14" by default; `weekday` gives
  * "Sat, Nov 14" and `year` appends ", 2026".
  */
-export function formatDate(date: string, options: { weekday?: boolean; year?: boolean } = {}) {
+export function formatDate(
+  date: string,
+  options: { weekday?: boolean; year?: boolean } = {},
+): string {
   const parts = parseIsoDate(date);
   if (!parts) return date;
   let text = `${MONTHS_SHORT[parts.month]} ${parts.day}`;
-  if (options.weekday) text = `${WEEKDAYS_SHORT[weekdayOf(parts)]}, ${text}`;
-  if (options.year) text += `, ${parts.year}`;
+  if (options.weekday === true) text = `${WEEKDAYS_SHORT[weekdayOf(parts)]}, ${text}`;
+  if (options.year === true) text += `, ${parts.year}`;
   return text;
 }
 
@@ -240,7 +250,9 @@ export function compassPoint(azimuthDeg: number, points: 8 | 16 = 8): string {
   if (!Number.isFinite(azimuthDeg)) return "";
   const names = points === 16 ? COMPASS_16 : COMPASS_8;
   const step = 360 / names.length;
-  return names[Math.round(normalize360(azimuthDeg) / step) % names.length];
+  const name = names[Math.round(normalize360(azimuthDeg) / step) % names.length];
+  if (name === undefined) throw new RangeError(`No compass point for ${azimuthDeg}°`);
+  return name;
 }
 
 /** Bearing in words, for prose: "south-west". */
@@ -259,7 +271,7 @@ export function formatBearing(azimuthDeg: number): string {
 export function formatAngle(deg: number): string {
   if (!Number.isFinite(deg)) return "";
   const abs = Math.abs(deg);
-  return `${abs < 10 ? Math.round(deg * 10) / 10 || 0 : Math.round(deg)}°`;
+  return `${abs < 10 ? withoutNegativeZero(Math.round(deg * 10) / 10) : Math.round(deg)}°`;
 }
 
 /** A ground distance: "42 m", "1.2 km". */

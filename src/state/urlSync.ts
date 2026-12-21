@@ -120,7 +120,11 @@ let consecutiveFailures = 0;
  * format) and after every change.
  */
 export function startUrlSync(options: UrlSyncOptions = {}): () => void {
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined") {
+    return () => {
+      // Nothing was started on the server, so there is nothing to stop.
+    };
+  }
 
   const debounceMs = options.debounceMs ?? URL_SYNC_DEBOUNCE_MS;
   const minIntervalMs = options.minIntervalMs ?? URL_SYNC_MIN_INTERVAL_MS;
@@ -139,11 +143,16 @@ export function startUrlSync(options: UrlSyncOptions = {}): () => void {
   /** How long the limiter wants us to wait before the next call; 0 = go. */
   const limiterDelay = (now: number): number => {
     // A clock that jumped backwards must not freeze the sync.
-    if (calls.length > 0 && now < calls[calls.length - 1]) calls.length = 0;
-    while (calls.length > 0 && now - calls[0] >= windowMs) calls.shift();
+    const newest = calls.at(-1);
+    if (newest !== undefined && now < newest) calls.length = 0;
+    while (calls[0] !== undefined && now - calls[0] >= windowMs) calls.shift();
     let wait = blockedUntil - now;
-    if (calls.length > 0) wait = Math.max(wait, calls[calls.length - 1] + minIntervalMs - now);
-    if (calls.length >= maxCalls) wait = Math.max(wait, calls[0] + windowMs - now);
+    const last = calls.at(-1);
+    if (last !== undefined) wait = Math.max(wait, last + minIntervalMs - now);
+    const oldest = calls[0];
+    if (oldest !== undefined && calls.length >= maxCalls) {
+      wait = Math.max(wait, oldest + windowMs - now);
+    }
     return Math.max(0, wait);
   };
 
@@ -167,7 +176,7 @@ export function startUrlSync(options: UrlSyncOptions = {}): () => void {
       // `null` state on purpose: Next.js patches replaceState, copies its own
       // router state into a null/plain state object and syncs its router with
       // the new URL. Passing `history.state` back would skip that sync.
-      window.history.replaceState(null, "", pathname + (query ? `?${query}` : "") + hash);
+      window.history.replaceState(null, "", pathname + (query !== "" ? `?${query}` : "") + hash);
       consecutiveFailures = 0;
     } catch {
       // SecurityError (rate limit hit by other code, sandboxed document) or

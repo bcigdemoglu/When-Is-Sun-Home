@@ -6,6 +6,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function DevShareLayout({ children }: { children: ReactNode }) {
+export default function DevShareLayout({ children }: { children: ReactNode }): ReactNode {
   return children;
 }

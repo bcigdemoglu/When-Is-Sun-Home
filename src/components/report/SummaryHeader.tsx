@@ -1,5 +1,6 @@
 "use client";
 
+import type { JSX } from "react";
 import { formatDate, formatDuration } from "./format";
 import { dayIndexInYear } from "./heatmap";
 import { useElementSize, useHour12 } from "./hooks";
@@ -31,9 +32,9 @@ export function SunSummaryHeader({
   year,
   buildingsStatus,
   className = "",
-}: SunSummaryHeaderProps) {
+}: SunSummaryHeaderProps): JSX.Element {
   const hour12 = useHour12();
-  const [statusRef, statusSize] = useElementSize<HTMLParagraphElement>();
+  const [statusRef, statusSize] = useElementSize();
   const maxChars = statusSize
     ? Math.max(24, Math.floor((statusSize.width - STATUS_BADGE_WIDTH) / STATUS_CHAR_WIDTH))
     : 44;
@@ -114,7 +115,7 @@ const BADGE_STYLE: Record<StatusIcon, { background: string; color: string; hatch
 
 /** The state as a small round badge: its colour AND its own icon, beside the words. */
 function StatusBadge({ icon, badge }: { icon: GlyphName; badge: StatusIcon | null }) {
-  if (!badge) {
+  if (badge === null) {
     return (
       <span
         className={`flex size-6 shrink-0 items-center justify-center ${icon === "warning" ? "text-danger" : "text-ink-2"}`}
@@ -128,7 +129,7 @@ function StatusBadge({ icon, badge }: { icon: GlyphName; badge: StatusIcon | nul
     <span
       data-testid={`status-${badge}`}
       className={`flex size-6 shrink-0 items-center justify-center rounded-full ring-1 ring-line ring-inset ${
-        style.hatch ? "report-hatch" : ""
+        style.hatch === true ? "report-hatch" : ""
       }`}
       style={{ backgroundColor: style.background, color: style.color }}
     >

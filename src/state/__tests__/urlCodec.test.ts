@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { summarizeYear } from "@/lib/analysis/summary";
-import type { PlaceSummary, YearAnalysis } from "@/lib/types";
+import type { PlaceSummary } from "@/lib/types";
 import {
   DEFAULT_SETTINGS,
   daysInMonth,
@@ -27,8 +27,29 @@ import {
   shareText,
 } from "../urlCodec";
 import { arbSettings } from "./arbitraries";
+import type { SummarizedYear } from "@/lib/analysis/summary";
+import { callUntyped } from "@/test/untyped";
+import { isRecord } from "@/lib/guards";
+
+/** `shareText` fed anything at all: it must still answer with a title and a text. */
+function shareTextUntyped(...args: unknown[]): { title: string; text: string } {
+  const result = callUntyped(shareText, ...args);
+  const title = isRecord(result) ? result["title"] : undefined;
+  const text = isRecord(result) ? result["text"] : undefined;
+  if (typeof title !== "string" || typeof text !== "string") {
+    throw new Error("shareText did not answer with a title and a text");
+  }
+  return { title, text };
+}
 
 /** A fixed "now" in a non-leap year, safe in every time zone. */
+/** `list[index]`, failing the test at once when it is not there. */
+function elementAt<T>(list: readonly T[], index: number): T {
+  const value = list[index];
+  if (value === undefined) throw new RangeError(`no element ${String(index)} in the list`);
+  return value;
+}
+
 const NOW_2026 = new Date(2026, 5, 15, 12);
 const NOW_2024 = new Date(2024, 5, 15, 12);
 
@@ -721,7 +742,10 @@ const arbSummary: fc.Arbitrary<PlaceSummary> = fc
       let sunMinutes = 0;
       let daylightMinutes = 0;
       for (let d = 0; d < dayCount; d++) {
-        const daylight = Math.min(1440, Math.max(0, Math.round(m.daylight + noise[d] * m.spread)));
+        const daylight = Math.min(
+          1440,
+          Math.max(0, Math.round(m.daylight + elementAt(noise, d) * m.spread)),
+        );
         daylightMinutes += daylight;
         sunMinutes +=
           Math.round((daylight * m.share) / 5) * 5 > daylight
@@ -734,7 +758,7 @@ const arbSummary: fc.Arbitrary<PlaceSummary> = fc
     const sun = summaries.reduce((sum, m) => sum + m.sunMinutes, 0);
     const daylight = summaries.reduce((sum, m) => sum + m.daylightMinutes, 0);
     // Only the fields `summarizeYear` reads.
-    const analysis = {
+    const analysis: SummarizedYear = {
       year,
       months: summaries.map((m) => ({
         avgSunHours: m.sunMinutes / m.dayCount / 60,
@@ -745,7 +769,7 @@ const arbSummary: fc.Arbitrary<PlaceSummary> = fc
         avgSunHoursPerDay: sun / 60 / days,
         sunFraction: daylight > 0 ? sun / daylight : 0,
       },
-    } as unknown as YearAnalysis;
+    };
     return summarizeYear(analysis);
   });
 
@@ -816,12 +840,9 @@ describe("summary in the share link (s)", () => {
     expect(decodeSummaryParam(value, 2026)).toBeNull();
   });
 
-  test.each([NaN, Infinity, 2026.5, 1899, 2200, "2026" as never, undefined as never])(
-    "rejects year %s",
-    (year) => {
-      expect(decodeSummaryParam(YARD_S, year)).toBeNull();
-    },
-  );
+  test.each([NaN, Infinity, 2026.5, 1899, 2200, "2026", undefined])("rejects year %s", (year) => {
+    expect(callUntyped(decodeSummaryParam, YARD_S, year)).toBeNull();
+  });
 
   test("never throws, whatever the string; what it accepts is self-consistent", () => {
     const check = (value: string) => {
@@ -832,20 +853,20 @@ describe("summary in the share link (s)", () => {
       expect(summary.monthlyDaylightHours).toHaveLength(12);
       summary.monthlySunHours.forEach((sun, month) => {
         expect(sun).toBeGreaterThanOrEqual(0);
-        expect(sun).toBeLessThanOrEqual(summary.monthlyDaylightHours[month]);
-        expect(summary.monthlyDaylightHours[month]).toBeLessThanOrEqual(24);
-        expect(sun).toBeLessThanOrEqual(summary.monthlySunHours[summary.bestMonth]);
-        expect(sun).toBeGreaterThanOrEqual(summary.monthlySunHours[summary.worstMonth]);
+        expect(sun).toBeLessThanOrEqual(elementAt(summary.monthlyDaylightHours, month));
+        expect(elementAt(summary.monthlyDaylightHours, month)).toBeLessThanOrEqual(24);
+        expect(sun).toBeLessThanOrEqual(elementAt(summary.monthlySunHours, summary.bestMonth));
+        expect(sun).toBeGreaterThanOrEqual(elementAt(summary.monthlySunHours, summary.worstMonth));
       });
       expect(summary.avgSunHoursPerDay).toBeLessThanOrEqual(
-        summary.monthlySunHours[summary.bestMonth] + 0.15,
+        elementAt(summary.monthlySunHours, summary.bestMonth) + 0.15,
       );
       expect(summary.sunFraction).toBeLessThanOrEqual(1);
     };
     fc.assert(fc.property(fc.string(), check), { numRuns: 1000 });
     fc.assert(fc.property(fc.string({ unit: "binary", maxLength: 100 }), check));
     // strings of the right shape, and real values with a few characters changed
-    const base36 = fc.constantFrom(..."0123456789abcdefghijklmnopqrstuvwxyz");
+    const base36 = fc.constantFrom(...Array.from("0123456789abcdefghijklmnopqrstuvwxyz"));
     const shaped = fc
       .tuple(
         fc.string({ unit: base36, minLength: 9, maxLength: 9 }),
@@ -860,8 +881,9 @@ describe("summary in the share link (s)", () => {
         fc.array(fc.tuple(fc.integer({ min: 0, max: 60 }), base36), { minLength: 1, maxLength: 3 }),
       )
       .map(([summary, edits]) => {
-        const chars = [...encodeSummaryParam(summary)];
-        for (const [at, char] of edits) chars[at] = char;
+        // The encoding is ASCII: one character per code unit.
+        const chars = Array.from(encodeSummaryParam(summary));
+        for (const [position, char] of edits) chars[position] = char;
         return chars.join("");
       });
     fc.assert(fc.property(mutated, check), { numRuns: 2000 });
@@ -869,13 +891,13 @@ describe("summary in the share link (s)", () => {
 
   test("encodeSummaryParam never throws; a summary without its months gives ''", () => {
     expect(encodeSummaryParam({ ...YARD_SUMMARY, monthlySunHours: [1, 2, 3] })).toBe("");
-    expect(encodeSummaryParam({} as never)).toBe("");
-    expect(encodeSummaryParam(null as never)).toBe("");
+    expect(callUntyped(encodeSummaryParam, {})).toBe("");
+    expect(callUntyped(encodeSummaryParam, null)).toBe("");
     expect(encodeSummaryParam({ ...YARD_SUMMARY, avgSunHoursPerDay: NaN })).toHaveLength(61);
     fc.assert(
       fc.property(fc.anything(), (junk) => {
-        const encoded = encodeSummaryParam(junk as never);
-        expect(encoded === "" || encoded.length === 61).toBe(true);
+        const encoded = callUntyped(encodeSummaryParam, junk);
+        expect(encoded === "" || (typeof encoded === "string" && encoded.length === 61)).toBe(true);
       }),
     );
   });
@@ -964,7 +986,8 @@ describe("buildShareUrl options", () => {
             includeDateTime ? sender : { ...sender, date: null, minuteOfDay: null },
           );
           expect(shown).toEqual(expected);
-          const year = expected.date ? Number(expected.date.slice(0, 4)) : NOW_2026.getFullYear();
+          const year =
+            expected.date !== null ? Number(expected.date.slice(0, 4)) : NOW_2026.getFullYear();
           expect(searchParamsToSummary(link.searchParams, { now: NOW_2026 })).toEqual({
             ...summary,
             year,
@@ -1035,7 +1058,7 @@ describe("shareText", () => {
       "Elm St: see when this spot gets direct sun",
     );
     expect(shareText("", WINDOW_SUMMARY).title).toBe("This spot: 4.0 h of direct sun a day");
-    expect(shareText(undefined as never, null).text).toBe(
+    expect(shareTextUntyped(undefined, null).text).toBe(
       "This spot: see when this spot gets direct sun.",
     );
   });
@@ -1048,7 +1071,7 @@ describe("shareText", () => {
   test("never throws", () => {
     fc.assert(
       fc.property(fc.anything(), fc.anything(), fc.anything(), (label, summary, options) => {
-        const result = shareText(label as never, summary as never, options as never);
+        const result = shareTextUntyped(label, summary, options);
         expect(typeof result.title).toBe("string");
         expect(typeof result.text).toBe("string");
         expect(result.title.length).toBeGreaterThan(0);

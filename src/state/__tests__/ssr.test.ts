@@ -28,19 +28,25 @@ describe("on the server", () => {
   });
 
   test("hydrateSettings and startUrlSync are inert", () => {
-    expect(() => state.hydrateSettings()).not.toThrow();
-    expect(() => state.hydrateSettings({ search: "?fov=90" })).not.toThrow();
+    expect(() => {
+      state.hydrateSettings();
+    }).not.toThrow();
+    expect(() => {
+      state.hydrateSettings({ search: "?fov=90" });
+    }).not.toThrow();
     expect(state.isSettingsHydrated()).toBe(false);
     expect(state.useSettings.getState().observer.fovDeg).toBe(180);
 
     const stop = state.startUrlSync();
-    expect(() => stop()).not.toThrow();
+    expect(() => {
+      stop();
+    }).not.toThrow();
     expect(vi.getTimerCount()).toBe(0);
   });
 
   test("actions work without storage and never start a timer or warn", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const s = state.useSettings.getState();
     s.setPlace({ lat: 1, lng: 2 });
     s.setObserver({ facingDeg: 370 });
@@ -48,7 +54,9 @@ describe("on the server", () => {
     expect(state.useSettings.getState().observer.facingDeg).toBe(10);
     expect(state.useSettings.getState().minuteOfDay).toBe(1439);
     expect(state.settingsStorage.hasPending()).toBe(false);
-    expect(() => state.settingsStorage.flush()).not.toThrow();
+    expect(() => {
+      state.settingsStorage.flush();
+    }).not.toThrow();
     expect(vi.getTimerCount()).toBe(0);
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
@@ -60,7 +68,11 @@ describe("on the server", () => {
       state.useUrlSync();
       const observer = state.useSettings(state.selectObserver);
       const place = state.useSettings(state.selectPlace);
-      return createElement("p", null, `${hydrated}|${observer.mode}|${observer.fovDeg}|${place}`);
+      return createElement(
+        "p",
+        null,
+        `${hydrated}|${observer.mode}|${observer.fovDeg}|${JSON.stringify(place)}`,
+      );
     };
     expect(renderToString(createElement(App))).toContain("false|yard|180|null");
   });
@@ -112,7 +124,9 @@ describe("barrel", () => {
 
   test("the store exposes exactly the specified actions", () => {
     const s = state.useSettings.getState();
-    const actions = Object.keys(s).filter((key) => typeof s[key as keyof typeof s] === "function");
+    const actions = Object.entries(s)
+      .filter(([, value]) => typeof value === "function")
+      .map(([key]) => key);
     expect(actions.sort()).toEqual(
       [
         "hydrate",

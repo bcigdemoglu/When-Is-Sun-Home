@@ -25,7 +25,7 @@
  */
 import type { ListingAddress } from "./listingLink";
 import { findListingMatch } from "./listingMatch";
-import { isAbortError } from "./net";
+import { isAborted, isAbortError } from "./net";
 import { NOMINATIM_ENABLED, searchPlacesNominatim } from "./nominatim";
 import { searchPlaces } from "./photon";
 import { isPhotonResting, reportPhotonFailure, reportPhotonSuccess } from "./photonHealth";
@@ -65,22 +65,26 @@ export async function lookUpListing(
     photon: !NOMINATIM_ENABLED || !isPhotonResting(),
     nominatim: NOMINATIM_ENABLED,
   };
-  const questions = link.streetQuery ? [link.query, link.streetQuery] : [link.query];
+  const questions = link.streetQuery !== null ? [link.query, link.streetQuery] : [link.query];
 
-  let fallback: PlaceSuggestion[] = [];
-  let answered = false;
-  let failure: unknown = null;
+  // Kept in an object: `ask` updates it from inside a closure.
+  const progress: { answered: boolean; fallback: PlaceSuggestion[] } = {
+    answered: false,
+    fallback: [],
+  };
+  /** The last service's failure, as it was thrown. */
+  let failure: { error: unknown } | null = null;
 
   /** Ask one service its questions; the lookup's result if one found the house. */
   const ask = async (search: Search): Promise<ListingLookup | null> => {
     for (const question of questions) {
       const found = await search(question);
-      answered = true;
+      progress.answered = true;
       const match = findListingMatch(link, found);
       if (match) {
         return { match, suggestions: [match, ...found.filter((other) => other !== match)] };
       }
-      if (fallback.length === 0) fallback = found;
+      if (progress.fallback.length === 0) progress.fallback = found;
     }
     return null;
   };
@@ -94,9 +98,9 @@ export async function lookUpListing(
       });
       if (result) return result;
     } catch (error) {
-      if (signal?.aborted || isAbortError(error)) throw error;
+      if (isAborted(signal) || isAbortError(error)) throw error;
       reportPhotonFailure();
-      failure = error;
+      failure = { error };
     }
   }
 
@@ -107,11 +111,14 @@ export async function lookUpListing(
       );
       if (result) return result;
     } catch (error) {
-      if (signal?.aborted || isAbortError(error)) throw error;
-      failure = error;
+      if (isAborted(signal) || isAbortError(error)) throw error;
+      failure = { error };
     }
   }
 
-  if (!answered) throw failure ?? new Error("Place search is unavailable");
-  return { match: null, suggestions: fallback };
+  if (!progress.answered) {
+    if (failure !== null) throw failure.error;
+    throw new Error("Place search is unavailable");
+  }
+  return { match: null, suggestions: progress.fallback };
 }

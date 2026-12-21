@@ -9,6 +9,7 @@ import {
   SECTION_LINK_TIMEOUT_MS,
   useSectionLink,
 } from "./useSectionLink";
+import { rectAt } from "@/test/dom";
 
 const scrollIntoView = vi.fn();
 let top = 0;
@@ -16,12 +17,14 @@ let top = 0;
 function addSection(id: string): HTMLElement {
   const element = document.createElement("section");
   element.id = id;
-  element.getBoundingClientRect = () => ({ top }) as DOMRect;
+  element.getBoundingClientRect = () => rectAt(top);
   document.body.appendChild(element);
   return element;
 }
 
-const tick = (ms = SECTION_LINK_POLL_MS) => act(() => void vi.advanceTimersByTime(ms));
+const tick = (ms = SECTION_LINK_POLL_MS) => {
+  act(() => void vi.advanceTimersByTime(ms));
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -39,7 +42,12 @@ afterEach(() => {
 function open(hash: string, options: Partial<Parameters<typeof useSectionLink>[0]> = {}) {
   window.history.replaceState(null, "", `/?lat=45.5&lng=-122.6${hash}`);
   const props = { hasPlace: true, canJump: () => true, settled: false, ...options };
-  return renderHook((p: typeof props) => useSectionLink(p), { initialProps: props });
+  return renderHook(
+    (p: typeof props) => {
+      useSectionLink(p);
+    },
+    { initialProps: props },
+  );
 }
 
 describe("useSectionLink", () => {

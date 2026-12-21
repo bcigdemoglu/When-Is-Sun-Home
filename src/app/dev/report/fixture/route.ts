@@ -5,7 +5,7 @@ import path from "node:path";
  * Development only: serves the recorded Overpass response used by the tests
  * (real buildings around Pacific Heights, San Francisco) to the report harness.
  */
-export async function GET() {
+export async function GET(): Promise<Response> {
   if (process.env.NODE_ENV === "production") {
     return new Response("Not found", { status: 404 });
   }

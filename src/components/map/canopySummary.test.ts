@@ -55,7 +55,8 @@ function gridOf(rows: string[]): CanopyGrid {
   const labels = new Int32Array(size * size);
   rows.forEach((row, y) => {
     expect(row.length).toBe(size);
-    [...row].forEach((char, x) => {
+    for (let x = 0; x < row.length; x++) {
+      const char = row.charAt(x);
       const i = y * size + x;
       if (char === " ") ground[i] = GROUND_NO_DATA;
       else if (char === ".") ground[i] = GROUND_OPEN;
@@ -66,7 +67,7 @@ function gridOf(rows: string[]): CanopyGrid {
         ground[i] = GROUND_TREE;
         feet[i] = char === "t" ? 15 : char === "T" ? 40 : 80;
       }
-    });
+    }
   });
   return { window, ground, feet, labels, cover: null };
 }
@@ -136,16 +137,21 @@ describe("heightNear", () => {
 describe("countCrowns", () => {
   it("counts separate tops, not every tall pixel", () => {
     // Two crowns far apart (each a plateau with a peak) and a low shrub that does not count.
-    const rows = Array.from({ length: 16 }, () => ".".repeat(16).split(""));
+    const rows = Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => "."));
+    const paint = (x: number, y: number, char: string) => {
+      const row = rows[y];
+      if (row === undefined) throw new RangeError(`No row ${y} in the picture`);
+      row[x] = char;
+    };
     for (const [cx, cy] of [
       [3, 3],
       [12, 12],
-    ]) {
+    ] as const) {
       for (let y = cy - 2; y <= cy + 2; y++)
-        for (let x = cx - 2; x <= cx + 2; x++) rows[y][x] = "T";
-      rows[cy][cx] = "H";
+        for (let x = cx - 2; x <= cx + 2; x++) paint(x, y, "T");
+      paint(cx, cy, "H");
     }
-    rows[12][2] = "t";
+    paint(2, 12, "t");
     const grid = gridOf(rows.map((row) => row.join("")));
     expect(countCrowns(grid, all(grid))).toBe(2);
   });
@@ -160,8 +166,8 @@ describe("canopySides", () => {
   it("says which side of an area its trees are on", () => {
     const grid = gridOf(["......", "......", "......", "......", "TTTTTT", "TTTTTT"]);
     const sides = canopySides(grid, all(grid));
-    expect(sides[0].side).toBe("south");
-    expect(sides[0].share).toBeGreaterThan(0.6);
+    expect(sides[0]?.side).toBe("south");
+    expect(sides[0]?.share).toBeGreaterThan(0.6);
   });
 });
 
@@ -207,7 +213,7 @@ describe("lotCanopy", () => {
     expect(cover.cover).toBeCloseTo(17 / yardPixels);
     expect(cover.tallestFt).toBe(80);
     expect(crowns).toBe(2);
-    expect(sides[0].side).toBe("west");
+    expect(sides[0]?.side).toBe("west");
     expect(yardSqFt).toBeGreaterThan(0);
   });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo } from "react";
+import { useId, useMemo, type JSX } from "react";
 
 import { hasTerrainIn } from "@/lib/report/sun";
 
@@ -62,7 +62,7 @@ export function SunReport({
   pinOnBuilding,
   onSelectDateTime,
   renderSectionShare,
-}: SunReportProps) {
+}: SunReportProps): JSX.Element {
   const hour12 = useHour12();
   const hatchId = `hatch-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const context = useMemo(

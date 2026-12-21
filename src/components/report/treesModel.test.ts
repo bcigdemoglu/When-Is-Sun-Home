@@ -10,6 +10,7 @@ import {
   parseStreetTrees,
   parseTaxlots,
 } from "@/lib/trees/portland";
+import { at } from "./guards";
 import {
   FRONT_MAX,
   addressFor,
@@ -29,7 +30,7 @@ const json = (name: string): unknown =>
   JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), "utf8"));
 const bytes = (name: string) => {
   const data = fs.readFileSync(path.join(FIXTURES, name));
-  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
 };
 
 const HOUSE = { lat: 45.5382208, lng: -122.6257477, name: "2124 Northeast 36th Avenue, Portland" };
@@ -53,7 +54,7 @@ beforeAll(async () => {
 function inputs(overrides: Partial<TreeInputs> = {}): TreeInputs {
   return {
     place: HOUSE,
-    lot: ready(parseTaxlots(json("taxlot"))[0]),
+    lot: ready(at(parseTaxlots(json("taxlot")), 0)),
     nearby: ready(parseStreetTrees(json("nearby-trees"))),
     blockTrees: ready(parseStreetTrees(json("block-trees"))),
     blockLots: ready(parseTaxlots(json("block-lots"))),
@@ -80,7 +81,7 @@ describe("treeRegion", () => {
 
 describe("the address", () => {
   it("is the lot's own, else the place's name, and waits for the lot", () => {
-    const lot = parseTaxlots(json("taxlot"))[0];
+    const lot = at(parseTaxlots(json("taxlot")), 0);
     expect(addressFor(HOUSE, ready(lot))).toEqual({
       address: { number: 2124, street: "NE 36TH AVE" },
       source: "lot",
@@ -155,14 +156,16 @@ describe("buildTreeReport, at 2124 NE 36th Ave", () => {
     expect(area.heritage.state).toBe("ready");
     if (area.heritage.state !== "ready") return;
     expect(area.heritage.value).toHaveLength(2);
-    expect(area.heritage.value[0].distanceM).toBeLessThanOrEqual(area.heritage.value[1].distanceM);
+    expect(at(area.heritage.value, 0).distanceM).toBeLessThanOrEqual(
+      at(area.heritage.value, 1).distanceM,
+    );
   });
 
   it("says when nothing is recorded in front, and offers the nearest", () => {
     const { front } = buildTreeReport(
       inputs({
         lot: ready({
-          ...parseTaxlots(json("taxlot"))[0],
+          ...at(parseTaxlots(json("taxlot")), 0),
           address: { number: 2130, street: "NE 36TH AVE" },
         }),
       }),
@@ -172,7 +175,7 @@ describe("buildTreeReport, at 2124 NE 36th Ave", () => {
   });
 
   it("caps a big lot's list", () => {
-    const tree = parseStreetTrees(json("block-trees"))[0];
+    const tree = at(parseStreetTrees(json("block-trees")), 0);
     const many = Array.from({ length: 9 }, (_, i) => ({
       ...tree,
       id: i,
@@ -184,9 +187,9 @@ describe("buildTreeReport, at 2124 NE 36th Ave", () => {
   });
 
   it("gives a young tree no laser height of its own", () => {
-    const tree = { ...parseStreetTrees(json("block-trees"))[0], diameterIn: 1.1 };
+    const tree = { ...at(parseStreetTrees(json("block-trees")), 0), diameterIn: 1.1 };
     const { front } = buildTreeReport(inputs({ blockTrees: ready([tree]) }));
-    expect(front.state === "ready" && front.value.trees[0].heightFt).toBe("small");
+    expect(front.state === "ready" && front.value.trees[0]?.heightFt).toBe("small");
   });
 
   it("fails quietly, part by part", () => {
@@ -241,7 +244,7 @@ describe("streetSide", () => {
   it("is the middle of the trees in front, else the nearest tree on the street", () => {
     const trees = parseStreetTrees(json("block-trees"));
     const middle = streetSide(trees, ready(trees), null, HOUSE);
-    expect(middle?.lng).toBeCloseTo((trees[0].lng + trees[1].lng) / 2);
+    expect(middle?.lng).toBeCloseTo((at(trees, 0).lng + at(trees, 1).lng) / 2);
     const nearest = streetSide([], ready(trees), { number: 2130, street: "NE 36TH AVE" }, HOUSE);
     expect(nearest).not.toBeNull();
     expect(streetSide([], ready(trees), { number: 1, street: "SE OAK ST" }, HOUSE)).toBeNull();

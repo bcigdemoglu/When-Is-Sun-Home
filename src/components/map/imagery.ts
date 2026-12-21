@@ -129,7 +129,7 @@ function abortError(): DOMException {
 
 function pauseFor(ms: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
+    if (signal?.aborted === true) {
       reject(abortError());
       return;
     }
@@ -171,7 +171,7 @@ export async function fetchPicture(
   for (let failedAttempts = 0; ;) {
     let problem: unknown;
     try {
-      const response = await fetchImpl(address, { signal });
+      const response = await fetchImpl(address, { signal: signal ?? null });
       if (response.ok) return { data: await response.arrayBuffer() };
       if (response.status === 404 && missingIsFinal) throw new NoSuchPictureError();
       problem = new Error(`The aerial photo service answered HTTP ${response.status}`);
@@ -179,7 +179,7 @@ export async function fetchPicture(
       if (error instanceof NoSuchPictureError) throw error;
       problem = error;
     }
-    if (signal?.aborted) throw abortError();
+    if (signal?.aborted === true) throw abortError();
     failedAttempts++;
     const wait = waits[failedAttempts - 1];
     if (wait === undefined) throw problem;
@@ -214,7 +214,7 @@ export function createLimiter(limit: number) {
     else running--;
   };
   return async function run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (signal?.aborted) throw abortError();
+    if (signal?.aborted === true) throw abortError();
     if (running < limit) {
       running++;
     } else {

@@ -3,6 +3,7 @@
  */
 import { sunPositionAt, sunTimesFor } from "@/lib/solar/position";
 import { localMidnightMs, localMsToUtcMs, yearOfDate, zoneOffsetTable } from "@/lib/solar/timezone";
+import { at } from "@/lib/arrays";
 import {
   SunState,
   type DayAnalysis,
@@ -41,7 +42,7 @@ export function windowsFromStates(
       current = null;
       continue;
     }
-    const start = minutes ? minutes[i] : i * stepMinutes;
+    const start = minutes === undefined ? i * stepMinutes : at(minutes, i);
     if (current !== null && Math.abs(current.endMinute - start) < 1e-9) {
       current.endMinute = start + stepMinutes;
     } else {

@@ -35,7 +35,9 @@ describe("usesKeysItself", () => {
   function element(html: string, selector: string): Element {
     const host = document.createElement("div");
     host.innerHTML = html;
-    return host.querySelector(selector)!;
+    const found = host.querySelector(selector);
+    if (found === null) throw new Error(`no ${selector} in ${html}`);
+    return found;
   }
 
   it("recognises places where arrows or typing already mean something", () => {

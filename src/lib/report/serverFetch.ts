@@ -50,13 +50,15 @@ export class UpstreamRefusedError extends Error {
 export function upstreamOrigin(
   env: Record<string, string | undefined> = process.env,
 ): string | null {
-  const origin = env.SUN_UPSTREAM_ORIGIN;
-  if (!origin || env.VERCEL) return null;
-  return origin.replace(/\/+$/, "");
+  const origin = env["SUN_UPSTREAM_ORIGIN"]?.replace(/\/+$/, "") ?? "";
+  const onVercel = (env["VERCEL"] ?? "") !== "";
+  return origin === "" || onVercel ? null : origin;
 }
 
 export function routeUpstream(url: URL, origin: string | null): string {
-  return origin ? `${origin}/${url.host}${url.pathname}${url.search}` : url.href;
+  return origin !== null && origin !== ""
+    ? `${origin}/${url.host}${url.pathname}${url.search}`
+    : url.href;
 }
 
 const limiters = new Map<string, ReturnType<typeof createLimiter>>();
@@ -83,17 +85,15 @@ export const serverFetch: typeof fetch = async (input, init = {}) => {
     url.host === "tiles.openfreemap.org" && url.pathname.replace(/\/$/, "") === "/planet"
       ? TILE_INDEX_REVALIDATE_S
       : rule.revalidateS;
-  const cache =
-    method === "GET" && revalidate > 0
-      ? { next: { revalidate } }
-      : { cache: "no-store" as RequestCache };
+  const cache: RequestInit =
+    method === "GET" && revalidate > 0 ? { next: { revalidate } } : { cache: "no-store" };
   return limiterFor(url.host, rule.parallel)(
     () =>
       fetch(routeUpstream(url, upstreamOrigin()), {
         ...init,
         headers,
         ...cache,
-      } as RequestInit),
+      }),
     init.signal ?? undefined,
   );
 };

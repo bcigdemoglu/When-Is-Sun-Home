@@ -1,13 +1,17 @@
 "use client";
 
-import { addProtocol, type Marker as MapLibreMarker } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  addProtocol,
+  type ExpressionSpecification,
+  type FilterSpecification,
+  type Marker as MapLibreMarker,
+} from "maplibre-gl";
+import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import MapGL, {
   AttributionControl,
   Layer,
   Marker,
   Source,
-  type ErrorEvent,
   type MapLayerMouseEvent,
   type MapRef,
   type MarkerDragEvent,
@@ -147,8 +151,8 @@ function sunSourcesBack(map: ReturnType<MapRef["getMap"]>): boolean {
 }
 
 const EMPTY_SHADOWS = { type: "FeatureCollection" as const, features: [] };
-const PIN_BUILDING_FILTER = ["==", ["get", "pin"], true];
-const BLOCKER_FILTER = ["==", ["get", "blocker"], true];
+const PIN_BUILDING_FILTER: FilterSpecification = ["==", ["get", "pin"], true];
+const BLOCKER_FILTER: FilterSpecification = ["==", ["get", "blocker"], true];
 const MAP_STYLE = { width: "100%", height: "100%" };
 const COMPASS_MARKER_STYLE = { pointerEvents: "none" as const };
 
@@ -168,9 +172,20 @@ export interface SunMapProps {
   /** `properties.id` of the building the pin sits in, if any. */
   pinBuildingId: string | null;
   /** The user picked a spot on the map (click, drag or keyboard nudge). */
-  onPlacePin(spot: LatLng): void;
+  onPlacePin: (spot: LatLng) => void;
   /** The map cannot be shown at all (no WebGL, context lost for good). */
-  onFatalError(error: unknown): void;
+  onFatalError: (error: unknown) => void;
+}
+
+/**
+ * What MapLibre's `error` event really carries: no map at all when it could
+ * not start, and the source of a tile that failed to load. (The binding's
+ * own `ErrorEvent` type promises a map every time.)
+ */
+interface MapErrorEvent {
+  target?: unknown;
+  sourceId?: unknown;
+  error: unknown;
 }
 
 /** Strip the "Map marker" button semantics MapLibre gives every marker wrapper. */
@@ -189,7 +204,7 @@ export default function SunMap({
   pinBuildingId,
   onPlacePin,
   onFatalError,
-}: SunMapProps) {
+}: SunMapProps): JSX.Element {
   const observer = useSettings(selectObserver);
   const layers = useSettings(selectLayers);
   const isDark = usePrefersDark();
@@ -229,6 +244,8 @@ export default function SunMap({
   const commandSeq = useMapUi((state) => state.commandSeq);
   /** Id of the first of the basemap's closing label layers: our layers go right below it. */
   const [labelLayerId, setLabelLayerId] = useState<string | undefined>(undefined);
+  // Our layers go right below the basemap's labels; on top when it has none.
+  const beneathLabels = labelLayerId === undefined ? {} : { beforeId: labelLayerId };
   /** Where the pin is while it is being dragged. */
   const [dragSpot, setDragSpot] = useState<LatLng | null>(null);
 
@@ -270,7 +287,12 @@ export default function SunMap({
   const flight = useRef<{ center: [number, number]; zoom: number; pitch: number } | null>(null);
   const lastDragEndAt = useRef(0);
   const [clickGate] = useState(() => createClickGate());
-  useEffect(() => () => clickGate.cancel(), [clickGate]);
+  useEffect(
+    () => () => {
+      clickGate.cancel();
+    },
+    [clickGate],
+  );
 
   // ── Camera: follow the place, unless the user put it there by hand ───────
   useEffect(() => {
@@ -366,8 +388,9 @@ export default function SunMap({
       case "recenter": {
         const spot = useSettings.getState().place;
         if (!spot) break;
+        const center: [number, number] = [spot.lng, spot.lat];
         const options = {
-          center: [spot.lng, spot.lat] as [number, number],
+          center,
           zoom: Math.max(map.getZoom(), PLACE_ZOOM - 1),
         };
         if (animate) map.flyTo({ ...options, duration: 900, essential: true });
@@ -409,7 +432,12 @@ export default function SunMap({
     }
   }, [ready, imagery, reducedMotion]);
 
-  useEffect(() => () => useMapUi.getState().report({ ready: false }), []);
+  useEffect(
+    () => () => {
+      useMapUi.getState().report({ ready: false });
+    },
+    [],
+  );
 
   // ── Markers: accessible names ───────────────────────────────────────────
   useEffect(() => {
@@ -423,7 +451,10 @@ export default function SunMap({
   // ── Data for the layers ─────────────────────────────────────────────────
   // Every building in view: MapLibre loads these tiles as the map moves.
   const tileTemplate = useTileTemplate();
-  const cityTiles = useMemo(() => (tileTemplate ? [tileTemplate] : null), [tileTemplate]);
+  const cityTiles = useMemo(
+    () => (tileTemplate !== null && tileTemplate !== "" ? [tileTemplate] : null),
+    [tileTemplate],
+  );
   // Where buildings were analysed, untagged ones are drawn as tall as the
   // analysis took them to be; elsewhere, as the tiles have them.
   const untaggedM = useMemo(() => untaggedHeightM(buildings), [buildings]);
@@ -492,6 +523,7 @@ export default function SunMap({
       done();
     };
     const onIdle = () => {
+      map.off("idle", onIdle);
       frame = requestAnimationFrame(finish);
     };
     const onRender = () => {
@@ -507,7 +539,7 @@ export default function SunMap({
       map.off("idle", onIdle);
       map.off("render", onRender);
     };
-    map.once("idle", onIdle);
+    map.on("idle", onIdle);
     map.on("render", onRender);
     return stop;
   };
@@ -549,7 +581,12 @@ export default function SunMap({
     [buildings, shownBlockerId, pinBuildingId, untaggedM],
   );
   const highlightColor = useMemo(
-    () => ["case", ["==", ["get", "blocker"], true], theme.blocked, theme.pinBuilding],
+    (): ExpressionSpecification => [
+      "case",
+      ["==", ["get", "blocker"], true],
+      theme.blocked,
+      theme.pinBuilding,
+    ],
     [theme.blocked, theme.pinBuilding],
   );
   // Over the photos nothing stands up: the roofs are in the picture.
@@ -571,12 +608,15 @@ export default function SunMap({
     const spot = { lat: event.lngLat.lat, lng: event.lngLat.lng };
     clickGate.click(
       { x: event.point.x, y: event.point.y, timeMs: original.timeStamp, detail: original.detail },
-      () => placePin(spot),
+      () => {
+        placePin(spot);
+      },
     );
   };
 
-  const onDrag = (event: MarkerDragEvent) =>
+  const onDrag = (event: MarkerDragEvent) => {
     setDragSpot({ lat: event.lngLat.lat, lng: event.lngLat.lng });
+  };
   const onDragEnd = (event: MarkerDragEvent) => {
     lastDragEndAt.current = performance.now();
     setDragSpot(null);
@@ -599,11 +639,11 @@ export default function SunMap({
     placePin(offsetByMeters({ lat, lng }, delta[0], delta[1]));
   };
 
-  const onError = (event: ErrorEvent) => {
+  const onError = (event: MapErrorEvent) => {
     // No map instance: MapLibre could not start at all (typically no WebGL).
     // Anything later (a tile that failed to load, …) is not worth a crash.
-    const { target, sourceId } = event as { target?: unknown; sourceId?: string };
-    if (!target) onFatalError(event.error);
+    const { target, sourceId } = event;
+    if (target === undefined || target === null) onFatalError(event.error);
     // Missing building tiles are not worth a word either: they get one more
     // try when the page is next looked at (see tileRefresh.ts).
     // (Only those: MapLibre cannot reload a failed PHOTO tile in place — it
@@ -632,10 +672,12 @@ export default function SunMap({
         maxTileCacheSize={MAX_CACHED_TILES}
         onClick={onClick}
         onDblClick={clickGate.cancel}
-        onPitchEnd={(event) => useMapUi.getState().report({ tilted: event.viewState.pitch > 5 })}
-        onRotateEnd={(event) =>
-          useMapUi.getState().report({ bearing: Math.round(event.viewState.bearing) })
-        }
+        onPitchEnd={(event) => {
+          useMapUi.getState().report({ tilted: event.viewState.pitch > 5 });
+        }}
+        onRotateEnd={(event) => {
+          useMapUi.getState().report({ bearing: Math.round(event.viewState.bearing) });
+        }}
         onStyleData={(event) => {
           const map = event.target;
           setLabelLayerId(
@@ -667,14 +709,16 @@ export default function SunMap({
           const watch = createContextLossWatch({
             graceMs: CONTEXT_LOSS_GRACE_MS,
             isVisible: () => document.visibilityState === "visible",
-            onGone: () => onFatalError(new Error("WebGL context lost")),
+            onGone: () => {
+              onFatalError(new Error("WebGL context lost"));
+            },
           });
           // Building tiles that failed while the page was away, or offline,
           // are asked for once more on return.
           const tiles = createTileRefreshWatch({
             delayMs: TILE_REFRESH_DELAY_MS,
             isVisible: () => document.visibilityState === "visible",
-            isOnline: () => navigator.onLine !== false,
+            isOnline: () => navigator.onLine,
             refresh: () => {
               if (map.getSource(CITY_SOURCE_ID)) map.refreshTiles(CITY_SOURCE_ID);
             },
@@ -684,11 +728,17 @@ export default function SunMap({
             watch.visibilityChanged();
             if (document.visibilityState === "visible") tiles.woke();
           };
-          const onOnline = () => tiles.woke();
+          const onOnline = () => {
+            tiles.woke();
+          };
           document.addEventListener("visibilitychange", onVisibility);
           window.addEventListener("online", onOnline);
-          map.on("webglcontextlost", () => watch.lost());
-          map.on("webglcontextrestored", () => watch.restored());
+          map.on("webglcontextlost", () => {
+            watch.lost();
+          });
+          map.on("webglcontextrestored", () => {
+            watch.restored();
+          });
           map.on("remove", () => {
             watch.dispose();
             tiles.dispose();
@@ -729,7 +779,7 @@ export default function SunMap({
           <Layer
             id={IMAGERY_BASE_SOURCE_ID}
             type="raster"
-            beforeId={labelLayerId}
+            {...beneathLabels}
             layout={{ visibility: imageryVisibility }}
           />
         </Source>
@@ -745,7 +795,7 @@ export default function SunMap({
             id={IMAGERY_DETAIL_SOURCE_ID}
             type="raster"
             minzoom={IMAGERY_DETAIL.minzoom}
-            beforeId={labelLayerId}
+            {...beneathLabels}
             layout={{ visibility: detailVisibility }}
           />
         </Source>
@@ -769,7 +819,7 @@ export default function SunMap({
             <Layer
               id={region.sourceId}
               type="raster"
-              beforeId={labelLayerId}
+              {...beneathLabels}
               layout={{ visibility: imagery && regionalId === region.id ? "visible" : "none" }}
             />
           </Source>
@@ -795,7 +845,7 @@ export default function SunMap({
             id={TREES_SOURCE_ID}
             type="raster"
             minzoom={TREE_MIN_ZOOM}
-            beforeId={labelLayerId}
+            {...beneathLabels}
             layout={{ visibility: trees ? "visible" : "none" }}
           />
         </Source>
@@ -819,7 +869,7 @@ export default function SunMap({
           <Layer
             id="sun-roofs"
             type="fill-extrusion"
-            beforeId={labelLayerId}
+            {...beneathLabels}
             layout={{ visibility: imageryVisibility }}
             paint={{
               "fill-extrusion-color": theme.shadow,
@@ -845,7 +895,7 @@ export default function SunMap({
           <Layer
             id="sun-shadows"
             type="fill-extrusion"
-            beforeId={labelLayerId}
+            {...beneathLabels}
             paint={{
               "fill-extrusion-color": theme.shadow,
               "fill-extrusion-height": 0.05,
@@ -877,7 +927,7 @@ export default function SunMap({
               type="fill"
               source-layer={BUILDING_TILE_LAYER}
               minzoom={CITY_MIN_ZOOM}
-              beforeId={labelLayerId}
+              {...beneathLabels}
               filter={CITY_BUILDING_FILTER}
               layout={{ visibility: cityFlatVisibility }}
               paint={{
@@ -891,7 +941,7 @@ export default function SunMap({
               type="fill-extrusion"
               source-layer={BUILDING_TILE_LAYER}
               minzoom={CITY_MIN_ZOOM}
-              beforeId={labelLayerId}
+              {...beneathLabels}
               filter={CITY_BUILDING_FILTER}
               layout={{ visibility: extrudedVisibility }}
               paint={{
@@ -922,10 +972,10 @@ export default function SunMap({
           <Layer
             id="sun-highlight-flat"
             type="fill"
-            beforeId={labelLayerId}
+            {...beneathLabels}
             layout={{ visibility: flatVisibility }}
             paint={{
-              "fill-color": highlightColor as never,
+              "fill-color": highlightColor,
               // Over a photo only a tint: the building itself stays visible.
               "fill-opacity": imagery ? 0.22 : 0.9,
             }}
@@ -933,10 +983,10 @@ export default function SunMap({
           <Layer
             id="sun-highlight-3d"
             type="fill-extrusion"
-            beforeId={labelLayerId}
+            {...beneathLabels}
             layout={{ visibility: extrudedVisibility }}
             paint={{
-              "fill-extrusion-color": highlightColor as never,
+              "fill-extrusion-color": highlightColor,
               "fill-extrusion-height": ["get", "heightM"],
               "fill-extrusion-base": 0,
               "fill-extrusion-opacity": 0.8,
@@ -946,23 +996,23 @@ export default function SunMap({
           <Layer
             id="sun-highlight-edge"
             type="line"
-            beforeId={labelLayerId}
+            {...beneathLabels}
             layout={{ visibility: imageryVisibility, "line-join": "round" }}
             paint={{ "line-color": theme.surface, "line-width": 6, "line-opacity": 0.85 }}
           />
           <Layer
             id="sun-blocker-outline"
             type="line"
-            beforeId={labelLayerId}
-            filter={BLOCKER_FILTER as never}
+            {...beneathLabels}
+            filter={BLOCKER_FILTER}
             layout={{ visibility: imageryVisibility, "line-join": "round" }}
             paint={{ "line-color": theme.blocked, "line-width": 3 }}
           />
           <Layer
             id="sun-pin-building"
             type="line"
-            beforeId={labelLayerId}
-            filter={PIN_BUILDING_FILTER as never}
+            {...beneathLabels}
+            filter={PIN_BUILDING_FILTER}
             layout={{ "line-join": "round" }}
             paint={{ "line-color": theme.accent, "line-width": imagery ? 3 : 2.5 }}
           />
@@ -998,7 +1048,9 @@ export default function SunMap({
             onDragStart={onDrag}
             onDrag={onDrag}
             onDragEnd={onDragEnd}
-            onClick={(event) => event.originalEvent.stopPropagation()}
+            onClick={(event) => {
+              event.originalEvent.stopPropagation();
+            }}
           >
             <div
               role="button"

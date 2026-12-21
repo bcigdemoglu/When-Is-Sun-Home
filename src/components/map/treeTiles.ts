@@ -46,10 +46,11 @@ const FALLBACK: readonly [number, number, number] = [128, 128, 128];
 export function parseHexColour(value: string): [number, number, number] | null {
   const hex = value.trim();
   const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(hex);
-  if (short) return [1, 2, 3].map((i) => Number.parseInt(short[i] + short[i], 16)) as never;
   const long = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (long) return [1, 2, 3].map((i) => Number.parseInt(long[i], 16)) as never;
-  return null;
+  const digits = short ? short.slice(1).map((digit) => digit + digit) : long?.slice(1);
+  const [red, green, blue] = (digits ?? []).map((pair) => Number.parseInt(pair, 16));
+  if (red === undefined || green === undefined || blue === undefined) return null;
+  return [red, green, blue];
 }
 
 /**
@@ -112,7 +113,9 @@ function treeWorker(): Worker | null {
       else job.reject(new Error(result.message));
     };
     // It could not start (an old browser, a blocked script): from now on the page does the work.
-    started.onerror = () => giveUpOnWorker("The tree tile worker failed");
+    started.onerror = () => {
+      giveUpOnWorker("The tree tile worker failed");
+    };
     worker = started;
   } catch {
     worker = null;
@@ -173,13 +176,20 @@ async function asMapImage({ size, pixels }: TreeTilePixels): Promise<ImageBitmap
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   canvas.getContext("2d")?.putImageData(image, 0, 0);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  const blob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob(resolve, "image/png");
+  });
   if (!blob) throw new Error("Could not encode a tree tile");
   return blob.arrayBuffer();
 }
 
 function abortError(): DOMException {
   return new DOMException("The operation was aborted.", "AbortError");
+}
+
+/** Whether MapLibre has given up on the tile: asked after every wait, as it can happen at any time. */
+function wasAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }
 
 /**
@@ -200,17 +210,17 @@ export async function loadTreeTile(
     fetchPicture(treeHeightsUrl(request), TREE_RETRY_WAITS_MS, false, options),
     // The same address the map and the sun computation read the buildings
     // from: where they have, this comes from the browser's cache.
-    loadTileTemplate({ signal, fetchImpl: options.fetchImpl }).then((template) =>
+    loadTileTemplate(options).then((template) =>
       fetchPicture(tileUrl(template, frame.buildingTile), TREE_RETRY_WAITS_MS, false, options),
     ),
   ]);
-  if (signal?.aborted) throw abortError();
+  if (wasAborted(signal)) throw abortError();
 
   // Old browsers (iOS before 16.4) cannot inflate a PNG by themselves: there
   // the browser's own image decoder reads the heights, here in the page (a
   // canvas read-back; a foot of anti-fingerprinting noise would not matter).
   const decoded = canDecodePng() ? undefined : await decodeTileInBrowser(new Blob([heights.data]));
-  if (signal?.aborted) throw abortError();
+  if (wasAborted(signal)) throw abortError();
 
   const pixels = await render({
     id: nextJobId++,
@@ -221,6 +231,6 @@ export async function loadTreeTile(
     buildingZoom: frame.buildingTile.z,
     palette: readTreePalette(request.look),
   });
-  if (signal?.aborted) throw abortError();
+  if (wasAborted(signal)) throw abortError();
   return { data: await asMapImage(pixels) };
 }

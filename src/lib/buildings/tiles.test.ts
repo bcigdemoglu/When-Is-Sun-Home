@@ -296,9 +296,9 @@ describe("areaFromKey", () => {
   });
 
   test("rejects non-strings without throwing", () => {
-    expect(areaFromKey(undefined as unknown as string)).toBeNull();
-    expect(areaFromKey(null as unknown as string)).toBeNull();
-    expect(areaFromKey(42 as unknown as string)).toBeNull();
+    expect(areaFromKey(undefined)).toBeNull();
+    expect(areaFromKey(null)).toBeNull();
+    expect(areaFromKey(42)).toBeNull();
   });
 });
 
@@ -330,7 +330,7 @@ describe("area keys", () => {
       [0, -1],
       [1, 1],
       [-1, -1],
-    ]) {
+    ] satisfies [number, number][]) {
       expect(areAreasAdjacent(here, at(rows, cols)), `${rows},${cols}`).toBe(true);
     }
     for (const [rows, cols] of [
@@ -338,7 +338,7 @@ describe("area keys", () => {
       [0, 3],
       [-3, -3],
       [50, 50],
-    ]) {
+    ] satisfies [number, number][]) {
       expect(areAreasAdjacent(here, at(rows, cols)), `${rows},${cols}`).toBe(false);
     }
     expect(areAreasAdjacent(here, fetchAreaFor({ lat: 52.52, lng: 13.405 }).key)).toBe(false);

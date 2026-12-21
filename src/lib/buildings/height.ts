@@ -155,6 +155,13 @@ function toNumber(raw: string): number {
   return Number(raw.replace(",", "."));
 }
 
+/** Capture group `i` of a match. The patterns above always fill every group they have. */
+function group(match: RegExpExecArray, i: number): string {
+  const text = match[i];
+  if (text === undefined) throw new RangeError(`Capture group ${i} took no part in the match`);
+  return text;
+}
+
 function validHeight(meters: number): number | null {
   return Number.isFinite(meters) && meters > 0 && meters <= MAX_HEIGHT_M ? meters : null;
 }
@@ -172,13 +179,15 @@ export function parseLengthMeters(raw: string | undefined): number | null {
   if (value === "") return null;
 
   let match = METRES_RE.exec(value);
-  if (match) return validHeight(toNumber(match[1]));
+  if (match) return validHeight(toNumber(group(match, 1)));
 
   match = FEET_RE.exec(value);
-  if (match) return validHeight(toNumber(match[1]) * FOOT_M);
+  if (match) return validHeight(toNumber(group(match, 1)) * FOOT_M);
 
   match = FEET_INCHES_RE.exec(value);
-  if (match) return validHeight(Number(match[1]) * FOOT_M + toNumber(match[2]) * INCH_M);
+  if (match) {
+    return validHeight(Number(group(match, 1)) * FOOT_M + toNumber(group(match, 2)) * INCH_M);
+  }
 
   return null;
 }
@@ -194,15 +203,17 @@ export function parseLevels(raw: string | undefined): number | null {
 
 /** Normalised `building=*` value: trimmed, lower-case; "yes" when absent. */
 export function buildingKind(tags: OsmTags): string {
-  const kind = tags.building?.trim().toLowerCase();
-  return kind ? kind : "yes";
+  const kind = tags["building"]?.trim().toLowerCase();
+  return kind !== undefined && kind !== "" ? kind : "yes";
 }
 
 /** Typical height for a `building=*` value; the generic fallback when unknown. */
 export function defaultHeightForKind(kind: string): number {
-  return Object.hasOwn(DEFAULT_HEIGHT_BY_KIND, kind)
+  // `hasOwn`, not a plain lookup: "constructor" and friends are not building types.
+  const height = Object.hasOwn(DEFAULT_HEIGHT_BY_KIND, kind)
     ? DEFAULT_HEIGHT_BY_KIND[kind]
-    : FALLBACK_HEIGHT_M;
+    : undefined;
+  return height ?? FALLBACK_HEIGHT_M;
 }
 
 /**

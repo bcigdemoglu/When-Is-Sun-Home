@@ -13,21 +13,25 @@ import {
   type TreeTileResult,
 } from "./treeTileJob";
 
-interface WorkerScope {
-  onmessage: ((event: MessageEvent<TreeTileJob | CanopyJob>) => void) | null;
-  postMessage(message: TreeTileResult | CanopyResult, transfer?: Transferable[]): void;
+/**
+ * Hand a result back to the page. (`self` is typed as a window here, where
+ * the project's types are the page's: the call is the one a window and a
+ * worker share, with the buffers to move in `transfer`.)
+ */
+function reply(message: TreeTileResult | CanopyResult, transfer: Transferable[] = []): void {
+  self.postMessage(message, { transfer });
 }
 
-const scope = self as unknown as WorkerScope;
-
-const failure = (id: number, error: unknown) =>
-  scope.postMessage({
+const failure = (id: number, error: unknown) => {
+  reply({
     id,
     ok: false,
     message: error instanceof Error ? error.message : String(error),
   });
+};
 
-scope.onmessage = (event) => {
+// Only the page that started this worker sends it messages: its jobs.
+self.addEventListener("message", (event: MessageEvent<TreeTileJob | CanopyJob>) => {
   const job = event.data;
   if (job.kind === "canopy") {
     // The report's canopy measurements (see `treeCanopy.ts`).
@@ -35,7 +39,7 @@ scope.onmessage = (event) => {
       ({ ground, feet, labels, cover }) => {
         const transfer: Transferable[] = [ground.buffer, feet.buffer];
         if (labels) transfer.push(labels.buffer);
-        scope.postMessage(
+        reply(
           {
             id: job.id,
             ok: true,
@@ -47,13 +51,18 @@ scope.onmessage = (event) => {
           transfer,
         );
       },
-      (error: unknown) => failure(job.id, error),
+      (error: unknown) => {
+        failure(job.id, error);
+      },
     );
     return;
   }
   runTreeTileJob(job).then(
-    ({ size, pixels }) =>
-      scope.postMessage({ id: job.id, ok: true, size, pixels: pixels.buffer }, [pixels.buffer]),
-    (error: unknown) => failure(job.id, error),
+    ({ size, pixels }) => {
+      reply({ id: job.id, ok: true, size, pixels: pixels.buffer }, [pixels.buffer]);
+    },
+    (error: unknown) => {
+      failure(job.id, error);
+    },
   );
-};
+});

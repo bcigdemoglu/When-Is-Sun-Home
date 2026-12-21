@@ -13,11 +13,8 @@ export interface ElementSize {
  * Size of an element's content box, tracked with a ResizeObserver.
  * Returns a ref callback and the size (`null` until first measured).
  */
-export function useElementSize<T extends Element>(): [
-  (element: T | null) => void,
-  ElementSize | null,
-] {
-  const [element, setElement] = useState<T | null>(null);
+export function useElementSize(): [(element: Element | null) => void, ElementSize | null] {
+  const [element, setElement] = useState<Element | null>(null);
   const [size, setSize] = useState<ElementSize | null>(null);
 
   useEffect(() => {
@@ -25,9 +22,7 @@ export function useElementSize<T extends Element>(): [
     const update = (width: number, height: number) => {
       const next = { width: Math.round(width), height: Math.round(height) };
       setSize((previous) =>
-        previous && previous.width === next.width && previous.height === next.height
-          ? previous
-          : next,
+        previous?.width === next.width && previous.height === next.height ? previous : next,
       );
     };
     if (typeof ResizeObserver === "undefined") {
@@ -35,14 +30,18 @@ export function useElementSize<T extends Element>(): [
         const rect = element.getBoundingClientRect();
         update(rect.width, rect.height);
       });
-      return () => cancelAnimationFrame(frame);
+      return () => {
+        cancelAnimationFrame(frame);
+      };
     }
     const observer = new ResizeObserver((entries) => {
       const rect = entries[entries.length - 1]?.contentRect;
       if (rect) update(rect.width, rect.height);
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, [element]);
 
   return [setElement, size];
@@ -51,8 +50,13 @@ export function useElementSize<T extends Element>(): [
 // The 12 / 24-hour preference is app-wide: one hook, shared with the shell.
 export { useHour12 } from "@/components/shared/useHour12";
 
+/** What a subscription returns when there was nothing to subscribe to (server rendering). */
+function unsubscribeNothing(): void {
+  // Deliberately empty: no listener was added, so none is removed.
+}
+
 function subscribeColorScheme(onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined") return unsubscribeNothing;
   const query =
     typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-color-scheme: dark)")
@@ -87,16 +91,18 @@ export function useColorSchemeKey(): string {
 }
 
 function subscribePixelRatio(onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined") return unsubscribeNothing;
   // Zooming and moving between screens both fire `resize`.
   window.addEventListener("resize", onChange);
-  return () => window.removeEventListener("resize", onChange);
+  return () => {
+    window.removeEventListener("resize", onChange);
+  };
 }
 
 export function useDevicePixelRatio(): number {
   return useSyncExternalStore(
     subscribePixelRatio,
-    () => window.devicePixelRatio || 1,
+    () => (window.devicePixelRatio > 0 ? window.devicePixelRatio : 1),
     () => 1,
   );
 }

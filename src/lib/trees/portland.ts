@@ -25,6 +25,7 @@ import { canonicalWords } from "@/lib/geocode/listingMatch";
 import { bearingDeg, toLocalMeters } from "@/lib/geo/local";
 import type { LatLng, StreetTree, StreetTreeGroup } from "@/lib/types";
 import { GENUS_FAMILY, SPECIES_FLAGS } from "./speciesTable";
+import { isRecord } from "@/lib/guards";
 
 // ─── Where ─────────────────────────────────────────────────────────────────
 
@@ -205,11 +206,17 @@ export interface StreetAddress {
  * house number followed by a street.
  */
 export function parseStreetAddress(text: string | null | undefined): StreetAddress | null {
-  if (!text) return null;
-  const words = canonicalWords(text.split(",")[0]);
-  const match = words.length >= 2 ? /^(\d{1,6})[a-z]?$/.exec(words[0]) : null;
+  if (text === null || text === undefined || text === "") return null;
+  const [first, ...street] = canonicalWords(beforeFirstComma(text));
+  const match = first !== undefined && street.length > 0 ? /^(\d{1,6})[a-z]?$/.exec(first) : null;
   if (!match) return null;
-  return { number: Number(match[1]), street: words.slice(1).join(" ").toUpperCase() };
+  return { number: Number(match[1]), street: street.join(" ").toUpperCase() };
+}
+
+/** The text up to its first comma (all of it when there is none). */
+function beforeFirstComma(text: string): string {
+  const comma = text.indexOf(",");
+  return comma === -1 ? text : text.slice(0, comma);
 }
 
 export function sameAddress(a: StreetAddress | null, b: StreetAddress | null): boolean {
@@ -258,7 +265,7 @@ export function streetLabel(street: string): string {
     .map((word) => {
       if (DIRECTIONS.has(word)) return word;
       if (/^\d+(ST|ND|RD|TH)$/.test(word)) return word.toLowerCase();
-      return word[0] + word.slice(1).toLowerCase();
+      return word.charAt(0) + word.slice(1).toLowerCase();
     })
     .join(" ");
 }
@@ -277,7 +284,10 @@ export function addressLabel(address: StreetAddress): string {
 export function titleCase(text: string): string {
   return text
     .toLowerCase()
-    .replace(/(^|[\s\-/(])(\p{L})/gu, (_, gap, letter) => gap + letter.toUpperCase());
+    .replace(
+      /(^|[\s\-/(])(\p{L})/gu,
+      (_match: string, gap: string, letter: string) => gap + letter.toUpperCase(),
+    );
 }
 
 // ─── Species ───────────────────────────────────────────────────────────────
@@ -311,7 +321,7 @@ export function familyOf(genus: string): string {
 
 /** Is a species identified only to its genus ("Acer spp.")? */
 export function isGenusOnly(scientific: string): boolean {
-  return /\bspp?\.?(\s|$)/i.test(scientific) || /\(/.test(scientific);
+  return /\bspp?\.?(\s|$)/i.test(scientific) || scientific.includes("(");
 }
 
 /**
@@ -342,11 +352,34 @@ export interface ArcgisFeature {
 
 /** The features of an ArcGIS answer; throws on an error answer (the query then fails, quietly). */
 export function featuresOf(answer: unknown): ArcgisFeature[] {
-  if (typeof answer !== "object" || answer === null) throw new Error("Not a JSON answer");
-  const { error, features } = answer as { error?: { message?: string }; features?: unknown };
-  if (error) throw new Error(`The city's server answered: ${error.message ?? "an error"}`);
+  if (!isRecord(answer)) throw new Error("Not a JSON answer");
+  const error = answer["error"];
+  if (error !== undefined && error !== null) {
+    const message = isRecord(error) ? error["message"] : undefined;
+    throw new Error(
+      `The city's server answered: ${typeof message === "string" ? message : "an error"}`,
+    );
+  }
+  const features = answer["features"];
   if (!Array.isArray(features)) throw new Error("The answer has no features");
-  return features as ArcgisFeature[];
+  return features.filter(isRecord).map((feature) => {
+    const attributes = feature["attributes"];
+    const geometry = feature["geometry"];
+    return {
+      ...(isRecord(attributes) ? { attributes } : {}),
+      ...(isRecord(geometry) ? { geometry } : {}),
+    };
+  });
+}
+
+/**
+ * The answer's `exceededTransferLimit` flag as the service sent it: ArcGIS
+ * sets it when it cut the answer short.
+ */
+export function exceededTransferLimitOf(answer: unknown): unknown {
+  return typeof answer === "object" && answer !== null && "exceededTransferLimit" in answer
+    ? answer.exceededTransferLimit
+    : undefined;
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -369,25 +402,25 @@ export function parseStreetTrees(answer: unknown): StreetTree[] {
     const lng = number(feature.geometry?.x);
     const lat = number(feature.geometry?.y);
     if (lat === null || lng === null) continue;
-    const { scientific, common } = splitSpecies(text(a.SPECIES));
-    const diameter = number(a.DIAMETER);
-    const width = number(a.Site_Width);
+    const { scientific, common } = splitSpecies(text(a["SPECIES"]));
+    const diameter = number(a["DIAMETER"]);
+    const width = number(a["Site_Width"]);
     trees.push({
-      id: number(a.OBJECTID) ?? trees.length,
+      id: number(a["OBJECTID"]) ?? trees.length,
       lat,
       lng,
-      address: text(a.Address).split(",")[0].trim(),
+      address: beforeFirstComma(text(a["Address"])).trim(),
       scientific,
       common,
       diameterIn: diameter !== null && diameter > 0 ? Math.round(diameter * 10) / 10 : null,
-      condition: text(a.Condition),
-      matureSize: text(a.MATURE_SIZE).replace(/^unknown$/i, ""),
-      functionalType: text(a.FUNCTIONAL_TYPE),
-      wires: text(a.Wires),
-      siteType: text(a.Site_Type),
+      condition: text(a["Condition"]),
+      matureSize: text(a["MATURE_SIZE"]).replace(/^unknown$/i, ""),
+      functionalType: text(a["FUNCTIONAL_TYPE"]),
+      wires: text(a["Wires"]),
+      siteType: text(a["Site_Type"]),
       siteWidthFt: width !== null && width > 0 ? Math.round(width * 10) / 10 : null,
-      neighborhood: text(a.Neighborhood),
-      inventoried: isoDateOfEpoch(a.Date_Inventoried),
+      neighborhood: text(a["Neighborhood"]),
+      inventoried: isoDateOfEpoch(a["Date_Inventoried"]),
     });
   }
   return trees;
@@ -400,10 +433,7 @@ export function parseStreetTrees(answer: unknown): StreetTree[] {
  */
 export function parseStreetTreeGroups(answer: unknown): StreetTreeGroup[] {
   const features = featuresOf(answer);
-  if (
-    features.length >= 200 ||
-    (answer as { exceededTransferLimit?: unknown }).exceededTransferLimit
-  ) {
+  if (features.length >= 200 || Boolean(exceededTransferLimitOf(answer))) {
     throw new Error("Too many groups for one answer");
   }
   return features
@@ -411,14 +441,14 @@ export function parseStreetTreeGroups(answer: unknown): StreetTreeGroup[] {
       const a = feature.attributes ?? {};
       const count = (key: string) => Math.max(0, Math.round(number(a[key]) ?? 0));
       return {
-        species: text(a.SPECIES),
-        matureSize: text(a.MATURE_SIZE).replace(/^unknown$/i, ""),
-        functionalType: text(a.FUNCTIONAL_TYPE),
-        condition: text(a.Condition),
+        species: text(a["SPECIES"]),
+        matureSize: text(a["MATURE_SIZE"]).replace(/^unknown$/i, ""),
+        functionalType: text(a["FUNCTIONAL_TYPE"]),
+        condition: text(a["Condition"]),
         count: count("n"),
         diameterClasses: [count("d0"), count("d1"), count("d2"), count("d3")],
-        diameterSumIn: Math.max(0, number(a.dsum) ?? 0),
-        diameterMaxIn: Math.max(0, number(a.dmax) ?? 0),
+        diameterSumIn: Math.max(0, number(a["dsum"]) ?? 0),
+        diameterMaxIn: Math.max(0, number(a["dmax"]) ?? 0),
       };
     })
     .filter((group) => group.count > 0);
@@ -448,13 +478,13 @@ export function parseHeritageTrees(answer: unknown): HeritageTree[] {
     trees.push({
       lat,
       lng,
-      common: text(a.COMMON),
-      scientific: text(a.SCIENTIFIC),
-      heightFt: positive(a.HEIGHT),
-      spreadFt: positive(a.SPREAD),
-      diameterIn: positive(a.DIAMETER),
-      address: text(a.SITE_ADDRESS),
-      yearDesignated: positive(a.YEAR_Designated),
+      common: text(a["COMMON"]),
+      scientific: text(a["SCIENTIFIC"]),
+      heightFt: positive(a["HEIGHT"]),
+      spreadFt: positive(a["SPREAD"]),
+      diameterIn: positive(a["DIAMETER"]),
+      address: text(a["SITE_ADDRESS"]),
+      yearDesignated: positive(a["YEAR_Designated"]),
     });
   }
   return trees;
@@ -492,9 +522,9 @@ export function parseTaxlots(answer: unknown): Taxlot[] {
   return featuresOf(answer)
     .map((feature) => {
       const a = feature.attributes ?? {};
-      const area = number(a.A_T_SQFT);
+      const area = number(a["A_T_SQFT"]);
       return {
-        address: parseStreetAddress(text(a.SITEADDR)),
+        address: parseStreetAddress(text(a["SITEADDR"])),
         areaSqFt: area !== null && area > 0 ? area : null,
         rings: ringsOf(feature),
       };
@@ -511,9 +541,9 @@ export interface Neighborhood {
 export function parseNeighborhood(answer: unknown): Neighborhood | null {
   const feature = featuresOf(answer)[0];
   if (!feature) return null;
-  const name = text(feature.attributes?.NAME);
+  const name = text(feature.attributes?.["NAME"]);
   const rings = ringsOf(feature);
-  return name && rings.length > 0 ? { name: titleCase(name), rings } : null;
+  return name !== "" && rings.length > 0 ? { name: titleCase(name), rings } : null;
 }
 
 // ─── Where a tree is ───────────────────────────────────────────────────────

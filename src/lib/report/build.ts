@@ -148,6 +148,15 @@ export interface DataStatus {
 }
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
+
+/** The element at `index`, which the caller knows is in bounds: throws if it is not. */
+function itemAt<T>(items: ArrayLike<T>, index: number): T {
+  const item = items[index];
+  if (item === undefined) {
+    throw new RangeError(`No element at ${String(index)} of ${String(items.length)}`);
+  }
+  return item;
+}
 const clock = (minute: number | null) => (minute === null ? null : formatClock(minute, false));
 
 /** "-08:00" on that date in that zone. */
@@ -212,24 +221,21 @@ export function sunPart(
     verdict: verdict.sentences,
     bestMonth: anySun
       ? {
-          month: MONTHS_LONG[summary.bestMonth],
-          avgSunHours: summary.monthlySunHours[summary.bestMonth],
+          month: itemAt(MONTHS_LONG, summary.bestMonth),
+          avgSunHours: itemAt(summary.monthlySunHours, summary.bestMonth),
         }
       : null,
     leastMonth: anySun
       ? {
-          month: MONTHS_LONG[summary.worstMonth],
-          avgSunHours: summary.monthlySunHours[summary.worstMonth],
+          month: itemAt(MONTHS_LONG, summary.worstMonth),
+          avgSunHours: itemAt(summary.monthlySunHours, summary.worstMonth),
         }
       : null,
     included:
       inputs.buildings === null
         ? `${BUILDINGS_FAILED_LEAD} ${BUILDINGS_FAILED_REST}`
         : includedText(
-            {
-              status: inputs.buildingsStatus,
-              stats,
-            } as Parameters<typeof includedText>[0],
+            { stats },
             inputs.terrainStatus === "none" ? "idle" : inputs.terrainStatus,
             analysis.hasTerrain,
           ),
@@ -302,18 +308,20 @@ export function yearPart(request: ReportRequest, analysis: SpotAnalysis): Part<Y
   const sun = Array.from({ length: 12 }, () => new Array<number>(24).fill(0));
   const lit = Array.from({ length: 12 }, () => new Array<number>(24).fill(0));
   for (let d = 0; d < dayCount; d++) {
-    const month = Number(year.days[d].date.slice(5, 7)) - 1;
+    const month = Number(itemAt(year.days, d).date.slice(5, 7)) - 1;
+    const sunRow = itemAt(sun, month);
+    const litRow = itemAt(lit, month);
     for (let slot = 0; slot < slotsPerDay; slot++) {
       const code = state[d * slotsPerDay + slot];
       if (code === SunState.Night) continue;
       const hour = Math.floor((slot * stepMinutes) / 60);
-      lit[month][hour]++;
-      if (code === SunState.Sun) sun[month][hour]++;
+      litRow[hour] = itemAt(litRow, hour) + 1;
+      if (code === SunState.Sun) sunRow[hour] = itemAt(sunRow, hour) + 1;
     }
   }
-  const hours = [...Array(24).keys()].filter((hour) => lit.some((row) => row[hour] > 0));
-  let best = year.days[0];
-  let least = year.days[0];
+  const hours = [...Array(24).keys()].filter((hour) => lit.some((row) => itemAt(row, hour) > 0));
+  let best = itemAt(year.days, 0);
+  let least = best;
   for (const day of year.days) {
     if (day.sunMinutes > best.sunMinutes) best = day;
     if (day.sunMinutes < least.sunMinutes) least = day;
@@ -324,9 +332,10 @@ export function yearPart(request: ReportRequest, analysis: SpotAnalysis): Part<Y
     hours,
     hourlySunPercent: MONTHS_LONG.map((month, m) => ({
       month,
-      byHour: hours.map((hour) =>
-        lit[m][hour] ? Math.round((sun[m][hour] / lit[m][hour]) * 100) : null,
-      ),
+      byHour: hours.map((hour) => {
+        const litSlots = itemAt(itemAt(lit, m), hour);
+        return litSlots > 0 ? Math.round((itemAt(itemAt(sun, m), hour) / litSlots) * 100) : null;
+      }),
     })),
     bestDay: { date: best.date, sunHours: round1(best.sunMinutes / 60) },
     leastDay: { date: least.date, sunHours: round1(least.sunMinutes / 60) },
@@ -390,7 +399,7 @@ export function aboutPart(
       pinOnBuilding: analysis.pinOnBuilding,
       stepMinutes: YEAR_GRID_STEP_MINUTES,
       timeZone: request.timeZone,
-    }).map(({ lead, text }) => (lead ? `${lead} ${text}` : text)),
+    }).map(({ lead, text }) => (lead !== "" ? `${lead} ${text}` : text)),
     attribution: DATA_ATTRIBUTION,
     sources: SOURCES,
   };

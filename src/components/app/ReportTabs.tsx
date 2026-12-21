@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { REPORT_SECTIONS } from "@/components/report/SunReport";
 import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 
@@ -10,6 +10,11 @@ const JUMP_HOLD_MS = 3_000;
 const JUMP_TICK_MS = 120;
 /** The reader's own input ends the holding at once. */
 const READER_INPUT = ["pointerdown", "touchstart", "wheel", "keydown"] as const;
+
+/** Stops nothing: what `stopHolding` is before the first jump. */
+function holdNothing(): void {
+  // Nothing is being held yet.
+}
 
 /** Height of the tab row, px. */
 export const REPORT_TABS_HEIGHT = 44;
@@ -33,8 +38,8 @@ function scrollParent(element: HTMLElement): HTMLElement | null {
 export function activeSectionIndex(tops: readonly number[], atEnd = false): number | null {
   if (atEnd && tops.length > 0) return tops.length - 1;
   let active: number | null = null;
-  for (let i = 0; i < tops.length; i++) {
-    if (tops[i] <= 1) active = i;
+  for (const [i, top] of tops.entries()) {
+    if (top <= 1) active = i;
   }
   return active;
 }
@@ -58,7 +63,12 @@ interface ReportTabsProps {
  * marks the section being read and scrolls to the one that is tapped.
  * The report itself only exposes the targets (`REPORT_SECTIONS`).
  */
-export function ReportTabs({ stickyTop, anchorOffset, resetKey, className = "" }: ReportTabsProps) {
+export function ReportTabs({
+  stickyTop,
+  anchorOffset,
+  resetKey,
+  className = "",
+}: ReportTabsProps): JSX.Element {
   const navRef = useRef<HTMLElement>(null);
   const reducedMotion = usePrefersReducedMotion();
   const [active, setActive] = useState<number | null>(null);
@@ -67,8 +77,15 @@ export function ReportTabs({ stickyTop, anchorOffset, resetKey, className = "" }
     const nav = navRef.current;
     if (!nav) return;
     const root = scrollParent(nav);
-    const sections = REPORT_SECTIONS.map((section) => document.getElementById(section.id));
-    if (!root || sections.some((section) => section === null)) return;
+    if (!root) return;
+    const sections: HTMLElement[] = [];
+    for (const { id } of REPORT_SECTIONS) {
+      const section = document.getElementById(id);
+      if (section === null) return;
+      sections.push(section);
+    }
+    const [first] = sections;
+    if (first === undefined) return;
 
     // Read the positions once per frame while the container scrolls (five
     // rectangles: nothing next to the scrolling itself), and once more when a
@@ -79,10 +96,10 @@ export function ReportTabs({ stickyTop, anchorOffset, resetKey, className = "" }
       const line = root.getBoundingClientRect().top + anchorOffset;
       const atEnd = root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
       // Before the first section is in reach "the end" means nothing (a sheet at peek).
-      const firstTop = sections[0]!.getBoundingClientRect().top - line;
+      const firstTop = first.getBoundingClientRect().top - line;
       setActive(
         activeSectionIndex(
-          sections.map((section) => section!.getBoundingClientRect().top - line),
+          sections.map((section) => section.getBoundingClientRect().top - line),
           atEnd && firstTop <= 1,
         ),
       );
@@ -98,11 +115,16 @@ export function ReportTabs({ stickyTop, anchorOffset, resetKey, className = "" }
     };
   }, [anchorOffset, resetKey]);
 
-  const stopHolding = useRef<() => void>(() => {});
-  useEffect(() => () => stopHolding.current(), []);
+  const stopHolding = useRef<() => void>(holdNothing);
+  useEffect(
+    () => () => {
+      stopHolding.current();
+    },
+    [],
+  );
 
-  const jump = (index: number) => {
-    const section = document.getElementById(REPORT_SECTIONS[index].id);
+  const jump = (sectionId: string) => {
+    const section = document.getElementById(sectionId);
     if (!section) return;
     // The sections carry `scroll-margin-top`, so they stop below the sticky rows.
     section.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
@@ -120,7 +142,10 @@ export function ReportTabs({ stickyTop, anchorOffset, resetKey, className = "" }
       for (const type of READER_INPUT) window.removeEventListener(type, stop, true);
     };
     const timer = setInterval(() => {
-      if (++ticks * JUMP_TICK_MS > JUMP_HOLD_MS || !section.isConnected) return stop();
+      if (++ticks * JUMP_TICK_MS > JUMP_HOLD_MS || !section.isConnected) {
+        stop();
+        return;
+      }
       const resting = root.scrollTop === lastScrollTop;
       lastScrollTop = root.scrollTop;
       if (!resting) return;
@@ -141,7 +166,7 @@ export function ReportTabs({ stickyTop, anchorOffset, resetKey, className = "" }
       ref={navRef}
       aria-label="Report sections"
       className={`sticky z-[1] flex items-stretch gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] ${className}`}
-      style={{ top: stickyTop, height: REPORT_TABS_HEIGHT } as CSSProperties}
+      style={{ top: stickyTop, height: REPORT_TABS_HEIGHT }}
     >
       {REPORT_SECTIONS.map((section, index) => {
         const current = index === active;
@@ -153,7 +178,9 @@ export function ReportTabs({ stickyTop, anchorOffset, resetKey, className = "" }
             className={`relative shrink-0 px-3 text-sm whitespace-nowrap transition-colors ${
               current ? "font-semibold text-ink" : "font-medium text-ink-2 hover:text-ink"
             }`}
-            onClick={() => jump(index)}
+            onClick={() => {
+              jump(section.id);
+            }}
           >
             {section.label}
             <span

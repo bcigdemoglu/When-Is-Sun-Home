@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { encode } from "uqr";
 
 interface QrCodeProps {
@@ -11,18 +12,19 @@ interface QrCodeProps {
 /** One SVG path for all dark modules: each run of dark cells in a row is one rectangle. */
 function modulesPath(data: boolean[][]): string {
   let path = "";
-  for (let row = 0; row < data.length; row++) {
-    const cells = data[row];
-    let col = 0;
-    while (col < cells.length) {
-      if (!cells[col]) {
-        col++;
-        continue;
+  const run = (row: number, start: number, end: number) =>
+    `M${start} ${row}h${end - start}v1h-${end - start}z`;
+  for (const [row, cells] of data.entries()) {
+    // Where the current run of dark cells began; -1 between runs.
+    let start = -1;
+    for (const [col, dark] of cells.entries()) {
+      if (dark && start < 0) start = col;
+      else if (!dark && start >= 0) {
+        path += run(row, start, col);
+        start = -1;
       }
-      const start = col;
-      while (col < cells.length && cells[col]) col++;
-      path += `M${start} ${row}h${col - start}v1h-${col - start}z`;
     }
+    if (start >= 0) path += run(row, start, cells.length);
   }
   return path;
 }
@@ -34,7 +36,7 @@ function modulesPath(data: boolean[][]): string {
  * is used on purpose — nothing damages a code on a screen, and fewer, larger
  * modules scan more easily.
  */
-export function QrCode({ value, size = 136, className = "" }: QrCodeProps) {
+export function QrCode({ value, size = 136, className = "" }: QrCodeProps): JSX.Element | null {
   let modules: boolean[][] | null = null;
   try {
     modules = encode(value, { ecc: "L", border: 0 }).data;

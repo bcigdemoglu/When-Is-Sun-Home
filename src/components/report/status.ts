@@ -4,6 +4,7 @@
  */
 import { SunState, type DayAnalysis, type SunInstant, type SunWindow } from "@/lib/types";
 
+import { at } from "./guards";
 import { formatClock, formatDistance } from "./format";
 import { isTerrainBlocker } from "./states";
 
@@ -59,11 +60,11 @@ export function describeLiveStatus(input: LiveStatusInput): LiveStatus {
   /** The first wording that fits, else the last (shortest) one. */
   const fit = (candidates: string[]): string => {
     const texts = candidates.map((text) => (isLive ? text : prefix + lowerFirst(text)));
-    return texts.find((text) => text.length <= maxChars) ?? texts[texts.length - 1];
+    return texts.find((text) => text.length <= maxChars) ?? at(texts, texts.length - 1);
   };
 
   const upcoming = nextWindow(day.windows, minuteOfDay);
-  const returns = upcoming
+  const returns: readonly [string, string] = upcoming
     ? [
         `sun returns ${clock(upcoming.startMinute)}`,
         `sun returns at ${clock(upcoming.startMinute)}`,
@@ -84,7 +85,9 @@ export function describeLiveStatus(input: LiveStatusInput): LiveStatus {
       const blocker = instant.blocker;
       const terrain =
         blocker !== undefined &&
-        (blocker.kind ? blocker.kind === "terrain" : isTerrainBlocker(blocker.buildingIndex));
+        (blocker.kind !== undefined
+          ? blocker.kind === "terrain"
+          : isTerrainBlocker(blocker.buildingIndex));
       const what = terrain ? "Behind a hill" : "Shaded by a building";
       const away =
         blocker && blocker.distanceM > 0 ? ` ${formatDistance(blocker.distanceM)} away` : "";

@@ -71,7 +71,7 @@ export function utcOffsetLabel(timeZone: string, date: string, minuteOfDay: numb
   const abs = Math.abs(offset);
   const hours = Math.floor(abs / 60);
   const minutes = abs % 60;
-  return `UTC${offset < 0 ? "−" : "+"}${hours}${minutes ? `:${String(minutes).padStart(2, "0")}` : ""}`;
+  return `UTC${offset < 0 ? "−" : "+"}${hours}${minutes !== 0 ? `:${String(minutes).padStart(2, "0")}` : ""}`;
 }
 
 function zonedToUtcSafe(date: string, minuteOfDay: number, timeZone: string): Date | null {

@@ -4,10 +4,9 @@ import { describe, expect, it } from "vitest";
 import { createFakeUpstream } from "../../../tests/upstream/fakeUpstream";
 import { escapeMarkdown, toMarkdown } from "./document";
 import { cacheControl, handleReportRequest, overLimit, secondsToLocalMidnight } from "./http";
-import type { PlaceReport } from "./load";
 import { isBrowserNavigation } from "./page";
 import { ask, FAILED, NONE, runPlan, WAIT, type Plan } from "./plan";
-import { isProblem, readParts, reportRequestFromParams, type ReportRequest } from "./request";
+import { isProblem, readParts, reportRequestFromParams } from "./request";
 import { resolvePlaceQuery } from "./resolve";
 import { routeUpstream, serverFetch, upstreamOrigin, UpstreamRefusedError } from "./serverFetch";
 
@@ -76,17 +75,16 @@ describe("runPlan", () => {
             ? ask(["d"], "https://x/fail", () => 4)
             : FAILED,
     },
-  ] as Plan<null, S>;
+  ];
 
   it("runs each step once the steps it reads have settled; a failure is the step's own", async () => {
     const asked: string[] = [];
     const states = await runPlan(
       plan,
       null,
-      async (url) => {
+      (url) => {
         asked.push(url);
-        if (url.endsWith("fail")) throw new Error("down");
-        return {};
+        return url.endsWith("fail") ? Promise.reject(new Error("down")) : Promise.resolve({});
       },
       new AbortController().signal,
     );
@@ -123,13 +121,13 @@ describe("markdown", () => {
 });
 
 describe("the HTTP rules", () => {
-  const request = { timeZone: "America/Los_Angeles", dateImplied: false } as ReportRequest;
-  const fine = { degraded: false } as PlaceReport;
+  const request = { timeZone: "America/Los_Angeles", dateImplied: false };
+  const fine = { degraded: false };
   const now = new Date("2026-12-18T20:00:00Z");
 
   it("keeps a report long only when it is whole and for a named date", () => {
     expect(cacheControl(fine, request, false, now)).toContain("s-maxage=86400");
-    expect(cacheControl({ degraded: true } as PlaceReport, request, false, now)).toBe(
+    expect(cacheControl({ degraded: true }, request, false, now)).toBe(
       "public, max-age=0, s-maxage=60",
     );
     expect(cacheControl(fine, request, true, now)).toBe("private, no-store");
@@ -150,15 +148,15 @@ describe("the HTTP rules", () => {
   });
 
   it("answers a client over the limit with 429 and Retry-After", async () => {
-    const ask = () =>
+    const askForReport = () =>
       handleReportRequest(
         new Request("https://x.test/api/report.md?lat=1&lng=2&sections=moon", {
           headers: { "x-real-ip": "203.0.113.9" },
         }),
         "markdown",
       );
-    for (let i = 0; i < 20; i++) expect((await ask()).status).toBe(200);
-    const limited = await ask();
+    for (let i = 0; i < 20; i++) expect((await askForReport()).status).toBe(200);
+    const limited = await askForReport();
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
   });
@@ -255,9 +253,7 @@ describe("resolvePlaceQuery", () => {
     expect((await resolvePlaceQuery("zzzz nowhere", createFakeUpstream().fetch)).kind).toBe(
       "not-found",
     );
-    const down = (async () => {
-      throw new TypeError("fetch failed");
-    }) as typeof fetch;
+    const down: typeof fetch = () => Promise.reject(new TypeError("fetch failed"));
     expect((await resolvePlaceQuery("2124 NE 36th Ave", down)).kind).toBe("unavailable");
   });
 });

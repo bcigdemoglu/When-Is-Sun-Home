@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import type { Page, Route } from "@playwright/test";
+import { nth } from "./present";
 
 const OPENFREEMAP_FIXTURES = path.join(__dirname, "..", "..", "fixtures", "openfreemap");
 
@@ -73,9 +74,12 @@ export async function mockBuildingData(page: Page): Promise<void> {
   );
 
   await page.route(BUILDING_TILE_URL, (route) => {
-    const match = BUILDING_TILE_URL.exec(route.request().url());
-    const file = match && path.join(OPENFREEMAP_FIXTURES, "14", match[1], `${match[2]}.pbf`);
-    if (file && fs.existsSync(file)) {
+    const [, x, y] = BUILDING_TILE_URL.exec(route.request().url()) ?? [];
+    const file =
+      x !== undefined && y !== undefined
+        ? path.join(OPENFREEMAP_FIXTURES, "14", x, `${y}.pbf`)
+        : null;
+    if (file !== null && fs.existsSync(file)) {
       return route.fulfill({
         path: file,
         contentType: "application/vnd.mapbox-vector-tile",
@@ -293,12 +297,14 @@ function encodeRgbaPng(size: number, pixel: (x: number, y: number) => [number, n
  * across, a third of them 30 ft, a third 60 ft, a third 90 ft — so the
  * area's canopy cover is 25% where no building stands, split evenly by height.
  */
+const CROWN_HEIGHTS_FT = [30, 60, 90] as const;
+
 function patternHeights(size: number): Buffer {
   return encodeRgbaPng(size, (x, y) => {
     const cx = Math.floor(x / 8);
     const cy = Math.floor(y / 8);
     if (cx % 2 !== 0 || cy % 2 !== 0) return [0, 255];
-    return [[30, 60, 90][(cx / 2 + cy / 2) % 3], 255];
+    return [nth(CROWN_HEIGHTS_FT, (cx / 2 + cy / 2) % 3), 255];
   });
 }
 
@@ -314,6 +320,7 @@ const noFeatures = (route: Route) =>
 /** Is the query's point (`geometry=lng,lat`) at the fixtures' house? */
 function atHouse(url: URL): boolean {
   const [lng, lat] = (url.searchParams.get("geometry") ?? "").split(",").map(Number);
+  if (lng === undefined || lat === undefined) return false;
   return Math.abs(lat - TREES_HOUSE.lat) < 3e-4 && Math.abs(lng - TREES_HOUSE.lng) < 4e-4;
 }
 
@@ -339,9 +346,9 @@ export async function mockTreeRecords(page: Page): Promise<void> {
     const params = url.searchParams;
     const groups = params.get("groupByFieldsForStatistics");
     if (groups === "SPECIES") return json(route, "area-species.json");
-    if (groups) return json(route, "area-traits.json");
+    if (groups !== null && groups !== "") return json(route, "area-traits.json");
     const where = params.get("where");
-    if (where)
+    if (where !== null && where !== "")
       return where.includes("21__ NE 36TH AVE")
         ? json(route, "block-trees.json")
         : noFeatures(route);
@@ -352,9 +359,9 @@ export async function mockTreeRecords(page: Page): Promise<void> {
   await page.route(TAXLOTS_URL, (route) => {
     const url = new URL(route.request().url());
     // The Property section's question about the same layer (see `mockPropertyRecords`).
-    if (url.searchParams.get("outFields")?.includes("PROPERTYID")) return route.fallback();
+    if (url.searchParams.get("outFields")?.includes("PROPERTYID") === true) return route.fallback();
     const where = url.searchParams.get("where");
-    if (where)
+    if (where !== null && where !== "")
       return where.includes("21__ NE 36TH AVE")
         ? json(route, "block-lots.json")
         : noFeatures(route);
@@ -460,7 +467,9 @@ export async function mockPropertyRecords(page: Page): Promise<void> {
   for (const [url, name] of PROPERTY_SERVICES) {
     await page.route(url, (route) => {
       const where = new URL(route.request().url()).searchParams.get("where");
-      if (where && !where.includes("1N1E25DB  1900")) return noFeatures(route);
+      if (where !== null && where !== "" && !where.includes("1N1E25DB  1900")) {
+        return noFeatures(route);
+      }
       return propertyJson(route, name);
     });
   }
@@ -483,9 +492,10 @@ export function watchPropertySectionRequests(page: Page): string[] {
  */
 export async function mockTreesHouseBuildings(page: Page): Promise<void> {
   await page.route(BUILDING_TILE_URL, (route) => {
-    const match = BUILDING_TILE_URL.exec(route.request().url());
-    const file = match && treeFixture(`buildings-14-${match[1]}-${match[2]}.pbf`);
-    if (file && fs.existsSync(file)) {
+    const [, x, y] = BUILDING_TILE_URL.exec(route.request().url()) ?? [];
+    const file =
+      x !== undefined && y !== undefined ? treeFixture(`buildings-14-${x}-${y}.pbf`) : null;
+    if (file !== null && fs.existsSync(file)) {
       return route.fulfill({
         path: file,
         contentType: "application/vnd.mapbox-vector-tile",

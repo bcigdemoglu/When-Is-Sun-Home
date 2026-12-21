@@ -152,7 +152,8 @@ export async function loadPlaceReport(
     : notRequested;
   const trees: Part<TreesPart> = treeInputs ? treesPart(buildTreeReport(treeInputs)) : notRequested;
 
-  const label = place.name ? safeText(place.name, LABEL_MAX) : null;
+  const label =
+    place.name !== undefined && place.name !== "" ? safeText(place.name, LABEL_MAX) : null;
   const lot = propertyData?.lot.state === "ready" ? propertyData.lot.value : null;
   const name =
     (lot ? recordAddress(lot.record) : null) ??
@@ -186,7 +187,7 @@ export async function loadPlaceReport(
       lng: place.lng,
       name,
       label,
-      labelSource: label ? request.labelSource : null,
+      labelSource: label !== null && label !== "" ? request.labelSource : null,
       timeZone: request.timeZone,
       utcOffset: utcOffsetOn(request.date, request.timeZone),
     },

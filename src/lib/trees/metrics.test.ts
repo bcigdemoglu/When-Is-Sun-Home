@@ -9,13 +9,17 @@ import {
   wiresCount,
 } from "./metrics";
 
-const group = (species: string, count: number, extra: Partial<StreetTreeGroup> = {}) => ({
+const group = (
+  species: string,
+  count: number,
+  extra: Partial<StreetTreeGroup> = {},
+): StreetTreeGroup => ({
   species,
   matureSize: "",
   functionalType: "",
   condition: "",
   count,
-  diameterClasses: [0, 0, 0, 0] as [number, number, number, number],
+  diameterClasses: [0, 0, 0, 0],
   diameterSumIn: 0,
   diameterMaxIn: 0,
   ...extra,
@@ -123,7 +127,7 @@ describe("summarizeStreetTrees", () => {
     const summary = summarizeStreetTrees(groupsOfTrees(trees));
     expect(summary.total).toBe(3);
     expect(summary.species[0]).toMatchObject({ name: "Acer platanoides", count: 2 });
-    expect(summary.species[0].share).toBeCloseTo(2 / 3);
+    expect(summary.species[0]?.share).toBeCloseTo(2 / 3);
     expect(summary.diameterClasses).toEqual([1, 0, 0, 2]);
     expect(summary.averageDiameterIn).toBeCloseTo((27.7 + 30.3 + 4) / 3);
     expect(summary.largestDiameterIn).toBe(30.3);

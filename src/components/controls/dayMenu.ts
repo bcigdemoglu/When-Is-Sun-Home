@@ -17,19 +17,18 @@ export interface CoarseDay {
 export function daylightFromGrid(
   grid: Pick<SunYearGrid, "year" | "dayCount" | "slotsPerDay" | "stepMinutes" | "altitudeDeg">,
 ): CoarseDay[] {
-  const days: CoarseDay[] = new Array(grid.dayCount);
-  for (let day = 0; day < grid.dayCount; day++) {
+  return Array.from({ length: grid.dayCount }, (_, day): CoarseDay => {
     const row = day * grid.slotsPerDay;
     let slots = 0;
     for (let slot = 0; slot < grid.slotsPerDay; slot++) {
-      if (grid.altitudeDeg[row + slot] > 0) slots++;
+      const altitude = grid.altitudeDeg[row + slot];
+      if (altitude === undefined) {
+        throw new RangeError(`The sun grid has no slot ${slot} on day ${day}`);
+      }
+      if (altitude > 0) slots++;
     }
-    days[day] = {
-      date: dateFromDayIndex(grid.year, day),
-      daylightMinutes: slots * grid.stepMinutes,
-    };
-  }
-  return days;
+    return { date: dateFromDayIndex(grid.year, day), daylightMinutes: slots * grid.stepMinutes };
+  });
 }
 
 export interface KeyDates {
@@ -65,8 +64,9 @@ export function keyDates(
     let extreme = -Infinity;
     for (const day of year.days) extreme = Math.max(extreme, sign * day.daylightMinutes);
     const tied = year.days.filter((day) => sign * day.daylightMinutes === extreme);
-    if (tied.length === 0) return null;
-    let best = tied[Math.floor((tied.length - 1) / 2)].date;
+    const middle = tied[Math.floor((tied.length - 1) / 2)];
+    if (middle === undefined) return null;
+    let best = middle.date;
     if (exactDayLength) {
       // One grid step of slack: the true extreme can sit just outside the tied run.
       const near = year.days.filter(

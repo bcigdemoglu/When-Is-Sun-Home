@@ -29,7 +29,7 @@ const NOTHING: PlaceSuggestion[] = [];
  * while `link` is null. Not for text that is still being typed.
  */
 export function useListingLookup(link: ListingAddress | null): UseListingLookupResult {
-  const lookup = useQuery<ListingLookup, Error>({
+  const lookup = useQuery<ListingLookup>({
     queryKey: ["listing-lookup", link?.key ?? null, link?.streetQuery ?? null],
     queryFn: ({ signal }) => {
       if (!link) throw new Error("No listing link to look up");

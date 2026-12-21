@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { ErrorBoundary } from "@/components/app/ErrorBoundary";
 import { Button } from "@/components/ui/Button";
 import { pinSpot } from "@/hooks/placeActions";
@@ -24,7 +24,7 @@ function MapLoading() {
 // MapLibre needs a browser (WebGL, workers): never render it on the server.
 const SunMap = dynamic(() => import("./SunMap"), { ssr: false, loading: MapLoading });
 
-function MapUnavailable({ onRetry }: { onRetry(): void }) {
+function MapUnavailable({ onRetry }: { onRetry: () => void }) {
   return (
     <div
       role="alert"
@@ -133,10 +133,12 @@ export function MapPanel({
   instant,
   blockerBuildingId,
   pinBuildingId,
-}: MapPanelProps) {
+}: MapPanelProps): JSX.Element {
   // What this browser remembers of the map (the Satellite choice): read once
   // the page is up, so the first paint is the same for everybody.
-  useEffect(() => useMapUi.getState().hydrate(), []);
+  useEffect(() => {
+    useMapUi.getState().hydrate();
+  }, []);
 
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -163,7 +165,9 @@ export function MapPanel({
       setAttempt((value) => value + 1);
     };
     document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [failed]);
 
   // How much room the notice below takes at the top of the map (0 without
@@ -183,7 +187,9 @@ export function MapPanel({
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(notice);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, []);
 
   return (
@@ -200,7 +206,9 @@ export function MapPanel({
             blockerBuildingId={blockerBuildingId}
             pinBuildingId={pinBuildingId}
             onPlacePin={pinSpot}
-            onFatalError={() => setFailed(true)}
+            onFatalError={() => {
+              setFailed(true);
+            }}
           />
         </ErrorBoundary>
       )}

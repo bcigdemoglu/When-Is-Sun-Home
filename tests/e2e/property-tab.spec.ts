@@ -19,7 +19,7 @@ const part = (page: Page, name: string) =>
   page.locator("#report-property").getByRole("region", { name, exact: true });
 
 test.describe("Property tab", () => {
-  test.beforeEach(async ({ mocks }) => {
+  test.beforeEach(({ mocks }) => {
     mocks.photon.noAddresses();
   });
 

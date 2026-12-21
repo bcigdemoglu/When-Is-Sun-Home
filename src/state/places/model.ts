@@ -20,6 +20,7 @@ import { z } from "zod";
 import type { LatLng, Observer, Place, PlaceSummary } from "@/lib/types";
 import { SETTINGS_LIMITS, normalizePlaceName, sanitizeSettings } from "../schema";
 import type { PlaceEntry } from "./types";
+import { isPlainRecord } from "@/lib/guards";
 
 export const PLACES_LIMITS = {
   /** Most places that can be kept. */
@@ -114,7 +115,8 @@ export function entryAddress(entry: PlaceEntry): string {
   const label = entryLabel(entry);
   const name = entry.place.name;
   const coordinates = formatPlaceCoordinates(entry.place);
-  if (!name) return label === coordinates ? "Pinned on the map" : coordinates;
+  if (name === undefined || name === "")
+    return label === coordinates ? "Pinned on the map" : coordinates;
   if (name === label) return coordinates;
   if (name.startsWith(label)) {
     const rest = name
@@ -131,9 +133,7 @@ export function entryAddress(entry: PlaceEntry): string {
 type Bag = Record<string, unknown>;
 
 function asBag(value: unknown): Bag | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Bag)
-    : null;
+  return isPlainRecord(value) ? value : null;
 }
 
 const hours = z.number().min(0).max(24);
@@ -174,12 +174,12 @@ export function sanitizePlace(value: unknown): Place | null {
   try {
     const bag = asBag(value);
     if (!bag) return null;
-    const lat = coordinate(bag.lat, SETTINGS_LIMITS.lat.max);
-    const lng = coordinate(bag.lng, SETTINGS_LIMITS.lng.max);
+    const lat = coordinate(bag["lat"], SETTINGS_LIMITS.lat.max);
+    const lng = coordinate(bag["lng"], SETTINGS_LIMITS.lng.max);
     if (lat === null || lng === null) return null;
     const place: Place = { lat, lng };
-    if (typeof bag.name === "string") {
-      const name = normalizePlaceName(bag.name);
+    if (typeof bag["name"] === "string") {
+      const name = normalizePlaceName(bag["name"]);
       if (name !== null) place.name = name;
     }
     return place;
@@ -204,20 +204,20 @@ export function sanitizeEntry(value: unknown, list: "saved" | "recent"): PlaceEn
   try {
     const bag = asBag(value);
     if (!bag) return null;
-    const place = sanitizePlace(bag.place);
+    const place = sanitizePlace(bag["place"]);
     if (!place) return null;
-    const visitedAt = timestamp(bag.visitedAt) ?? timestamp(bag.savedAt) ?? 0;
+    const visitedAt = timestamp(bag["visitedAt"]) ?? timestamp(bag["savedAt"]) ?? 0;
     const entry: PlaceEntry = {
       // Never trusted from storage: the id IS the position.
       id: placeEntryId(place),
       place,
-      observer: sanitizeObserver(bag.observer),
-      label: cleanLabel(bag.label) ?? defaultPlaceLabel(place),
-      summary: sanitizeSummary(bag.summary),
-      savedAt: list === "saved" ? (timestamp(bag.savedAt) ?? visitedAt) : null,
+      observer: sanitizeObserver(bag["observer"]),
+      label: cleanLabel(bag["label"]) ?? defaultPlaceLabel(place),
+      summary: sanitizeSummary(bag["summary"]),
+      savedAt: list === "saved" ? (timestamp(bag["savedAt"]) ?? visitedAt) : null,
       visitedAt,
     };
-    const note = cleanNote(bag.note);
+    const note = cleanNote(bag["note"]);
     if (note !== null) entry.note = note;
     return entry;
   } catch {
@@ -258,8 +258,8 @@ export function sanitizePlacesData(input: unknown): PlacesData {
   let recent: unknown;
   try {
     const bag = asBag(input);
-    saved = bag?.saved;
-    recent = bag?.recent;
+    saved = bag?.["saved"];
+    recent = bag?.["recent"];
   } catch {
     // unreadable: both stay undefined
   }
@@ -356,6 +356,18 @@ function findIndex(list: PlaceEntry[], id: string): number {
   return list.findIndex((entry) => entry.id === id);
 }
 
+/** The entry with this id and where it is in `list`, or null if it is not there. */
+function findEntry(list: PlaceEntry[], id: string): { index: number; entry: PlaceEntry } | null {
+  const index = findIndex(list, id);
+  const entry = list[index];
+  return entry === undefined ? null : { index, entry };
+}
+
+/** Narrows input that only claims to be a list (callers outside TypeScript). */
+function isList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
 function replaceAt(list: PlaceEntry[], index: number, entry: PlaceEntry): PlaceEntry[] {
   const next = list.slice();
   next[index] = entry;
@@ -425,7 +437,8 @@ function visitIsFresh(entry: PlaceEntry, now: number): boolean {
  */
 export function recordVisit(
   data: PlacesData,
-  rawPlace: Place,
+  /** Not trusted: anything that is not a real place is ignored. */
+  rawPlace: Place | null,
   rawObserver: Observer,
   rawSummary: PlaceSummary | null,
   now: number,
@@ -436,17 +449,17 @@ export function recordVisit(
   const summary = sanitizeSummary(rawSummary);
   const id = placeEntryId(place);
 
-  const savedIndex = findIndex(data.saved, id);
-  if (savedIndex >= 0) {
-    const prev = data.saved[savedIndex];
+  const savedHit = findEntry(data.saved, id);
+  if (savedHit !== null) {
+    const { index: savedIndex, entry: prev } = savedHit;
     const next = revisit(prev, place, observer, summary);
     if (next === prev && visitIsFresh(prev, now)) return data;
     return { ...data, saved: replaceAt(data.saved, savedIndex, { ...next, visitedAt: now }) };
   }
 
-  const recentIndex = findIndex(data.recent, id);
-  if (recentIndex >= 0) {
-    const prev = data.recent[recentIndex];
+  const recentHit = findEntry(data.recent, id);
+  if (recentHit !== null) {
+    const { index: recentIndex, entry: prev } = recentHit;
     const next = revisit(prev, place, observer, summary);
     if (recentIndex === 0 && next === prev && visitIsFresh(prev, now)) return data;
     return {
@@ -476,7 +489,8 @@ export function canSave(data: PlacesData): boolean {
  */
 export function save(
   data: PlacesData,
-  rawPlace: Place,
+  /** Not trusted: anything that is not a real place is ignored. */
+  rawPlace: Place | null,
   rawObserver: Observer,
   rawSummary: PlaceSummary | null,
   rawLabel: string | undefined,
@@ -493,9 +507,9 @@ export function save(
   }
   const id = placeEntryId(place);
 
-  const savedIndex = findIndex(data.saved, id);
-  if (savedIndex >= 0) {
-    const prev = data.saved[savedIndex];
+  const savedHit = findEntry(data.saved, id);
+  if (savedHit !== null) {
+    const { index: savedIndex, entry: prev } = savedHit;
     const revisited = revisit(prev, place, observer, summary);
     const next = label !== null && label !== revisited.label ? { ...revisited, label } : revisited;
     if (next === prev) return { data, entry: prev };
@@ -526,11 +540,11 @@ export function save(
 
 /** Stop keeping a place: it becomes the newest recent (label and note stay with it). */
 export function unsave(data: PlacesData, id: string): PlacesData {
-  const index = findIndex(data.saved, id);
-  if (index < 0) return data;
-  const entry: PlaceEntry = { ...data.saved[index], savedAt: null };
+  const hit = findEntry(data.saved, id);
+  if (hit === null) return data;
+  const entry: PlaceEntry = { ...hit.entry, savedAt: null };
   return {
-    saved: without(data.saved, index),
+    saved: without(data.saved, hit.index),
     recent: [entry, ...data.recent.filter((other) => other.id !== id)].slice(
       0,
       PLACES_LIMITS.recent,
@@ -544,11 +558,10 @@ function patchEntry(
   patch: (entry: PlaceEntry) => PlaceEntry,
 ): PlacesData {
   for (const key of ["saved", "recent"] as const) {
-    const index = findIndex(data[key], id);
-    if (index < 0) continue;
-    const prev = data[key][index];
-    const next = patch(prev);
-    return next === prev ? data : { ...data, [key]: replaceAt(data[key], index, next) };
+    const hit = findEntry(data[key], id);
+    if (hit === null) continue;
+    const next = patch(hit.entry);
+    return next === hit.entry ? data : { ...data, [key]: replaceAt(data[key], hit.index, next) };
   }
   return data;
 }
@@ -576,13 +589,16 @@ export function setNote(data: PlacesData, id: string, rawNote: string): PlacesDa
  * New order of the saved list. Unknown and repeated ids are ignored; saved
  * places the caller left out keep their relative order at the end.
  */
-export function reorder(data: PlacesData, ids: readonly string[]): PlacesData {
-  if (!Array.isArray(ids)) return data;
+/** `ids` is not trusted: anything that is not a list of ids changes nothing. */
+export function reorder(data: PlacesData, ids: readonly string[] | null): PlacesData {
+  const requested: unknown = ids;
+  if (!isList(requested)) return data;
   const byId = new Map(data.saved.map((entry) => [entry.id, entry]));
   const next: PlaceEntry[] = [];
-  for (const id of ids) {
-    const entry = typeof id === "string" ? byId.get(id) : undefined;
-    if (!entry) continue;
+  for (const id of requested) {
+    if (typeof id !== "string") continue;
+    const entry = byId.get(id);
+    if (entry === undefined) continue;
     byId.delete(id);
     next.push(entry);
   }

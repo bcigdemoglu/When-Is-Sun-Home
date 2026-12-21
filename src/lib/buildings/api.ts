@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import type { BuildingCollection, BuildingFeature } from "@/lib/types";
-import { isAbortError } from "./overpass";
+import { throwIfAborted } from "./overpass";
 
 export const BUILDINGS_API_PATH = "/api/buildings";
 /** A little over the route's own 25 s budget, so its error arrives before ours. */
@@ -15,12 +15,12 @@ export type BuildingsApiErrorKind = "bad-request" | "http" | "malformed" | "netw
 export class BuildingsApiError extends Error {
   readonly kind: BuildingsApiErrorKind;
   /** HTTP status, when the route answered at all. */
-  readonly status?: number;
+  readonly status: number | undefined;
 
   constructor(
     kind: BuildingsApiErrorKind,
     message: string,
-    details: { status?: number; cause?: unknown } = {},
+    details: { status?: number | undefined; cause?: unknown } = {},
   ) {
     super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.name = "BuildingsApiError";
@@ -43,7 +43,7 @@ const featureSchema = z.object({
     heightSource: z.enum(["tagged", "levels", "default"]),
     levels: z.number().nullable(),
     kind: z.string(),
-    name: z.string().optional(),
+    name: z.string().exactOptional(),
   }),
   geometry: z.discriminatedUnion("type", [
     z.object({ type: z.literal("Polygon"), coordinates: polygonSchema }),
@@ -83,7 +83,7 @@ export function parseBuildingCollection(json: unknown): BuildingCollection {
 
 export interface FetchBuildingsFromApiOptions {
   /** Aborting rejects with an AbortError. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   /** Origin of the deployment to ask, e.g. "https://example.vercel.app". Default: same origin. */
@@ -101,15 +101,19 @@ export function buildingsApiUrl(areaKey: string, baseUrl = ""): string {
   return `${baseUrl.replace(/\/+$/, "")}${BUILDINGS_API_PATH}?area=${areaKey}`;
 }
 
+/** The part of the route's `{ error, message }` error body that is shown. */
+const errorBodySchema = z.object({ message: z.string().min(1) });
+
 /** The route's `{ error, message }` body, if that is what `text` is. */
 function errorMessageFrom(text: string): string | null {
+  let body: unknown;
   try {
-    const body: unknown = JSON.parse(text);
-    const message = (body as { message?: unknown } | null)?.message;
-    return typeof message === "string" && message ? message.slice(0, 300) : null;
+    body = JSON.parse(text);
   } catch {
     return null;
   }
+  const parsed = errorBodySchema.safeParse(body);
+  return parsed.success ? parsed.data.message.slice(0, 300) : null;
 }
 
 /**
@@ -130,18 +134,14 @@ export async function fetchBuildingsFromApi(
     baseUrl,
     reload = false,
   } = options;
-  const abortError = () =>
-    isAbortError(signal?.reason)
-      ? signal?.reason
-      : new DOMException("The operation was aborted.", "AbortError");
-  if (signal?.aborted) throw abortError();
+  throwIfAborted(signal);
 
   const controller = new AbortController();
-  let timedOut = false;
-  const onAbort = () => controller.abort();
+  const onAbort = () => {
+    controller.abort();
+  };
   signal?.addEventListener("abort", onAbort, { once: true });
   const timer = setTimeout(() => {
-    timedOut = true;
     controller.abort();
   }, timeoutMs);
 
@@ -155,8 +155,9 @@ export async function fetchBuildingsFromApi(
       });
       text = await response.text();
     } catch (cause) {
-      if (signal?.aborted) throw abortError();
-      if (timedOut) {
+      throwIfAborted(signal);
+      // The caller's signal is not aborted, so only the timer can have aborted ours.
+      if (controller.signal.aborted) {
         throw new BuildingsApiError(
           "timeout",
           `The buildings service did not answer within ${timeoutMs} ms`,
@@ -171,7 +172,7 @@ export async function fetchBuildingsFromApi(
       const detail = errorMessageFrom(text);
       throw new BuildingsApiError(
         status === 400 ? "bad-request" : "http",
-        `The buildings service answered HTTP ${status}${detail ? `: ${detail}` : ""}`,
+        `The buildings service answered HTTP ${status}${detail !== null ? `: ${detail}` : ""}`,
         { status },
       );
     }

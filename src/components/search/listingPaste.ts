@@ -9,6 +9,7 @@
  * search experience on the page.
  */
 import { create } from "zustand";
+import { clipboardOf } from "@/components/share/shareActions";
 import { showToast } from "@/components/ui/toast";
 import { parseListingLink, type ListingLink } from "@/lib/geocode/listingLink";
 
@@ -45,7 +46,7 @@ export function armListingLink(text: string): ListingLink | null {
  */
 export function settleListingLink(key: string): boolean {
   const { armed } = useListingPaste.getState();
-  if (!armed || armed.key !== key || !armed.go) return false;
+  if (armed?.key !== key || !armed.go) return false;
   useListingPaste.setState({ armed: { key, go: false } });
   return true;
 }
@@ -99,8 +100,10 @@ export function arrivedWhole(previous: string, next: string): boolean {
 export function canReadClipboard(): boolean {
   return (
     typeof navigator !== "undefined" &&
-    typeof navigator.clipboard?.readText === "function" &&
-    (typeof window === "undefined" || window.isSecureContext !== false)
+    typeof clipboardOf(navigator)?.readText === "function" &&
+    // A browser that does not say (no `isSecureContext`, as in some test
+    // environments) is not taken for an insecure one.
+    (typeof window === "undefined" || !("isSecureContext" in window) || window.isSecureContext)
   );
 }
 

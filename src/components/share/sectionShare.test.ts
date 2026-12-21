@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { defined } from "@/components/app/testing";
 import { REPORT_SECTIONS } from "@/components/report/sections";
 import type { PlaceSummary } from "@/lib/types";
 import { shareText } from "@/state";
@@ -17,7 +18,11 @@ const SUMMARY: PlaceSummary = {
   worstMonth: 0,
 };
 
-const section = (slug: string) => REPORT_SECTIONS.find((s) => s.slug === slug)!;
+const section = (slug: string) =>
+  defined(
+    REPORT_SECTIONS.find((s) => s.slug === slug),
+    `a report section "${slug}"`,
+  );
 
 describe("treesShareText", () => {
   test("names the place", () => {

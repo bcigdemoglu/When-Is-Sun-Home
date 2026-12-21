@@ -23,7 +23,7 @@ interface SectionLinkOptions {
    * phones, the sheet has been measured (until then it puts itself back at
    * peek). Read on every poll.
    */
-  canJump(): boolean;
+  canJump: () => boolean;
   /** The numbers are final (nothing more will grow above the section). */
   settled: boolean;
 }

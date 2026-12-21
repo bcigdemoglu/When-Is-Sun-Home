@@ -18,7 +18,7 @@ const instant = (state: SunInstant["state"], blocker?: SunInstant["blocker"]): S
   azimuthDeg: 180,
   altitudeDeg: state === SunState.Night ? -5 : 30,
   state,
-  blocker,
+  ...(blocker !== undefined ? { blocker } : {}),
 });
 
 const status = (overrides: Partial<LiveStatusInput>) =>

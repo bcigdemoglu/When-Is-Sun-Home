@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type JSX } from "react";
 
 interface SegmentedOption<T extends string> {
   value: T;
@@ -11,7 +11,7 @@ interface SegmentedProps<T extends string> {
   options: readonly SegmentedOption<T>[];
   /** The selected value, or null when none of the options applies. */
   value: T | null;
-  onChange(value: T): void;
+  onChange: (value: T) => void;
   /** Tighter padding, for toolbars. Same height. */
   compact?: boolean;
   className?: string;
@@ -28,7 +28,7 @@ export function Segmented<T extends string>({
   onChange,
   compact = false,
   className = "",
-}: SegmentedProps<T>) {
+}: SegmentedProps<T>): JSX.Element {
   const name = useId();
   return (
     <div
@@ -47,7 +47,9 @@ export function Segmented<T extends string>({
               name={name}
               value={option.value}
               checked={checked}
-              onChange={() => onChange(option.value)}
+              onChange={() => {
+                onChange(option.value);
+              }}
             />
             <span
               className={`flex flex-1 items-center justify-center rounded-full text-sm font-medium whitespace-nowrap transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent ${

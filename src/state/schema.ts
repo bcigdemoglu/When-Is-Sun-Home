@@ -26,6 +26,7 @@
  */
 import { z } from "zod";
 import type { Observer, ObserverMode, Place } from "@/lib/types";
+import { isRecord } from "@/lib/guards";
 
 // ─── Limits & defaults ─────────────────────────────────────────────────────
 
@@ -163,7 +164,7 @@ const fovDegSchema = canonicalInt(L.fovDeg.min, L.fovDeg.max);
 export const placeSchema = z.object({
   lat: latSchema,
   lng: lngSchema,
-  name: nameSchema.optional(),
+  name: nameSchema.exactOptional(),
 }) satisfies z.ZodType<Place>;
 
 export const observerSchema = z.object({
@@ -201,11 +202,11 @@ export type LayerKey = keyof Layers;
  * leaf. This is what the URL codec produces and what `hydrate` accepts.
  */
 export interface SettingsPatch {
-  place?: Place | null;
-  date?: string | null;
-  minuteOfDay?: number | null;
-  observer?: Partial<Observer>;
-  layers?: Partial<Layers>;
+  place?: Place | null | undefined;
+  date?: string | null | undefined;
+  minuteOfDay?: number | null | undefined;
+  observer?: Partial<Observer> | undefined;
+  layers?: Partial<Layers> | undefined;
 }
 
 export const DEFAULT_OBSERVER: Readonly<Observer> = Object.freeze({
@@ -226,8 +227,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   place: null,
   date: null,
   minuteOfDay: null,
-  observer: DEFAULT_OBSERVER as Observer,
-  layers: DEFAULT_LAYERS as Layers,
+  observer: DEFAULT_OBSERVER,
+  layers: DEFAULT_LAYERS,
 });
 
 /** A fresh, mutable copy of the defaults. */
@@ -277,19 +278,19 @@ function leaf<T>(schema: z.ZodType<T>, value: unknown, fallback: T): T {
 type Bag = Record<string, unknown>;
 
 function asBag(value: unknown): Bag | null {
-  return typeof value === "object" && value !== null ? (value as Bag) : null;
+  return isRecord(value) ? value : null;
 }
 
 function sanitizePlace(value: unknown, fallback: Place | null): Place | null {
   if (value === null) return null;
   const bag = asBag(value);
-  if (!bag) return fallback;
-  const lat = lenientLat.safeParse(bag.lat);
-  const lng = lenientLng.safeParse(bag.lng);
+  if (bag === null) return fallback;
+  const lat = lenientLat.safeParse(bag["lat"]);
+  const lng = lenientLng.safeParse(bag["lng"]);
   if (!lat.success || !lng.success) return fallback;
   const place: Place = { lat: lat.data, lng: lng.data };
   // A name belongs to its coordinates: a bad one is dropped, never inherited.
-  const name = lenientName.safeParse(bag.name);
+  const name = lenientName.safeParse(bag["name"]);
   if (name.success) place.name = name.data;
   return place;
 }
@@ -297,19 +298,20 @@ function sanitizePlace(value: unknown, fallback: Place | null): Place | null {
 function sanitizeObserver(value: unknown, fallback: Observer): Observer {
   const bag = asBag(value) ?? {};
   return {
-    mode: leaf(modeSchema, bag.mode, fallback.mode),
-    heightM: leaf(lenientHeightM, bag.heightM, fallback.heightM),
-    facingDeg: leaf(lenientFacingDeg, bag.facingDeg, fallback.facingDeg),
-    fovDeg: leaf(lenientFovDeg, bag.fovDeg, fallback.fovDeg),
+    mode: leaf(modeSchema, bag["mode"], fallback.mode),
+    heightM: leaf(lenientHeightM, bag["heightM"], fallback.heightM),
+    facingDeg: leaf(lenientFacingDeg, bag["facingDeg"], fallback.facingDeg),
+    fovDeg: leaf(lenientFovDeg, bag["fovDeg"], fallback.fovDeg),
   };
 }
 
 function sanitizeLayers(value: unknown, fallback: Layers): Layers {
   const bag = asBag(value) ?? {};
   return {
-    buildings3d: typeof bag.buildings3d === "boolean" ? bag.buildings3d : fallback.buildings3d,
-    shadows: typeof bag.shadows === "boolean" ? bag.shadows : fallback.shadows,
-    trees: typeof bag.trees === "boolean" ? bag.trees : fallback.trees,
+    buildings3d:
+      typeof bag["buildings3d"] === "boolean" ? bag["buildings3d"] : fallback.buildings3d,
+    shadows: typeof bag["shadows"] === "boolean" ? bag["shadows"] : fallback.shadows,
+    trees: typeof bag["trees"] === "boolean" ? bag["trees"] : fallback.trees,
   };
 }
 
@@ -370,12 +372,14 @@ export function mergeSettings(base: Readonly<Settings>, patch: SettingsPatch): S
   const p = asBag(patch) ?? {};
   // Reads are guarded one by one for the same reason as in `sanitizeSettings`;
   // a field that cannot be read counts as "not in the patch".
-  const top = <K extends "place" | "date" | "minuteOfDay">(key: K): unknown => {
+  const top = (key: "place" | "date" | "minuteOfDay"): unknown => {
     const value = attempt(() => p[key]);
     return value !== undefined ? value : base[key];
   };
-  const nested = <T extends object>(key: "observer" | "layers", current: T): T =>
-    attempt(() => ({ ...current, ...asBag(p[key]) })) ?? current;
+  // The merge is still unvalidated input (the patch's leaves can be anything);
+  // `sanitizeSettings` below repairs it leaf by leaf.
+  const nested = (key: "observer" | "layers", current: object): unknown =>
+    attempt((): Bag => ({ ...current, ...asBag(p[key]) })) ?? current;
   return sanitizeSettings(
     {
       place: top("place"),

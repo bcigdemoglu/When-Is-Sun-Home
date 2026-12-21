@@ -4,16 +4,23 @@ import { PLACES_STORAGE_KEY, PLACES_STORAGE_VERSION, type PlaceEntry } from "@/s
 const DAYLIGHT = [9.8, 10.8, 12, 13.2, 14.3, 14.8, 14.5, 13.6, 12.4, 11.2, 10.1, 9.5];
 const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
+/** The element at `index`, which the caller knows is in bounds: throws if it is not. */
+function itemAt(items: readonly number[], index: number): number {
+  const item = items[index];
+  if (item === undefined) throw new RangeError(`No element at ${String(index)}`);
+  return item;
+}
+
 function summary(monthlySunHours: number[]): PlaceSummary {
   let sun = 0;
   let daylight = 0;
   let best = 0;
   let worst = 0;
   monthlySunHours.forEach((hours, month) => {
-    sun += hours * DAYS[month];
-    daylight += DAYLIGHT[month] * DAYS[month];
-    if (hours > monthlySunHours[best]) best = month;
-    if (hours < monthlySunHours[worst]) worst = month;
+    sun += hours * itemAt(DAYS, month);
+    daylight += itemAt(DAYLIGHT, month) * itemAt(DAYS, month);
+    if (hours > itemAt(monthlySunHours, best)) best = month;
+    if (hours < itemAt(monthlySunHours, worst)) worst = month;
   });
   return {
     year: 2026,
@@ -53,7 +60,7 @@ function entry(
 }
 
 /** Five saved places with very different years, and four recents. */
-export const SEED_SAVED: PlaceEntry[] = [
+export const SEED_SAVED: [PlaceEntry, ...PlaceEntry[]] = [
   // A sunny, open yard.
   entry(
     37.75862,

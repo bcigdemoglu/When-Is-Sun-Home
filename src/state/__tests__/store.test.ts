@@ -4,11 +4,14 @@ import fc from "fast-check";
 import { StrictMode, createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
 import type { Place } from "@/lib/types";
 import { DEFAULT_SETTINGS, isSettings, type Settings } from "../schema";
+import type * as storeModule from "../store";
 import { arbJunk, arbSettings, arbWildPatch } from "./arbitraries";
+import { callUntyped } from "@/test/untyped";
 
-type StoreModule = typeof import("../store");
+type StoreModule = typeof storeModule;
 
 const KEY = "sun-home:v2";
 const NYC: Place = { lat: 40.7128, lng: -74.006, name: "New York" };
@@ -36,10 +39,25 @@ async function loadHydratedStore(): Promise<StoreModule> {
 }
 
 const settingsOf = (m: StoreModule) => m.pickSettings(m.useSettings.getState());
-const persist = (state: unknown, version: unknown = 1) =>
+const persist = (state: unknown, version: unknown = 1) => {
   localStorage.setItem(KEY, JSON.stringify({ state, version }));
-const readPersisted = () => JSON.parse(localStorage.getItem(KEY) ?? "null");
-const setUrl = (url: string) => window.history.replaceState(null, "", url);
+};
+/**
+ * What is in storage, checked only for the fields these tests read (and not
+ * repaired: every key and value is kept as written).
+ */
+const persistedSchema = z.looseObject({
+  state: z.looseObject({
+    place: z.unknown(),
+    minuteOfDay: z.unknown(),
+    observer: z.looseObject({ fovDeg: z.unknown() }),
+  }),
+  version: z.unknown(),
+});
+const readPersisted = () => persistedSchema.parse(JSON.parse(localStorage.getItem(KEY) ?? "null"));
+const setUrl = (url: string) => {
+  window.history.replaceState(null, "", url);
+};
 const setVisibility = (state: DocumentVisibilityState) =>
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
 
@@ -180,12 +198,12 @@ describe("actions", () => {
     expect(s().observer.fovDeg).toBe(45);
 
     // unusable values leave the field alone
-    s().setObserver({ mode: "balcony" as never, heightM: NaN, facingDeg: "90" as never });
+    callUntyped(s().setObserver, { mode: "balcony", heightM: NaN, facingDeg: "90" });
     expect(s().observer).toEqual({ mode: "window", heightM: 300, facingDeg: 0, fovDeg: 45 });
 
     s().setObserver({});
-    s().setObserver(undefined as never);
-    s().setObserver(null as never);
+    callUntyped(s().setObserver, undefined);
+    callUntyped(s().setObserver, null);
     expect(s().observer).toEqual({ mode: "window", heightM: 300, facingDeg: 0, fovDeg: 45 });
   });
 
@@ -196,8 +214,8 @@ describe("actions", () => {
     expect(s().layers).toEqual({ buildings3d: true, shadows: false, trees: false });
     s().setLayer("buildings3d", false);
     expect(s().layers).toEqual({ buildings3d: false, shadows: false, trees: false });
-    s().setLayer("shadows", "yes" as never);
-    s().setLayer("terrain" as never, true);
+    callUntyped(s().setLayer, "shadows", "yes");
+    callUntyped(s().setLayer, "terrain", true);
     expect(s().layers).toEqual({ buildings3d: false, shadows: false, trees: false });
     s().setLayer("trees", true);
     expect(s().layers).toEqual({ buildings3d: false, shadows: false, trees: true });
@@ -240,8 +258,8 @@ describe("actions", () => {
       layers: { buildings3d: false, shadows: true, trees: true },
     });
     s().hydrate({});
-    s().hydrate(null as never);
-    s().hydrate("junk" as never);
+    callUntyped(s().hydrate, null);
+    callUntyped(s().hydrate, "junk");
     expect(settingsOf(m).place).toEqual(PARIS);
   });
 
@@ -249,23 +267,33 @@ describe("actions", () => {
     const m = await loadStore();
     const s = () => m.useSettings.getState();
     const action = fc.oneof(
-      arbJunk.map((v) => () => s().setPlace(v as never)),
-      arbJunk.map((v) => () => s().setDate(v as never)),
-      arbJunk.map((v) => () => s().setMinuteOfDay(v as never)),
-      fc.tuple(arbJunk, arbJunk).map(
-        ([a, b]) =>
-          () =>
-            s().setDateTime(a as never, b as never),
-      ),
-      arbWildPatch.map((p) => () => s().setObserver(p.observer as never)),
-      fc.tuple(arbJunk, arbJunk).map(
-        ([k, v]) =>
-          () =>
-            s().setLayer(k as never, v as never),
-      ),
-      arbJunk.map((v) => () => s().reset(v as never)),
-      fc.oneof(arbWildPatch, arbJunk, arbSettings).map((p) => () => s().hydrate(p as never)),
-      fc.constant(() => s().resetToNow()),
+      arbJunk.map((v) => () => {
+        callUntyped(s().setPlace, v);
+      }),
+      arbJunk.map((v) => () => {
+        callUntyped(s().setDate, v);
+      }),
+      arbJunk.map((v) => () => {
+        callUntyped(s().setMinuteOfDay, v);
+      }),
+      fc.tuple(arbJunk, arbJunk).map(([a, b]) => () => {
+        callUntyped(s().setDateTime, a, b);
+      }),
+      arbWildPatch.map((p) => () => {
+        callUntyped(s().setObserver, p.observer);
+      }),
+      fc.tuple(arbJunk, arbJunk).map(([k, v]) => () => {
+        callUntyped(s().setLayer, k, v);
+      }),
+      arbJunk.map((v) => () => {
+        callUntyped(s().reset, v);
+      }),
+      fc.oneof(arbWildPatch, arbJunk, arbSettings).map((p) => () => {
+        callUntyped(s().hydrate, p);
+      }),
+      fc.constant(() => {
+        s().resetToNow();
+      }),
     );
     fc.assert(
       fc.property(fc.array(action, { maxLength: 12 }), (actions) => {
@@ -356,12 +384,16 @@ describe("referential stability", () => {
     expect(observerRenders).toBe(1);
 
     for (let minute = 0; minute < 200; minute++) {
-      act(() => useSettings.getState().setMinuteOfDay(minute));
+      act(() => {
+        useSettings.getState().setMinuteOfDay(minute);
+      });
     }
     expect(observerRenders).toBe(1);
     expect(minuteRenders).toBe(201);
 
-    act(() => useSettings.getState().setObserver({ fovDeg: 77 }));
+    act(() => {
+      useSettings.getState().setObserver({ fovDeg: 77 });
+    });
     expect(observerRenders).toBe(2);
   });
 });
@@ -455,7 +487,9 @@ describe("persistence", () => {
       throw new DOMException("The operation is insecure.", "SecurityError");
     });
     setUrl("/?fov=120");
-    expect(() => m.hydrateSettings()).not.toThrow();
+    expect(() => {
+      m.hydrateSettings();
+    }).not.toThrow();
     expect(m.isSettingsHydrated()).toBe(true);
     expect(m.useSettings.getState().observer.fovDeg).toBe(120);
     expect(() => {
@@ -588,7 +622,9 @@ describe("hydration", () => {
     persist(STORED);
     setUrl("/?lat=abc&lng=&fov=wide&t=9999&d=2026-02-30&utm_source=x&%E0%A4%A=1");
     const m = await loadStore();
-    expect(() => m.hydrateSettings()).not.toThrow();
+    expect(() => {
+      m.hydrateSettings();
+    }).not.toThrow();
     expect(settingsOf(m)).toEqual(STORED);
   });
 
@@ -644,7 +680,9 @@ describe("hydration", () => {
       throw new Error("nope");
     });
     const m = await loadStore();
-    expect(() => m.hydrateSettings()).not.toThrow();
+    expect(() => {
+      m.hydrateSettings();
+    }).not.toThrow();
     expect(settingsOf(m)).toEqual(STORED);
     expect(m.isSettingsHydrated()).toBe(true);
   });
@@ -781,12 +819,16 @@ describe("corrupt localStorage never crashes", () => {
   test.each(cases)("%s", async (_label, raw, expected) => {
     localStorage.setItem(KEY, raw);
     const m = await loadStore();
-    expect(() => m.hydrateSettings()).not.toThrow();
+    expect(() => {
+      m.hydrateSettings();
+    }).not.toThrow();
     expect(settingsOf(m)).toEqual(expected);
     expect(isSettings(settingsOf(m))).toBe(true);
     expect(m.isSettingsHydrated()).toBe(true);
     // the actions survived and the store still works
-    expect(() => m.useSettings.getState().setMinuteOfDay(5)).not.toThrow();
+    expect(() => {
+      m.useSettings.getState().setMinuteOfDay(5);
+    }).not.toThrow();
     expect(m.useSettings.getState().minuteOfDay).toBe(5);
     expect(() => vi.advanceTimersByTime(1000)).not.toThrow();
     expect(isSettings(readPersisted().state)).toBe(true);
@@ -887,7 +929,9 @@ describe("React hooks", () => {
     const m = await loadStore();
     const { result } = renderHook(() => m.useSettingsHydrated());
     expect(result.current).toBe(false);
-    act(() => m.hydrateSettings());
+    act(() => {
+      m.hydrateSettings();
+    });
     expect(result.current).toBe(true);
   });
 });

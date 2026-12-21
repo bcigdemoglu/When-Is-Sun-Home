@@ -15,9 +15,9 @@ export interface ContextLossWatchOptions {
   /** How long a lost context may stay lost, with the page visible, before giving up, ms. */
   graceMs: number;
   /** Is the page visible right now? */
-  isVisible(): boolean;
+  isVisible: () => boolean;
   /** The context did not come back: the map cannot be shown. Called at most once per loss. */
-  onGone(): void;
+  onGone: () => void;
 }
 
 export interface ContextLossWatch {

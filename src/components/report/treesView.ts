@@ -177,10 +177,14 @@ export function heritageLine(
 ): string {
   return [
     formatOffset(tree.distanceM, tree.bearingDeg),
-    tree.heightFt ? `${formatFeet(tree.heightFt)} tall` : "",
-    tree.diameterIn ? `trunk ${formatInches(tree.diameterIn)}` : "",
+    tree.heightFt !== null && tree.heightFt !== 0 ? `${formatFeet(tree.heightFt)} tall` : "",
+    tree.diameterIn !== null && tree.diameterIn !== 0
+      ? `trunk ${formatInches(tree.diameterIn)}`
+      : "",
     heritageAddress(tree.address),
-    tree.yearDesignated ? `designated ${tree.yearDesignated}` : "",
+    tree.yearDesignated !== null && tree.yearDesignated !== 0
+      ? `designated ${tree.yearDesignated}`
+      : "",
   ]
     .filter((part) => part !== "")
     .join(" · ");
@@ -188,9 +192,9 @@ export function heritageLine(
 
 export function treesSourcesText(region: TreeRegion, survey: TreeSurvey | null): string {
   if (region === "elsewhere") return "";
-  return (
-    (region === "portland"
+  return `${
+    region === "portland"
       ? "Street trees: City of Portland, Parks & Recreation Urban Forestry inventory (2022–2024). Heritage trees and neighborhoods: City of Portland. Lot lines: City of Portland / Metro RLIS taxlots. "
-      : "") + `Tree heights: Oregon DOGAMI lidar${survey ? ` (${survey.year})` : ""}.`
-  );
+      : ""
+  }Tree heights: Oregon DOGAMI lidar${survey ? ` (${survey.year})` : ""}.`;
 }

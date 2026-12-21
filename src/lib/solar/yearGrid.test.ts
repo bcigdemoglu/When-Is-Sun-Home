@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { angularDistanceDeg } from "@/lib/geo/local";
+import { at } from "@/lib/geo/testing";
 import type { LatLng, SunYearGrid } from "@/lib/types";
 
 import { sunPositionAt } from "./position";
@@ -26,8 +27,8 @@ function expectGridMatchesSunPosition(grid: SunYearGrid): { cells: number; gaps:
     for (let slot = 0; slot < grid.slotsPerDay; slot++) {
       const index = day * grid.slotsPerDay + slot;
       const instant = zonedToUtc(date, (slot + 0.5) * grid.stepMinutes, grid.timeZone);
-      const azimuth = grid.azimuthDeg[index];
-      const altitude = grid.altitudeDeg[index];
+      const azimuth = at(grid.azimuthDeg, index);
+      const altitude = at(grid.altitudeDeg, index);
       if (instant === null) {
         gaps++;
         if (!Number.isNaN(azimuth) || !Number.isNaN(altitude)) mismatchedGaps++;
@@ -171,13 +172,13 @@ describe("computeSunYearGrid", () => {
     expect(dateFromDayIndex(2026, 66)).toBe("2026-03-08");
     for (let slot = 0; slot < grid.slotsPerDay; slot++) {
       const inGap = slot >= 24 && slot < 36; // 02:00–03:00
-      expect(Number.isNaN(grid.altitudeDeg[row + slot]), `slot ${slot}`).toBe(inGap);
-      expect(Number.isNaN(grid.azimuthDeg[row + slot]), `slot ${slot}`).toBe(inGap);
+      expect(Number.isNaN(at(grid.altitudeDeg, row + slot)), `slot ${slot}`).toBe(inGap);
+      expect(Number.isNaN(at(grid.azimuthDeg, row + slot)), `slot ${slot}`).toBe(inGap);
     }
     // No NaN anywhere else in the year.
     let nanCount = 0;
-    for (let i = 0; i < grid.altitudeDeg.length; i++) {
-      if (Number.isNaN(grid.altitudeDeg[i])) nanCount++;
+    for (const altitude of grid.altitudeDeg) {
+      if (Number.isNaN(altitude)) nanCount++;
     }
     expect(nanCount).toBe(12);
   });
@@ -188,22 +189,21 @@ describe("computeSunYearGrid", () => {
     expect(dateFromDayIndex(2026, day)).toBe("2026-06-21");
     const expected = sunPositionAt(SF.lat, SF.lng, new Date("2026-06-21T19:32:30Z"));
     const index = day * grid.slotsPerDay + 150;
-    expect(Math.abs(grid.altitudeDeg[index] - expected.altitudeDeg)).toBeLessThan(0.002);
+    expect(Math.abs(at(grid.altitudeDeg, index) - expected.altitudeDeg)).toBeLessThan(0.002);
     // (The sun is 73° up here, where azimuth moves ~3.5× faster than the sun.)
-    expect(Math.abs(grid.azimuthDeg[index] - expected.azimuthDeg)).toBeLessThan(0.007);
+    expect(Math.abs(at(grid.azimuthDeg, index) - expected.azimuthDeg)).toBeLessThan(0.007);
     // 15 January (standard time), slot 0 → 00:02:30 PST → 08:02:30 UTC.
     const winter = sunPositionAt(SF.lat, SF.lng, new Date("2026-01-15T08:02:30Z"));
-    expect(Math.abs(grid.altitudeDeg[14 * grid.slotsPerDay] - winter.altitudeDeg)).toBeLessThan(
+    expect(Math.abs(at(grid.altitudeDeg, 14 * grid.slotsPerDay) - winter.altitudeDeg)).toBeLessThan(
       0.002,
     );
   });
 
   test("azimuths are compass bearings in [0, 360) and altitudes in [-90, 90]", () => {
-    for (let i = 0; i < grid.azimuthDeg.length; i++) {
-      const azimuth = grid.azimuthDeg[i];
+    for (const [i, azimuth] of grid.azimuthDeg.entries()) {
       if (Number.isNaN(azimuth)) continue;
       if (!(azimuth >= 0 && azimuth < 360)) throw new Error(`azimuth ${azimuth} at ${i}`);
-      const altitude = grid.altitudeDeg[i];
+      const altitude = at(grid.altitudeDeg, i);
       if (!(altitude >= -90 && altitude <= 90)) throw new Error(`altitude ${altitude} at ${i}`);
     }
   });
@@ -213,8 +213,8 @@ describe("computeSunYearGrid", () => {
     const slot = 13 * 12;
     for (let day = 0; day < grid.dayCount; day++) {
       const index = day * grid.slotsPerDay + slot;
-      expect(grid.altitudeDeg[index]).toBeGreaterThan(25);
-      expect(angularDistanceDeg(grid.azimuthDeg[index], 180)).toBeLessThan(45);
+      expect(at(grid.altitudeDeg, index)).toBeGreaterThan(25);
+      expect(angularDistanceDeg(at(grid.azimuthDeg, index), 180)).toBeLessThan(45);
     }
   });
 

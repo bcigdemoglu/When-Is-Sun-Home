@@ -3,6 +3,8 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UseBuildingsResult } from "@/lib/buildings/useBuildings";
 import { loadPacificHeightsTerrain } from "@/lib/terrain/testing";
+import type * as analysisModule from "@/lib/analysis";
+import type * as terrainModule from "@/lib/terrain";
 import type { UseTerrainResult } from "@/lib/terrain";
 import { SunState, type BuildingCollection } from "@/lib/types";
 import { useSettings } from "@/state";
@@ -11,7 +13,7 @@ import { OBSERVER_THROTTLE_MS, TERRAIN_HOLD_MS, useSunAnalysis } from "./useSunA
 // The real engine, with every entry point counted.
 const calls = vi.hoisted(() => ({ grid: 0, horizon: 0, year: 0, day: 0, instant: 0 }));
 vi.mock("@/lib/analysis", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/analysis")>();
+  const actual = await importOriginal<typeof analysisModule>();
   return {
     ...actual,
     computeSunYearGrid: (...args: Parameters<typeof actual.computeSunYearGrid>) => {
@@ -37,20 +39,22 @@ vi.mock("@/lib/analysis", async (importOriginal) => {
   };
 });
 
-const buildingsState = vi.hoisted(() => ({ current: null as unknown }));
+const buildingsState = vi.hoisted((): { current: UseBuildingsResult | null } => ({
+  current: null,
+}));
 vi.mock("@/lib/buildings/useBuildings", () => ({
   // A fresh object on every render, like the real hook.
-  useBuildings: () => ({ ...(buildingsState.current as object) }),
+  useBuildings: () => ({ ...buildingsState.current }),
 }));
 
 // Terrain itself is exercised in the engine's own tests; here only its
 // loading state is steered. Unless a test says otherwise there is none.
-const terrainState = vi.hoisted(() => ({
-  current: { terrain: null, status: "idle", error: null } as unknown,
+const terrainState = vi.hoisted((): { current: UseTerrainResult } => ({
+  current: { terrain: null, status: "idle", error: null },
 }));
 vi.mock("@/lib/terrain", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/terrain")>();
-  return { ...actual, useTerrain: () => ({ ...(terrainState.current as object) }) };
+  const actual = await importOriginal<typeof terrainModule>();
+  return { ...actual, useTerrain: () => ({ ...terrainState.current }) };
 });
 
 const PLACE = { lat: 37.79, lng: -122.43 };
@@ -86,7 +90,9 @@ function wallToTheSouth(): BuildingCollection {
   };
 }
 
-const refetch = () => {};
+const refetch = (): void => {
+  // Never called by these tests; only the function's identity is checked.
+};
 function buildingsResult(partial: Partial<UseBuildingsResult>): UseBuildingsResult {
   return {
     buildings: null,
@@ -115,6 +121,12 @@ const TERRAIN_FAILED: UseTerrainResult = {
   status: "error",
   error: new Error("tiles unreachable"),
 };
+
+/** The hook's analysis; a test that expects one fails loudly on null. */
+function analysisOf<T>(result: { current: T | null }): T {
+  if (result.current === null) throw new Error("expected an analysis, got null");
+  return result.current;
+}
 
 function resetCalls() {
   calls.grid = calls.horizon = calls.year = calls.day = calls.instant = 0;
@@ -160,7 +172,7 @@ describe("useSunAnalysis", () => {
 
   it("produces every piece for a pinned place, in the place's time zone", () => {
     const { result } = setup();
-    const analysis = result.current!;
+    const analysis = analysisOf(result);
     expect(analysis.timeZone).toBe("America/Los_Angeles");
     expect(analysis.date).toBe("2026-12-21");
     expect(analysis.minuteOfDay).toBe(720);
@@ -178,14 +190,16 @@ describe("useSunAnalysis", () => {
 
   it("recomputes only the instant when the time of day changes", () => {
     const { result } = setup();
-    const before = result.current!;
+    const before = analysisOf(result);
     resetCalls();
     for (let minute = 721; minute <= 760; minute++) {
-      act(() => useSettings.getState().setMinuteOfDay(minute));
+      act(() => {
+        useSettings.getState().setMinuteOfDay(minute);
+      });
     }
     settle();
     expect(calls).toEqual({ grid: 0, horizon: 0, year: 0, day: 0, instant: 40 });
-    const after = result.current!;
+    const after = analysisOf(result);
     expect(after.minuteOfDay).toBe(760);
     expect(after.grid).toBe(before.grid);
     expect(after.horizon).toBe(before.horizon);
@@ -196,54 +210,64 @@ describe("useSunAnalysis", () => {
 
   it("recomputes the day and the instant, not the year, when the date changes within a year", () => {
     const { result } = setup();
-    const before = result.current!;
+    const before = analysisOf(result);
     resetCalls();
-    act(() => useSettings.getState().setDate("2026-06-21"));
+    act(() => {
+      useSettings.getState().setDate("2026-06-21");
+    });
     settle();
     expect(calls).toEqual({ grid: 0, horizon: 0, year: 0, day: 1, instant: 1 });
-    expect(result.current!.year).toBe(before.year);
-    expect(result.current!.day?.date).toBe("2026-06-21");
+    expect(analysisOf(result).year).toBe(before.year);
+    expect(analysisOf(result).day?.date).toBe("2026-06-21");
     // The midsummer sun clears the wall.
-    expect(result.current!.instant?.state).toBe(SunState.Sun);
-    expect(result.current!.blockerBuildingId).toBeNull();
+    expect(analysisOf(result).instant?.state).toBe(SunState.Sun);
+    expect(analysisOf(result).blockerBuildingId).toBeNull();
   });
 
   it("recomputes the grid and the year when the date moves to another year", () => {
     const { result } = setup();
-    const horizon = result.current!.horizon;
+    const horizon = analysisOf(result).horizon;
     resetCalls();
-    act(() => useSettings.getState().setDate("2027-01-01"));
+    act(() => {
+      useSettings.getState().setDate("2027-01-01");
+    });
     settle();
     expect(calls).toEqual({ grid: 1, horizon: 0, year: 1, day: 1, instant: 1 });
-    expect(result.current!.grid?.year).toBe(2027);
-    expect(result.current!.horizon).toBe(horizon);
+    expect(analysisOf(result).grid?.year).toBe(2027);
+    expect(analysisOf(result).horizon).toBe(horizon);
   });
 
   it("keeps the grid when only the observer changes, and the horizon unless the height does", () => {
     const { result } = setup();
-    const before = result.current!;
+    const before = analysisOf(result);
     resetCalls();
-    act(() => useSettings.getState().setObserver({ mode: "window", facingDeg: 0, fovDeg: 90 }));
+    act(() => {
+      useSettings.getState().setObserver({ mode: "window", facingDeg: 0, fovDeg: 90 });
+    });
     settle();
     expect(calls).toEqual({ grid: 0, horizon: 0, year: 1, day: 1, instant: 1 });
-    expect(result.current!.horizon).toBe(before.horizon);
+    expect(analysisOf(result).horizon).toBe(before.horizon);
     // Facing north, the noon sun (due south) is outside the window's view.
-    expect(result.current!.instant?.state).toBe(SunState.OutOfView);
+    expect(analysisOf(result).instant?.state).toBe(SunState.OutOfView);
 
     resetCalls();
-    act(() => useSettings.getState().setObserver({ mode: "yard", heightM: 40 }));
+    act(() => {
+      useSettings.getState().setObserver({ mode: "yard", heightM: 40 });
+    });
     settle();
     expect(calls).toEqual({ grid: 0, horizon: 1, year: 1, day: 1, instant: 1 });
-    expect(result.current!.grid).toBe(before.grid);
+    expect(analysisOf(result).grid).toBe(before.grid);
     // From above the wall nothing is in the way.
-    expect(result.current!.instant?.state).toBe(SunState.Sun);
+    expect(analysisOf(result).instant?.state).toBe(SunState.Sun);
   });
 
   it("throttles a dragged observer instead of analysing every step", () => {
     setup();
     resetCalls();
     for (let i = 1; i <= 30; i++) {
-      act(() => useSettings.getState().setObserver({ heightM: i / 2 }));
+      act(() => {
+        useSettings.getState().setObserver({ heightM: i / 2 });
+      });
       act(() => {
         vi.advanceTimersByTime(4); // 30 steps in 120 ms
       });
@@ -256,13 +280,15 @@ describe("useSunAnalysis", () => {
 
   it("does not recompute anything when only the place's name changes", () => {
     const { result } = setup();
-    const before = result.current!;
+    const before = analysisOf(result);
     resetCalls();
-    act(() => useSettings.getState().setPlace({ ...PLACE, name: "2550 Pacific Avenue" }));
+    act(() => {
+      useSettings.getState().setPlace({ ...PLACE, name: "2550 Pacific Avenue" });
+    });
     settle();
     expect(calls).toEqual({ grid: 0, horizon: 0, year: 0, day: 0, instant: 0 });
-    expect(result.current!.place.name).toBe("2550 Pacific Avenue");
-    expect(result.current!.year).toBe(before.year);
+    expect(analysisOf(result).place.name).toBe("2550 Pacific Avenue");
+    expect(analysisOf(result).year).toBe(before.year);
   });
 
   it("returns the same object while nothing changes (no render loops downstream)", () => {
@@ -282,17 +308,17 @@ describe("useSunAnalysis", () => {
       isFetching: true,
     });
     const { result, rerender } = setup();
-    expect(result.current!.isUnobstructed).toBe(true);
-    expect(result.current!.horizon).toBeNull();
-    expect(result.current!.instant?.state).toBe(SunState.Sun);
-    expect(result.current!.buildings.buildings).toBe(WALL);
+    expect(analysisOf(result).isUnobstructed).toBe(true);
+    expect(analysisOf(result).horizon).toBeNull();
+    expect(analysisOf(result).instant?.state).toBe(SunState.Sun);
+    expect(analysisOf(result).buildings.buildings).toBe(WALL);
     expect(calls.horizon).toBe(0);
 
     buildingsState.current = READY;
     rerender();
     settle();
-    expect(result.current!.isUnobstructed).toBe(false);
-    expect(result.current!.instant?.state).toBe(SunState.Blocked);
+    expect(analysisOf(result).isUnobstructed).toBe(false);
+    expect(analysisOf(result).instant?.state).toBe(SunState.Blocked);
     expect(calls.horizon).toBe(1);
     expect(calls.grid).toBe(1); // the grid did not need the buildings
   });
@@ -305,7 +331,7 @@ describe("useSunAnalysis", () => {
       sourceLabel: "OpenFreeMap vector tiles (saved copy)",
     };
     const { result } = setup();
-    expect(result.current!.buildings).toMatchObject({
+    expect(analysisOf(result).buildings).toMatchObject({
       status: "ready",
       source: "cache",
       originalSource: "tiles",
@@ -317,11 +343,11 @@ describe("useSunAnalysis", () => {
     const error = new Error("Overpass is down");
     buildingsState.current = buildingsResult({ status: "error", error });
     const { result } = setup();
-    expect(result.current!.isUnobstructed).toBe(true);
-    expect(result.current!.buildings.status).toBe("error");
-    expect(result.current!.buildings.error).toBe(error);
-    expect(result.current!.buildings.refetch).toBe(refetch);
-    expect(result.current!.year).not.toBeNull();
+    expect(analysisOf(result).isUnobstructed).toBe(true);
+    expect(analysisOf(result).buildings.status).toBe("error");
+    expect(analysisOf(result).buildings.error).toBe(error);
+    expect(analysisOf(result).buildings).toHaveProperty("refetch", refetch);
+    expect(analysisOf(result).year).not.toBeNull();
   });
 
   it("flags a pin inside a building footprint", () => {
@@ -332,24 +358,26 @@ describe("useSunAnalysis", () => {
     });
     const { result } = renderHook(() => useSunAnalysis());
     settle();
-    expect(result.current!.pinOnBuilding).toBe(true);
-    expect(result.current!.pinBuildingId).toBe("way/1");
+    expect(analysisOf(result).pinOnBuilding).toBe(true);
+    expect(analysisOf(result).pinBuildingId).toBe("way/1");
     // That building is ignored, so the sun gets through.
-    expect(result.current!.instant?.state).toBe(SunState.Sun);
+    expect(analysisOf(result).instant?.state).toBe(SunState.Sun);
   });
 
   it("follows the clock at the place when no date or time is set", () => {
-    act(() => useSettings.getState().setPlace(PLACE));
+    act(() => {
+      useSettings.getState().setPlace(PLACE);
+    });
     const { result } = renderHook(() => useSunAnalysis());
     settle();
-    expect(result.current!.isLive).toBe(true);
-    expect(result.current!.date).toBe("2026-12-21");
-    expect(result.current!.minuteOfDay).toBe(12 * 60);
+    expect(analysisOf(result).isLive).toBe(true);
+    expect(analysisOf(result).date).toBe("2026-12-21");
+    expect(analysisOf(result).minuteOfDay).toBe(12 * 60);
     resetCalls();
     act(() => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(result.current!.minuteOfDay).toBe(12 * 60 + 1);
+    expect(analysisOf(result).minuteOfDay).toBe(12 * 60 + 1);
     expect(calls).toEqual({ grid: 0, horizon: 0, year: 0, day: 0, instant: 1 });
   });
   describe("waiting for the ground elevations", () => {
@@ -363,11 +391,11 @@ describe("useSunAnalysis", () => {
       terrainState.current = TERRAIN_LOADING;
       const { result, rerender } = setup();
       // Buildings are in, hills are not: still the provisional answer.
-      expect(result.current!.buildings.status).toBe("loading");
-      expect(result.current!.buildings.buildings).toBe(WALL);
-      expect(result.current!.isUnobstructed).toBe(true);
-      expect(result.current!.isSettled).toBe(false);
-      expect(result.current!.horizon).toBeNull();
+      expect(analysisOf(result).buildings.status).toBe("loading");
+      expect(analysisOf(result).buildings.buildings).toBe(WALL);
+      expect(analysisOf(result).isUnobstructed).toBe(true);
+      expect(analysisOf(result).isSettled).toBe(false);
+      expect(analysisOf(result).horizon).toBeNull();
       expect(calls.horizon).toBe(0);
 
       advance(800);
@@ -375,11 +403,11 @@ describe("useSunAnalysis", () => {
       terrainState.current = TERRAIN_READY;
       rerender();
       settle();
-      expect(result.current!.buildings.status).toBe("ready");
-      expect(result.current!.terrainStatus).toBe("ready");
-      expect(result.current!.isUnobstructed).toBe(false);
-      expect(result.current!.isSettled).toBe(true);
-      expect(result.current!.horizon).not.toBeNull();
+      expect(analysisOf(result).buildings.status).toBe("ready");
+      expect(analysisOf(result).terrainStatus).toBe("ready");
+      expect(analysisOf(result).isUnobstructed).toBe(false);
+      expect(analysisOf(result).isSettled).toBe(true);
+      expect(analysisOf(result).horizon).not.toBeNull();
       expect(calls.horizon).toBe(1);
 
       // The cap passing afterwards changes nothing.
@@ -393,24 +421,24 @@ describe("useSunAnalysis", () => {
       terrainState.current = TERRAIN_LOADING;
       const { result, rerender } = setup();
       advance(TERRAIN_HOLD_MS - 500);
-      expect(result.current!.buildings.status).toBe("loading");
+      expect(analysisOf(result).buildings.status).toBe("loading");
       expect(calls.horizon).toBe(0);
 
       advance(500);
-      expect(result.current!.buildings.status).toBe("ready");
-      expect(result.current!.isUnobstructed).toBe(false);
-      expect(result.current!.terrainStatus).toBe("loading");
+      expect(analysisOf(result).buildings.status).toBe("ready");
+      expect(analysisOf(result).isUnobstructed).toBe(false);
+      expect(analysisOf(result).terrainStatus).toBe("loading");
       // Shown, but not yet worth remembering.
-      expect(result.current!.isSettled).toBe(false);
+      expect(analysisOf(result).isSettled).toBe(false);
       expect(calls.horizon).toBe(1);
-      const flat = result.current!.horizon;
+      const flat = analysisOf(result).horizon;
       expect(flat).not.toBeNull();
 
       terrainState.current = TERRAIN_READY;
       rerender();
       settle();
-      expect(result.current!.isSettled).toBe(true);
-      expect(result.current!.horizon).not.toBe(flat);
+      expect(analysisOf(result).isSettled).toBe(true);
+      expect(analysisOf(result).horizon).not.toBe(flat);
       expect(calls.horizon).toBe(2);
     });
 
@@ -424,20 +452,20 @@ describe("useSunAnalysis", () => {
       buildingsState.current = READY;
       rerender();
       advance(TERRAIN_HOLD_MS - 100);
-      expect(result.current!.buildings.status).toBe("loading");
+      expect(analysisOf(result).buildings.status).toBe("loading");
       expect(calls.horizon).toBe(0);
       advance(100);
-      expect(result.current!.buildings.status).toBe("ready");
+      expect(analysisOf(result).buildings.status).toBe("ready");
       expect(calls.horizon).toBe(1);
     });
 
     it("does not wait at all when the elevations have failed", () => {
       terrainState.current = TERRAIN_FAILED;
       const { result } = setup();
-      expect(result.current!.buildings.status).toBe("ready");
-      expect(result.current!.terrainStatus).toBe("error");
-      expect(result.current!.isUnobstructed).toBe(false);
-      expect(result.current!.isSettled).toBe(true);
+      expect(analysisOf(result).buildings.status).toBe("ready");
+      expect(analysisOf(result).terrainStatus).toBe("error");
+      expect(analysisOf(result).isUnobstructed).toBe(false);
+      expect(analysisOf(result).isSettled).toBe(true);
       expect(calls.horizon).toBe(1);
     });
 
@@ -447,8 +475,8 @@ describe("useSunAnalysis", () => {
       expect(calls.horizon).toBe(0);
       terrainState.current = TERRAIN_FAILED;
       rerender();
-      expect(result.current!.buildings.status).toBe("ready");
-      expect(result.current!.isSettled).toBe(true);
+      expect(analysisOf(result).buildings.status).toBe("ready");
+      expect(analysisOf(result).isSettled).toBe(true);
       expect(calls.horizon).toBe(1);
     });
 
@@ -456,21 +484,21 @@ describe("useSunAnalysis", () => {
       terrainState.current = TERRAIN_LOADING;
       const { result } = setup();
       advance(TERRAIN_HOLD_MS);
-      expect(result.current!.buildings.status).toBe("ready");
+      expect(analysisOf(result).buildings.status).toBe("ready");
 
       // The pin is nudged a few metres: same terrain tiles, still loading.
       act(() => {
         useSettings.getState().setPlace({ lat: PLACE.lat + 3 * M_LAT, lng: PLACE.lng });
       });
       settle();
-      expect(result.current!.buildings.status).toBe("ready");
-      expect(result.current!.isUnobstructed).toBe(false);
+      expect(analysisOf(result).buildings.status).toBe("ready");
+      expect(analysisOf(result).isUnobstructed).toBe(false);
     });
 
     it("never calls the numbers settled while the buildings are missing", () => {
       buildingsState.current = buildingsResult({ status: "error", error: new Error("down") });
       const { result } = setup();
-      expect(result.current!.isSettled).toBe(false);
+      expect(analysisOf(result).isSettled).toBe(false);
     });
   });
 });

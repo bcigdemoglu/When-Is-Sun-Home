@@ -31,6 +31,39 @@ export {
   type CanopyGrid,
 } from "./canopyGrid";
 
+// Reads from the pixel arrays, where the loop bounds already keep the index
+// inside the array: a broken bound is a bug, never a missing pixel, so these
+// throw rather than stand in a value. One function per kind of array, kept in
+// this module, so that each stays a single fast typed read in the pixel loops
+// (see the same in `treeRaster.ts`).
+
+/** A mask's pixel, or a channel of the heights picture. */
+function byteAt(values: Uint8Array | Uint8ClampedArray, i: number): number {
+  const value = values[i];
+  if (value === undefined) {
+    throw new RangeError(`Pixel index ${i} is outside 0..${values.length - 1}`);
+  }
+  return value;
+}
+
+/** A pixel's height class (see `treeRaster.ts`). */
+function classAt(values: Int8Array, i: number): number {
+  const value = values[i];
+  if (value === undefined) {
+    throw new RangeError(`Pixel index ${i} is outside 0..${values.length - 1}`);
+  }
+  return value;
+}
+
+/** A pixel's building label (see `CanopyGrid.labels`). */
+function labelAt(values: Int32Array, i: number): number {
+  const value = values[i];
+  if (value === undefined) {
+    throw new RangeError(`Pixel index ${i} is outside 0..${values.length - 1}`);
+  }
+  return value;
+}
+
 export interface TreeTileJob {
   kind?: "tile";
   id: number;
@@ -42,7 +75,7 @@ export interface TreeTileJob {
    * decoded here (browsers without `DecompressionStream`: iOS before 16.4);
    * `heights` is then not looked at.
    */
-  decoded?: { width: number; height: number; data: Uint8ClampedArray | Uint8Array };
+  decoded?: { width: number; height: number; data: Uint8ClampedArray | Uint8Array } | undefined;
   /** The building tile around it (empty: no buildings). */
   buildings: ArrayBuffer;
   buildingZoom: number;
@@ -69,7 +102,7 @@ export interface CanopyJob {
   /** Also number each building's own pixels (to tell the house from the garage). */
   labels: boolean;
   /** Measure the cover over this area here, off the main thread. */
-  area?: CanopyArea;
+  area?: CanopyArea | undefined;
 }
 
 export type CanopyResult =
@@ -103,26 +136,26 @@ export async function runCanopyJob(job: CanopyJob): Promise<CanopyGrid> {
       rasterizeFootprints(footprints, size, tile.frame, labels, next);
       next += footprints.length;
     }
-    for (let i = 0; i < built.length; i++) built[i] = labels[i] > 0 ? 1 : 0;
+    for (let i = 0; i < built.length; i++) built[i] = labelAt(labels, i) > 0 ? 1 : 0;
   } else {
     for (const tile of job.buildings) {
       const mask = rasterizeFootprints(footprintsOfTile(tile.data), size, tile.frame);
-      for (let i = 0; i < built.length; i++) built[i] |= mask[i];
+      for (let i = 0; i < built.length; i++) built[i] = byteAt(built, i) | byteAt(mask, i);
     }
   }
   // Grown exactly as the map layer grows them for a picture of this zoom.
   built = growMask(built, size, footprintMarginPx(window.z, 512));
-  for (let i = 0; i < classes.length; i++) if (built[i]) classes[i] = NO_TREE;
+  for (let i = 0; i < classes.length; i++) if (byteAt(built, i) !== 0) classes[i] = NO_TREE;
   despeckle(classes, size);
 
   const ground = new Uint8Array(size * size);
   const feet = new Uint8Array(size * size);
   for (let i = 0; i < classes.length; i++) {
-    if (rgba[4 * i + 3] === 0) ground[i] = GROUND_NO_DATA;
-    else if (built[i]) ground[i] = GROUND_BUILDING;
-    else if (classes[i] >= 0) {
+    if (byteAt(rgba, 4 * i + 3) === 0) ground[i] = GROUND_NO_DATA;
+    else if (byteAt(built, i) !== 0) ground[i] = GROUND_BUILDING;
+    else if (classAt(classes, i) >= 0) {
       ground[i] = GROUND_TREE;
-      feet[i] = rgba[4 * i];
+      feet[i] = byteAt(rgba, 4 * i);
     } else ground[i] = GROUND_OPEN;
   }
   const grid: CanopyGrid = { window, ground, feet, labels, cover: null };

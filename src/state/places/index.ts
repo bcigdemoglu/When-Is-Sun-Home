@@ -37,6 +37,7 @@ import {
   type PlacesData,
 } from "./model";
 import type { PlaceEntry, PlacesState } from "./types";
+import { isRecord } from "@/lib/guards";
 
 export type { PlaceEntry, PlacesActions, PlacesState } from "./types";
 export {
@@ -82,9 +83,13 @@ const placesStorage: PersistStorage<PlacesData> = {
       const raw = window.localStorage.getItem(name);
       if (raw === null) return null;
       const parsed: unknown = JSON.parse(raw);
-      return typeof parsed === "object" && parsed !== null
-        ? (parsed as StorageValue<PlacesData>)
-        : null;
+      if (!isRecord(parsed)) return null;
+      // Repaired field by field here, as `migrate` and `merge` do again.
+      const version = parsed["version"];
+      return {
+        state: sanitizePlacesData(parsed["state"]),
+        ...(typeof version === "number" ? { version } : {}),
+      };
     } catch {
       return null;
     }
@@ -121,19 +126,32 @@ export const usePlaces = create<PlacesState>()(
       return {
         saved: [],
         recent: [],
-        recordVisit: (place, observer, summary) =>
-          commit(recordVisit(pickData(get()), place, observer, summary, Date.now())),
+        recordVisit: (place, observer, summary) => {
+          commit(recordVisit(pickData(get()), place, observer, summary, Date.now()));
+        },
         save: (place, observer, summary, label) => {
           const result = save(pickData(get()), place, observer, summary, label, Date.now());
           commit(result.data);
           return result.entry;
         },
-        unsave: (id) => commit(unsave(pickData(get()), id)),
-        rename: (id, label) => commit(rename(pickData(get()), id, label)),
-        setNote: (id, note) => commit(setNote(pickData(get()), id, note)),
-        reorder: (ids) => commit(reorder(pickData(get()), ids)),
-        removeRecent: (id) => commit(removeRecent(pickData(get()), id)),
-        clearRecents: () => commit(clearRecents(pickData(get()))),
+        unsave: (id) => {
+          commit(unsave(pickData(get()), id));
+        },
+        rename: (id, label) => {
+          commit(rename(pickData(get()), id, label));
+        },
+        setNote: (id, note) => {
+          commit(setNote(pickData(get()), id, note));
+        },
+        reorder: (ids) => {
+          commit(reorder(pickData(get()), ids));
+        },
+        removeRecent: (id) => {
+          commit(removeRecent(pickData(get()), id));
+        },
+        clearRecents: () => {
+          commit(clearRecents(pickData(get())));
+        },
       };
     },
     {

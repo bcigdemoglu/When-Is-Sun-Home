@@ -11,8 +11,15 @@ import {
   windowAroundBounds,
   windowBoundsMercator,
   windowPixel,
+  type WindowBuildingTile,
 } from "./canopyWindow";
 import { tileBoundsMercator } from "./trees";
+
+/** The value the test's own setup guarantees is there (fails the test otherwise). */
+function defined<T>(value: T | null | undefined): T {
+  if (value === undefined || value === null) throw new Error("Expected a value");
+  return value;
+}
 
 const HOUSE = { lat: 45.5382208, lng: -122.6257477 };
 
@@ -60,8 +67,11 @@ describe("canopy windows", () => {
       "2611/5859",
       "2612/5859",
     ]);
-    expect(1 * tiles[0].frame.scale - tiles[0].frame.offsetX).toBe(100);
-    expect(0 * tiles[3].frame.scale - tiles[3].frame.offsetX).toBe(100);
+    // Where a point of each building tile (in its own units) falls in the window.
+    const pixelOf = ({ frame }: WindowBuildingTile, unit: number) =>
+      unit * frame.scale - frame.offsetX;
+    expect(pixelOf(defined(tiles[0]), 1)).toBe(100);
+    expect(pixelOf(defined(tiles[3]), 0)).toBe(100);
   });
 
   it("fit a box at the finest zoom that holds it", () => {
@@ -71,12 +81,13 @@ describe("canopy windows", () => {
     ];
     const window = windowAroundBounds(box, { maxSize: 1024, maxZoom: 16, minZoom: 12 });
     expect(window?.z).toBe(15);
+    const fitted = defined(window);
     for (const corner of box) {
-      const { x, y } = windowPixel(window!, corner);
+      const { x, y } = windowPixel(fitted, corner);
       expect(x).toBeGreaterThanOrEqual(0);
       expect(y).toBeGreaterThanOrEqual(0);
-      expect(x).toBeLessThanOrEqual(window!.size);
-      expect(y).toBeLessThanOrEqual(window!.size);
+      expect(x).toBeLessThanOrEqual(fitted.size);
+      expect(y).toBeLessThanOrEqual(fitted.size);
     }
     expect(windowAroundBounds([], { maxSize: 10, maxZoom: 16, minZoom: 12 })).toBeNull();
   });
@@ -92,7 +103,7 @@ describe("canopy windows", () => {
     ];
     const window = neighborhoodWindow(small);
     expect(window?.z).toBe(14);
-    expect(buildingTilesOfWindow(window!).length).toBeLessThanOrEqual(
+    expect(buildingTilesOfWindow(defined(window)).length).toBeLessThanOrEqual(
       NEIGHBORHOOD_MAX_BUILDING_TILES,
     );
     // Forest Park sized: too big.

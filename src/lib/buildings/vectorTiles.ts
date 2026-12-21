@@ -30,7 +30,13 @@ import { PbfReader } from "pbf";
 import { z } from "zod";
 import type { BuildingCollection, BuildingFeature, HeightSource, LatLng } from "@/lib/types";
 import { FALLBACK_HEIGHT_M } from "./height";
-import { abortErrorFrom, isAbortError, normalizeRing, refineDefaultHeights } from "./overpass";
+import {
+  isAbortError,
+  isAborted,
+  normalizeRing,
+  refineDefaultHeights,
+  throwIfAborted,
+} from "./overpass";
 
 // ─── Constants ─────────────────────────────────────────────────────────────
 
@@ -68,8 +74,8 @@ export type BuildingTilesErrorKind = "network" | "timeout" | "http" | "malformed
 
 export class BuildingTilesError extends Error {
   readonly kind: BuildingTilesErrorKind;
-  readonly status?: number;
-  readonly url?: string;
+  readonly status: number | undefined;
+  readonly url: string | undefined;
 
   constructor(
     kind: BuildingTilesErrorKind,
@@ -187,7 +193,8 @@ export function templateFromTileJson(json: unknown): string | null {
   if (!parsed.success) return null;
   const { tiles, maxzoom } = parsed.data;
   if (maxzoom !== undefined && maxzoom < BUILDING_TILE_ZOOM) return null;
-  const template = tiles[0];
+  const [template] = tiles;
+  if (template === undefined) return null;
   const valid =
     template.startsWith("https://") && ["{z}", "{x}", "{y}"].every((p) => template.includes(p));
   return valid ? template : null;
@@ -213,7 +220,7 @@ export function resetTileTemplate(): void {
 
 export interface TileRequestOptions {
   /** Aborting rejects with an AbortError. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   fetchImpl?: typeof fetch;
 }
 
@@ -224,20 +231,21 @@ async function withTimeout<T>(
   request: (signal: AbortSignal) => Promise<T>,
   onTimeout: () => Error,
 ): Promise<T> {
-  if (callerSignal?.aborted) throw abortErrorFrom(callerSignal);
+  throwIfAborted(callerSignal);
   const controller = new AbortController();
-  let timedOut = false;
-  const onAbort = () => controller.abort();
+  const onAbort = () => {
+    controller.abort();
+  };
   callerSignal?.addEventListener("abort", onAbort, { once: true });
   const timer = setTimeout(() => {
-    timedOut = true;
     controller.abort();
   }, timeoutMs);
   try {
     return await request(controller.signal);
   } catch (error) {
-    if (callerSignal?.aborted) throw abortErrorFrom(callerSignal);
-    if (timedOut) throw onTimeout();
+    throwIfAborted(callerSignal);
+    // The caller's signal is not aborted, so only the timer can have aborted ours.
+    if (controller.signal.aborted) throw onTimeout();
     throw error;
   } finally {
     clearTimeout(timer);
@@ -261,12 +269,12 @@ export async function loadTileTemplate(
     refresh = false,
     timeoutMs = TILEJSON_TIMEOUT_MS,
   } = options;
-  if (signal?.aborted) throw abortErrorFrom(signal);
+  throwIfAborted(signal);
 
   const now = Date.now();
   const fallback = templateState.template ?? OPENFREEMAP_LATEST_TEMPLATE;
   if (!refresh) {
-    if (templateState.template && now - templateState.loadedAt < TILEJSON_MAX_AGE_MS) {
+    if (templateState.template !== null && now - templateState.loadedAt < TILEJSON_MAX_AGE_MS) {
       return templateState.template;
     }
     if (now - templateState.failedAt < TILEJSON_RETRY_AFTER_MS) return fallback;
@@ -283,12 +291,13 @@ export async function loadTileTemplate(
       },
       () => new BuildingTilesError("timeout", "The tile index did not answer in time"),
     );
-    if (!template) throw new BuildingTilesError("malformed", "The tile index is not usable");
+    if (template === null)
+      throw new BuildingTilesError("malformed", "The tile index is not usable");
     templateState.template = template;
     templateState.loadedAt = Date.now();
     return template;
   } catch (error) {
-    if (signal?.aborted || isAbortError(error)) throw error;
+    if (isAborted(signal) || isAbortError(error)) throw error;
     templateState.failedAt = Date.now();
     return fallback;
   }
@@ -297,6 +306,13 @@ export async function loadTileTemplate(
 // ─── Decoding ──────────────────────────────────────────────────────────────
 
 type Ring = [number, number][];
+
+/** Vertex `i` of a ring; `i` must be in bounds (a broken invariant throws). */
+function vertex(ring: Ring, i: number): [number, number] {
+  const point = ring[i];
+  if (point === undefined) throw new RangeError(`No vertex ${i} in a ring of ${ring.length}`);
+  return point;
+}
 
 /**
  * One polygon of one tile feature (one building, or one part of a building
@@ -311,7 +327,7 @@ interface Piece {
   attributes: string;
   renderHeight: number;
   /** Outer ring first, then its holes. */
-  rings: Ring[];
+  rings: [Ring, ...Ring[]];
   minX: number;
   minY: number;
   maxX: number;
@@ -329,11 +345,15 @@ interface DecodedTile {
   overshoot: number;
 }
 
+function toRing(points: readonly { x: number; y: number }[]): Ring {
+  return points.map((point) => [point.x, point.y]);
+}
+
 function ringArea2(ring: Ring): number {
   let sum = 0;
   for (let i = 0, n = ring.length; i < n; i++) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[(i + 1) % n];
+    const [x1, y1] = vertex(ring, i);
+    const [x2, y2] = vertex(ring, (i + 1) % n);
     sum += x1 * y2 - x2 * y1;
   }
   return sum;
@@ -372,9 +392,10 @@ function decodeTile(
       const feature = layer.feature(f);
       if (feature.type !== 3) continue;
       const polygons = classifyRings(feature.loadGeometry());
-      const hidden = feature.properties.hide_3d === true;
-      const renderHeight = Number(feature.properties.render_height);
-      const attributes = `${feature.properties.render_height}|${feature.properties.render_min_height}`;
+      const { properties } = feature;
+      const hidden = properties["hide_3d"] === true;
+      const renderHeight = Number(properties["render_height"]);
+      const attributes = `${String(properties["render_height"])}|${String(properties["render_min_height"])}`;
 
       polygons.forEach((polygon, p) => {
         const outline = polygon[0];
@@ -410,9 +431,9 @@ function decodeTile(
           return;
         }
 
-        const rings: Ring[] = polygon.map((ring) => ring.map((point) => [point.x, point.y]));
-        const outer = rings[0];
+        const outer = toRing(outline);
         if (Math.abs(ringArea2(outer)) < 2 * MIN_PIECE_AREA_UNITS2) return;
+        const rings: [Ring, ...Ring[]] = [outer, ...polygon.slice(1).map(toRing)];
 
         candidates.push({
           id: `tile/${tile.z}/${tile.x}/${tile.y}/${f}.${p}`,
@@ -464,8 +485,8 @@ function placePieces(decoded: DecodedTile, tile: TileRef, extent: number, buffer
     if (cutW || cutN || cutE || cutS) {
       for (const ring of piece.rings) {
         for (let i = 0; i + 1 < ring.length; i++) {
-          const [x1, y1] = ring[i];
-          const [x2, y2] = ring[i + 1];
+          const [x1, y1] = vertex(ring, i);
+          const [x2, y2] = vertex(ring, i + 1);
           const mid: [number, number] = [(x1 + x2) / 2 + offsetX, (y1 + y2) / 2 + offsetY];
           if (cutW && x1 === limitW && x2 === limitW) piece.cutEdges[0].push(mid);
           else if (cutE && x1 === limitE && x2 === limitE) piece.cutEdges[2].push(mid);
@@ -497,8 +518,8 @@ function pieceContains(piece: Piece, x: number, y: number): boolean {
   let inside = false;
   for (const ring of piece.rings) {
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [xi, yi] = ring[i];
-      const [xj, yj] = ring[j];
+      const [xi, yi] = vertex(ring, i);
+      const [xj, yj] = vertex(ring, j);
       if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
     }
   }
@@ -529,6 +550,7 @@ const NEIGHBOUR = [
   [1, 0],
   [0, 1],
 ] as const;
+const SIDES = [0, 1, 2, 3] as const;
 
 /**
  * Sort the pieces of several tiles into buildings: one group per building.
@@ -544,7 +566,7 @@ const NEIGHBOUR = [
  *
  * Pieces only ever join when their height attributes agree.
  */
-function groupPieces(tiles: DecodedTile[]): Piece[][] {
+function groupPieces(tiles: DecodedTile[]): [Piece, ...Piece[]][] {
   // Step 1. `canonical` maps every copy of a polygon to the one that is kept.
   const firstByFingerprint = new Map<string, Piece>();
   const canonical = new Map<Piece, Piece>();
@@ -579,7 +601,7 @@ function groupPieces(tiles: DecodedTile[]): Piece[][] {
 
   for (const piece of pieces) {
     if (!isCut(piece)) continue;
-    for (let side = 0; side < 4; side++) {
+    for (const side of SIDES) {
       const cuts = piece.cutEdges[side];
       if (cuts.length === 0) continue;
       const [dCol, dRow] = NEIGHBOUR[side];
@@ -600,7 +622,7 @@ function groupPieces(tiles: DecodedTile[]): Piece[][] {
     }
   }
 
-  const groups = new Map<Piece, Piece[]>();
+  const groups = new Map<Piece, [Piece, ...Piece[]]>();
   for (const piece of pieces) {
     if (dropped.has(piece)) continue;
     const root = find(piece);
@@ -673,11 +695,12 @@ export function decodeBuildingTiles(
     .filter((tile): tile is typeof tile & { extent: number } => tile.extent !== null)
     // A fixed order (west to east, north to south), whatever order the tiles
     // arrived in, so that ids and feature order are reproducible.
-    .sort((a, b) => a.tile.y - b.tile.y || a.tile.col - b.tile.col);
-  if (decoded.length === 0) return { type: "FeatureCollection", features: [] };
+    .sort((a, b) => (a.tile.y !== b.tile.y ? a.tile.y - b.tile.y : a.tile.col - b.tile.col));
+  const [first] = decoded;
+  if (first === undefined) return { type: "FeatureCollection", features: [] };
 
-  const extent = decoded[0].extent;
-  const zoom = decoded[0].tile.z;
+  const { extent } = first;
+  const zoom = first.tile.z;
   if (decoded.some((tile) => tile.extent !== extent || tile.tile.z !== zoom)) {
     throw new BuildingTilesError(
       "malformed",
@@ -728,11 +751,12 @@ export function decodeBuildingTiles(
         .filter((ring): ring is Position[] => ring !== null);
       polygons.push([outer, ...holes]);
     }
-    if (polygons.length === 0) continue;
+    const [single, ...more] = polygons;
+    if (single === undefined) continue;
 
     const geometry: Polygon | MultiPolygon =
-      polygons.length === 1
-        ? { type: "Polygon", coordinates: polygons[0] }
+      more.length === 0
+        ? { type: "Polygon", coordinates: single }
         : { type: "MultiPolygon", coordinates: polygons };
     features.push({
       type: "Feature",
@@ -843,30 +867,34 @@ export async function fetchBuildingsFromTiles(
     refresh = false,
     keepRadiusM = radiusM,
   } = options;
-  if (signal?.aborted) throw abortErrorFrom(signal);
+  throwIfAborted(signal);
 
   const tiles = tilesForCircle(center, radiusM);
   const template = await loadTileTemplate({ signal, fetchImpl, refresh });
 
   // Stops the other downloads as soon as one tile has failed.
   const group = new AbortController();
-  const onAbort = () => group.abort();
+  const onAbort = () => {
+    group.abort();
+  };
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    const data = await Promise.all(
+    const fetched = await Promise.all(
       tiles.map((tile) =>
-        fetchTile(tileUrl(template, tile), group.signal, fetchImpl, timeoutMs).catch((error) => {
-          group.abort();
-          throw error;
-        }),
+        fetchTile(tileUrl(template, tile), group.signal, fetchImpl, timeoutMs).then(
+          (data) => ({ tile, data }),
+          (error: unknown) => {
+            group.abort();
+            throw error;
+          },
+        ),
       ),
     );
-    return decodeBuildingTiles(
-      tiles.map((tile, i) => ({ tile, data: data[i] })),
-      { bounds: boundsOfCircle(center, Math.max(radiusM, keepRadiusM)) },
-    );
+    return decodeBuildingTiles(fetched, {
+      bounds: boundsOfCircle(center, Math.max(radiusM, keepRadiusM)),
+    });
   } catch (error) {
-    if (signal?.aborted) throw abortErrorFrom(signal);
+    throwIfAborted(signal);
     throw error;
   } finally {
     signal?.removeEventListener("abort", onAbort);

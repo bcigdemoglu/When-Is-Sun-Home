@@ -19,6 +19,12 @@ import {
   type TreePalette,
 } from "./treeRaster";
 
+/** The value the test's own setup guarantees is there (fails the test otherwise). */
+function defined<T>(value: T | null | undefined): T {
+  if (value === undefined || value === null) throw new Error("Expected a value");
+  return value;
+}
+
 /** A heights picture: `feet` per pixel, row by row; a negative number is "no data". */
 function heightsOf(feet: number[]): Uint8ClampedArray {
   const rgba = new Uint8ClampedArray(feet.length * 4);
@@ -33,12 +39,13 @@ function heightsOf(feet: number[]): Uint8ClampedArray {
 function rows(
   values: ArrayLike<number>,
   size: number,
-  mark: (value: number) => string = (value) => (value ? "#" : "."),
-) {
+  mark: (value: number) => string = (value) => (value !== 0 ? "#" : "."),
+): string[] {
   const out: string[] = [];
   for (let row = 0; row < size; row++) {
     let line = "";
-    for (let column = 0; column < size; column++) line += mark(values[row * size + column]);
+    for (let column = 0; column < size; column++)
+      line += mark(defined(values[row * size + column]));
     out.push(line);
   }
   return out;
@@ -148,8 +155,9 @@ describe("footprintsOfTile", () => {
     const footprints = footprintsOfTile(tile);
     expect(footprints).toHaveLength(2);
     expect(footprints[0]).toHaveLength(1);
-    const xs = Array.from(footprints[0][0]).filter((_, i) => i % 2 === 0);
-    const ys = Array.from(footprints[0][0]).filter((_, i) => i % 2 === 1);
+    const outline = defined(footprints[0]?.[0]);
+    const xs = Array.from(outline).filter((_, i) => i % 2 === 0);
+    const ys = Array.from(outline).filter((_, i) => i % 2 === 1);
     expect([Math.min(...xs), Math.max(...xs)]).toEqual([0.25, 0.5]);
     expect([Math.min(...ys), Math.max(...ys)]).toEqual([0.5, 0.75]);
     // The second has its courtyard.
@@ -158,7 +166,7 @@ describe("footprintsOfTile", () => {
 
   it("keeps the parts that lie in the tile's margin, outside 0..1", () => {
     const tile = encodeBuildingTile([{ polygons: [[box(-64, 4000, 100, 4160)]] }]);
-    const [[ring]] = footprintsOfTile(tile);
+    const ring = defined(footprintsOfTile(tile)[0]?.[0]);
     expect(Math.min(...Array.from(ring))).toBeLessThan(0);
     expect(Math.max(...Array.from(ring))).toBeGreaterThan(1);
   });
@@ -368,7 +376,7 @@ describe("paintTrees", () => {
     classes[2 * size + 2] = NO_TREE;
     const pixels = paintTrees(classes, size, { ...PALETTE, edge });
     const alphaRows = rows(
-      Array.from({ length: size * size }, (_, i) => pixels[4 * i]),
+      Array.from({ length: size * size }, (_, i) => defined(pixels[4 * i])),
       size,
       (red) => (red === 255 ? "E" : red === 0 ? "." : "t"),
     );
@@ -377,7 +385,10 @@ describe("paintTrees", () => {
   });
 
   it("paints the top class for anything above the palette's last colour", () => {
-    const short: TreePalette = { fills: [PALETTE.fills[0], PALETTE.fills[1]], edge: null };
+    const short: TreePalette = {
+      fills: [defined(PALETTE.fills[0]), defined(PALETTE.fills[1])],
+      edge: null,
+    };
     expect([...paintTrees(Int8Array.from([5]), 1, short)]).toEqual([20, 0, 0, 200]);
   });
 });
@@ -400,7 +411,7 @@ describe("renderTreePixels", () => {
       palette: PALETTE,
     });
     const drawn = rows(
-      Array.from({ length: size * size }, (_, i) => pixels[4 * i + 3]),
+      Array.from({ length: size * size }, (_, i) => defined(pixels[4 * i + 3])),
       size,
     );
     // Pixels 4..11 are the building; one more on every side is its margin at zoom 14.
@@ -432,10 +443,12 @@ describe("renderTreePixels", () => {
       palette: PALETTE,
     });
     const reds = new Set<number>();
-    for (let i = 0; i < size * size; i++) if (pixels[4 * i + 3]) reds.add(pixels[4 * i]);
+    for (let i = 0; i < size * size; i++) {
+      if (defined(pixels[4 * i + 3]) !== 0) reds.add(defined(pixels[4 * i]));
+    }
     expect([...reds]).toEqual([50]);
     // 36 pixels, less the four corners that count as specks.
-    expect(pixels.filter((_, i) => i % 4 === 3 && pixels[i] > 0)).toHaveLength(32);
+    expect(pixels.filter((value, i) => i % 4 === 3 && value > 0)).toHaveLength(32);
   });
 
   it("is fully transparent where nothing is tall enough, or the survey has nothing", () => {

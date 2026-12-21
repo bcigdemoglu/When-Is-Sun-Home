@@ -117,6 +117,11 @@ export interface PermitEntry {
   url: string | null;
 }
 
+/** The text, or null when there is none (missing or empty). */
+function textOrNull(text: string | null | undefined): string | null {
+  return text === undefined || text === null || text === "" ? null : text;
+}
+
 function permitEntry(permit: Permit, withText: boolean): PermitEntry {
   return {
     date: permitDate(permit),
@@ -124,8 +129,8 @@ function permitEntry(permit: Permit, withText: boolean): PermitEntry {
     status: statusLabel(permit.status),
     flagged: isFlagged(permit),
     dates: permitMeta(permit),
-    description: withText && permit.description ? safeText(permit.description) : null,
-    url: permit.url || null,
+    description: withText && permit.description !== "" ? safeText(permit.description) : null,
+    url: textOrNull(permit.url),
   };
 }
 
@@ -196,10 +201,10 @@ export function propertyPart(
   const condo = record ? isCondoCommon(record) : false;
   const split = permits ? splitPermits(permits.permits) : null;
 
-  const ground = groundRows(data).map((row) => ({
+  const ground = groundRows(data).map((row): PropertyPart["ground"][number] => ({
     label: row.label,
-    value: row.value.state === "ready" ? row.value.value || null : null,
-    status: (row.value.state === "error" ? "unavailable" : "ok") as "ok" | "unavailable",
+    value: row.value.state === "ready" ? textOrNull(row.value.value) : null,
+    status: row.value.state === "error" ? "unavailable" : "ok",
   }));
 
   return {
@@ -277,7 +282,7 @@ export function propertyPart(
             system: row.label,
             value: row.value,
             note: row.latest ? safeText(row.note, 80) : row.note,
-            url: row.latest?.url || null,
+            url: textOrNull(row.latest?.url),
           })),
           note: SYSTEMS_NOTE,
         },
@@ -432,7 +437,7 @@ export function treesPart(report: TreeReport): Part<TreesPart> {
                   ? [NO_HERITAGE_TEXT]
                   : area.heritage.value.map(
                       (tree) =>
-                        `${sentenceCase(tree.common)}${tree.scientific ? ` (${tree.scientific})` : ""}: ${heritageLine(tree)}`,
+                        `${sentenceCase(tree.common)}${tree.scientific !== "" ? ` (${tree.scientific})` : ""}: ${heritageLine(tree)}`,
                     ),
             },
     },

@@ -20,7 +20,7 @@ async function report(
 ): Promise<{ report: PlaceReport; asked: string[] }> {
   const upstream = createFakeUpstream();
   const request = reportRequestFromParams(
-    new URLSearchParams(`${query}${extra ? `&${extra}` : ""}`),
+    new URLSearchParams(`${query}${extra !== undefined && extra !== "" ? `&${extra}` : ""}`),
     NOW,
   );
   if (isProblem(request)) throw new Error(request.problem);
@@ -128,9 +128,7 @@ describe("loadPlaceReport", () => {
 
     const request = reportRequestFromParams(new URLSearchParams(HOUSE), NOW);
     if (isProblem(request)) throw new Error("bad request");
-    const down = (async () => {
-      throw new TypeError("fetch failed");
-    }) as typeof fetch;
+    const down: typeof fetch = () => Promise.reject(new TypeError("fetch failed"));
     const offline = await loadPlaceReport(request, { fetchImpl: down, now: NOW });
     expect(offline.data.buildings.status).toBe("error");
     expect(offline.sun.status).toBe("ok");
@@ -162,7 +160,7 @@ describe("loadPlaceReport", () => {
   it("marks clock hours without daylight as such, not as shade", async () => {
     const { report: r } = await report(HOUSE);
     if (r.year.status !== "ok") throw new Error("no year");
-    const january = r.year.hourlySunPercent[0].byHour;
+    const january = r.year.hourlySunPercent[0]?.byHour;
     expect(january).toContain(null);
   });
 });

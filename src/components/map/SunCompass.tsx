@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { formatClockCompact } from "@/components/shared/format";
 import { useHour12 } from "@/components/shared/useHour12";
 import { SunState, type Observer, type SunInstant } from "@/lib/types";
@@ -239,7 +240,7 @@ export function SunCompass({
   observer,
   dimmed = false,
   overPhoto = false,
-}: SunCompassProps) {
+}: SunCompassProps): JSX.Element {
   const cone =
     observer.mode === "window" && observer.fovDeg < 360
       ? wedgePath(observer.facingDeg, observer.fovDeg, R)
@@ -253,7 +254,7 @@ export function SunCompass({
     >
       <svg viewBox="-110 -110 220 220" width="100%" height="100%" overflow="visible">
         <CompassFace overPhoto={overPhoto} />
-        {cone && (
+        {cone !== null && (
           <path
             d={cone}
             fill="var(--accent)"

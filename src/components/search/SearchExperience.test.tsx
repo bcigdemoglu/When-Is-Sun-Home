@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nth } from "@/components/app/testing";
 import { useToasts } from "@/components/ui/toast";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import type { ListingAddress } from "@/lib/geocode/listingLink";
@@ -18,7 +19,16 @@ import {
   handOffToSearch,
   useListingPaste,
 } from "./listingPaste";
+import type * as ListingPaste from "./listingPaste";
 import type { SearchExperienceProps } from "./types";
+import { focusedAs } from "@/test/dom";
+
+declare global {
+  interface Window {
+    /** Set only if pasted markup ever ran (the paste test below). */
+    pwned?: number;
+  }
+}
 
 const YARD: Observer = { mode: "yard", heightM: 1, facingDeg: 180, fovDeg: 180 };
 const WINDOW: Observer = { mode: "window", heightM: 4.5, facingDeg: 90, fovDeg: 120 };
@@ -93,7 +103,7 @@ function lookup(partial: Partial<UseListingLookupResult>): UseListingLookupResul
  */
 const clipboard = vi.hoisted(() => ({ readable: false }));
 vi.mock("./listingPaste", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./listingPaste")>()),
+  ...(await importOriginal<typeof ListingPaste>()),
   canReadClipboard: () => clipboard.readable,
 }));
 
@@ -141,14 +151,17 @@ function hookMessage(code: 1 | 2 | 3 | null): string {
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
       value: {
-        getCurrentPosition: (_ok: unknown, fail: (error: { code: number }) => void) =>
-          fail({ code }),
+        getCurrentPosition: (_ok: unknown, fail: (error: { code: number }) => void) => {
+          fail({ code });
+        },
       },
     });
   }
   try {
-    const probe = renderHook(() => useGeolocation(() => {}));
-    act(() => probe.result.current.locate());
+    const probe = renderHook(() => useGeolocation(vi.fn()));
+    act(() => {
+      probe.result.current.locate();
+    });
     const state = probe.result.current.state;
     probe.unmount();
     if (state.status !== "error") throw new Error("the geolocation hook reported no error");
@@ -198,7 +211,7 @@ const field = () =>
   screen.getByRole<HTMLInputElement>("combobox", { name: "Search an address or Zillow link" });
 const waitForValue = (value: string) => vi.waitFor(() => expect(field()).toHaveValue(value));
 const optionNames = () =>
-  screen.getAllByRole("option").map((option) => option.textContent?.replace(/\s+/g, " ").trim());
+  screen.getAllByRole("option").map((option) => option.textContent.replace(/\s+/g, " ").trim());
 
 beforeEach(() => {
   localStorage.clear();
@@ -349,7 +362,7 @@ describe("SearchExperience — overlay (phones)", () => {
     expect(screen.getByRole("button", { name: "Back" })).toHaveFocus();
     for (let i = 0; i < 12; i++) {
       await user.tab();
-      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      expect(dialog).toContainElement(focusedAs(HTMLElement));
     }
   });
 
@@ -418,12 +431,12 @@ describe("SearchExperience — overlay (phones)", () => {
     expect(input).not.toHaveAttribute("aria-activedescendant");
     const options = screen.getAllByRole("option");
     await user.keyboard("{ArrowDown}");
-    expect(input).toHaveAttribute("aria-activedescendant", options[0].id);
+    expect(input).toHaveAttribute("aria-activedescendant", nth(options, 0).id);
     expect(options[0]).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowUp}");
-    expect(input).toHaveAttribute("aria-activedescendant", options[5].id);
+    expect(input).toHaveAttribute("aria-activedescendant", nth(options, 5).id);
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
-    expect(input).toHaveAttribute("aria-activedescendant", options[2].id);
+    expect(input).toHaveAttribute("aria-activedescendant", nth(options, 2).id);
     expect(input).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(onSelect).toHaveBeenCalledExactlyOnceWith({
@@ -631,9 +644,9 @@ describe("SearchExperience — overlay (phones)", () => {
       expect(row()).toHaveAttribute("aria-busy", "true");
       expect(screen.getByRole("status")).toHaveTextContent("Finding you…");
       expect(screen.getByRole("dialog")).toBeInTheDocument();
-      act(() =>
-        geoCalls[0].success({ coords: { latitude: 37.7, longitude: -122.4, accuracy: 12 } }),
-      );
+      act(() => {
+        nth(geoCalls, 0).success({ coords: { latitude: 37.7, longitude: -122.4, accuracy: 12 } });
+      });
       expect(onSelect).toHaveBeenCalledExactlyOnceWith({
         place: { lat: 37.7, lng: -122.4 },
         source: "location",
@@ -654,9 +667,11 @@ describe("SearchExperience — overlay (phones)", () => {
       const { user, onSelect } = setup();
       await user.click(pill());
       await user.click(row());
-      act(() => geoCalls[0].success({ coords: { latitude: 1, longitude: 2, accuracy: 350 } }));
+      act(() => {
+        nth(geoCalls, 0).success({ coords: { latitude: 1, longitude: 2, accuracy: 350 } });
+      });
       expect(onSelect).toHaveBeenCalledTimes(1);
-      expect(useToasts.getState().toasts[0].message).toMatch(/accurate to about 350 m/);
+      expect(nth(useToasts.getState().toasts, 0).message).toMatch(/accurate to about 350 m/);
     });
 
     it("explains a denied permission in place and keeps search usable", async () => {
@@ -665,7 +680,9 @@ describe("SearchExperience — overlay (phones)", () => {
       await user.click(pill());
       await user.click(row());
       const denied = hookMessage(1);
-      act(() => geoCalls[0].failure({ code: 1 }));
+      act(() => {
+        nth(geoCalls, 0).failure({ code: 1 });
+      });
       // The hook's own words, not a copy of them: one source of truth.
       expect(row()).toHaveTextContent(denied);
       expect(row()).toHaveAccessibleName(`Use my current location. ${denied}`);
@@ -682,15 +699,21 @@ describe("SearchExperience — overlay (phones)", () => {
       const unavailable = hookMessage(2);
       const slow = hookMessage(3);
       expect(unavailable).not.toBe(slow);
-      act(() => geoCalls[0].failure({ code: 2 }));
+      act(() => {
+        nth(geoCalls, 0).failure({ code: 2 });
+      });
       expect(row()).toHaveTextContent(unavailable);
       await user.click(row());
       expect(geoCalls).toHaveLength(2);
       expect(row()).toHaveTextContent("Finding you…");
-      act(() => geoCalls[1].failure({ code: 3 }));
+      act(() => {
+        nth(geoCalls, 1).failure({ code: 3 });
+      });
       expect(row()).toHaveTextContent(slow);
       await user.click(row());
-      act(() => geoCalls[2].success({ coords: { latitude: 5, longitude: 6, accuracy: 10 } }));
+      act(() => {
+        nth(geoCalls, 2).success({ coords: { latitude: 5, longitude: 6, accuracy: 10 } });
+      });
       expect(onSelect).toHaveBeenCalledWith({ place: { lat: 5, lng: 6 }, source: "location" });
     });
 
@@ -708,7 +731,9 @@ describe("SearchExperience — overlay (phones)", () => {
       await user.click(pill());
       await user.click(row());
       await user.keyboard("{Escape}");
-      act(() => geoCalls[0].success({ coords: { latitude: 1, longitude: 2, accuracy: 10 } }));
+      act(() => {
+        nth(geoCalls, 0).success({ coords: { latitude: 1, longitude: 2, accuracy: 10 } });
+      });
       expect(onSelect).not.toHaveBeenCalled();
     });
   });
@@ -752,15 +777,17 @@ describe("SearchExperience — iOS Safari keyboard", () => {
         <SearchExperience
           variant="overlay"
           place={null}
-          onSelect={() => {}}
-          onChooseOnMap={() => {}}
-          onClear={() => {}}
+          onSelect={vi.fn()}
+          onChooseOnMap={vi.fn()}
+          onClear={vi.fn()}
         />
       </QueryClientProvider>,
     );
     await user.click(pill());
     const { scrollTo, scrollAgain } = scrolledBy(80);
-    act(() => field().blur());
+    act(() => {
+      field().blur();
+    });
     expect(scrollTo).toHaveBeenCalledTimes(1);
     // Safari shifts the page once more while the keyboard slides away.
     scrollAgain(40);
@@ -773,7 +800,9 @@ describe("SearchExperience — iOS Safari keyboard", () => {
     const { user } = setup();
     const { scrollTo } = scrolledBy(0);
     await user.click(pill());
-    act(() => field().blur());
+    act(() => {
+      field().blur();
+    });
     await user.click(screen.getByRole("button", { name: "Back" }));
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(scrollTo).not.toHaveBeenCalled();
@@ -785,7 +814,9 @@ describe("SearchExperience — iOS Safari keyboard", () => {
     const touch = setup({ variant: "panel" });
     await touch.user.click(field());
     const first = scrolledBy(60);
-    act(() => field().blur());
+    act(() => {
+      field().blur();
+    });
     expect(first.scrollTo).toHaveBeenCalledWith(0, 0);
     touch.view.unmount();
     vi.unstubAllGlobals();
@@ -797,7 +828,9 @@ describe("SearchExperience — iOS Safari keyboard", () => {
     const mouse = setup({ variant: "panel" });
     await mouse.user.click(field());
     const second = scrolledBy(60);
-    act(() => field().blur());
+    act(() => {
+      field().blur();
+    });
     expect(second.scrollTo).not.toHaveBeenCalled();
   });
 
@@ -1036,7 +1069,7 @@ describe("SearchExperience — panel (desktop)", () => {
     const options = screen.getAllByRole("option");
     expect(options).toHaveLength(5);
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
-    expect(field()).toHaveAttribute("aria-activedescendant", options[3].id);
+    expect(field()).toHaveAttribute("aria-activedescendant", nth(options, 3).id);
     expect(options[3]).toHaveAttribute("aria-selected", "true");
     expect(field()).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -1172,7 +1205,9 @@ describe("SearchExperience — panel (desktop)", () => {
     const row = screen.getByRole("option", { name: /use my current location/i });
     await user.click(row);
     expect(row).toHaveTextContent("Finding you…");
-    act(() => geoCalls[0].success({ coords: { latitude: 3, longitude: 4, accuracy: 20 } }));
+    act(() => {
+      nth(geoCalls, 0).success({ coords: { latitude: 3, longitude: 4, accuracy: 20 } });
+    });
     expect(onSelect).toHaveBeenCalledExactlyOnceWith({
       place: { lat: 3, lng: 4 },
       source: "location",
@@ -1235,7 +1270,11 @@ describe("SearchExperience — listing links", () => {
   };
 
   /** Make the search draw again, as it does when a lookup answers. */
-  const redraw = () => act(() => usePlaces.setState({ recent: [...usePlaces.getState().recent] }));
+  const redraw = () => {
+    act(() => {
+      usePlaces.setState({ recent: [...usePlaces.getState().recent] });
+    });
+  };
   const toasts = () => useToasts.getState().toasts.map((toast) => toast.message);
   const fromLink = () => screen.getByRole("group", { name: "From this Zillow link" });
 
@@ -1477,7 +1516,7 @@ describe("SearchExperience — listing links", () => {
     await user.paste(`<img src=x onerror="window.pwned=1"> ${ZILLOW}`);
     expect(document.querySelector("img")).toBeNull();
     expect(screen.getByText(ADDRESS)).toBeInTheDocument();
-    expect((window as unknown as { pwned?: number }).pwned).toBeUndefined();
+    expect(window.pwned).toBeUndefined();
   });
 
   describe("the “Paste a listing link” row", () => {
@@ -1512,7 +1551,7 @@ describe("SearchExperience — listing links", () => {
     it("reads the clipboard only when chosen, puts the link in the field and opens the house", async () => {
       clipboard.readable = true;
       const { user, onSelect } = setup();
-      const readText = vi.fn(async () => ZILLOW);
+      const readText = vi.fn(() => Promise.resolve(ZILLOW));
       await user.click(pill());
       stubClipboard(readText);
       expect(readText).not.toHaveBeenCalled();
@@ -1533,7 +1572,7 @@ describe("SearchExperience — listing links", () => {
       clipboard.readable = true;
       const { user } = setup();
       await user.click(pill());
-      stubClipboard(async () => ZILLOW);
+      stubClipboard(() => Promise.resolve(ZILLOW));
       await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
       expect(screen.getByRole("option", { name: /^Paste a listing link/ })).toHaveAttribute(
         "aria-selected",
@@ -1547,9 +1586,11 @@ describe("SearchExperience — listing links", () => {
       clipboard.readable = true;
       const { user, onSelect } = setup();
       await user.click(pill());
-      stubClipboard(async () => "2220 Clay St, San Francisco");
+      stubClipboard(() => Promise.resolve("2220 Clay St, San Francisco"));
       await user.click(screen.getByRole("option", { name: /^Paste a listing link/ }));
-      await vi.waitFor(() => expect(toasts()).toEqual([NO_LINK_COPIED_MESSAGE]));
+      await vi.waitFor(() => {
+        expect(toasts()).toEqual([NO_LINK_COPIED_MESSAGE]);
+      });
       expect(field()).toHaveValue("");
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       expect(screen.getByRole("option", { name: /^Choose on the map/ })).toBeInTheDocument();
@@ -1560,11 +1601,13 @@ describe("SearchExperience — listing links", () => {
       clipboard.readable = true;
       const { user } = setup();
       await user.click(pill());
-      stubClipboard(async () => {
-        throw new DOMException("Read permission denied.", "NotAllowedError");
-      });
+      stubClipboard(() =>
+        Promise.reject(new DOMException("Read permission denied.", "NotAllowedError")),
+      );
       await user.click(screen.getByRole("option", { name: /^Paste a listing link/ }));
-      await vi.waitFor(() => expect(toasts()).toEqual([CLIPBOARD_REFUSED_MESSAGE]));
+      await vi.waitFor(() => {
+        expect(toasts()).toEqual([CLIPBOARD_REFUSED_MESSAGE]);
+      });
       expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
 
@@ -1572,7 +1615,7 @@ describe("SearchExperience — listing links", () => {
       clipboard.readable = true;
       const { user } = setup();
       await user.click(pill());
-      stubClipboard(async () => ZPID_ONLY);
+      stubClipboard(() => Promise.resolve(ZPID_ONLY));
       await user.click(screen.getByRole("option", { name: /^Paste a listing link/ }));
       await waitForValue(ZPID_ONLY);
       expect(screen.getByTestId("listing-no-address")).toBeInTheDocument();
@@ -1581,12 +1624,14 @@ describe("SearchExperience — listing links", () => {
   });
 
   describe("a link handed over from the start screen", () => {
-    it("opens the phone's search on that link and goes to the house", async () => {
+    it("opens the phone's search on that link and goes to the house", () => {
       lookupResult = (link) =>
         link ? lookup({ status: "ready", suggestions: [HOUSE], match: HOUSE }) : lookup({});
       const { onSelect } = setup();
       expect(screen.queryByRole("dialog")).toBeNull();
-      act(() => handOffToSearch(ZILLOW));
+      act(() => {
+        handOffToSearch(ZILLOW);
+      });
       expect(onSelect).toHaveBeenCalledTimes(1);
       expect(onSelect).toHaveBeenCalledWith(HOUSE_SELECTION);
       // Taken: it does not open search again by itself.
@@ -1594,22 +1639,26 @@ describe("SearchExperience — listing links", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    it("stays open on the link when the person has to choose", async () => {
+    it("stays open on the link when the person has to choose", () => {
       lookupResult = (link) =>
         link ? lookup({ status: "ready", suggestions: [STREET], match: null }) : lookup({});
       const { onSelect } = setup();
-      act(() => handOffToSearch(ZILLOW));
+      act(() => {
+        handOffToSearch(ZILLOW);
+      });
       expect(screen.getByRole("dialog", { name: "Find a place" })).toBeInTheDocument();
       expect(field()).toHaveValue(ZILLOW);
       expect(within(fromLink()).getByRole("option", { name: /^Clay Street/ })).toBeVisible();
       expect(onSelect).not.toHaveBeenCalled();
     });
 
-    it("does the same in the desktop panel", async () => {
+    it("does the same in the desktop panel", () => {
       lookupResult = (link) =>
         link ? lookup({ status: "ready", suggestions: [STREET], match: null }) : lookup({});
       const { onSelect } = setup({ variant: "panel" });
-      act(() => handOffToSearch(ZILLOW));
+      act(() => {
+        handOffToSearch(ZILLOW);
+      });
       expect(field()).toHaveValue(ZILLOW);
       expect(field()).toHaveFocus();
       expect(field()).toHaveAttribute("aria-expanded", "true");
@@ -1640,7 +1689,7 @@ describe("SearchExperience — listing links", () => {
       lookupResult = (link) => (link ? lookup({ status: "ready" }) : lookup({}));
       const { user } = setup({ variant: "panel" });
       await user.click(field());
-      stubClipboard(async () => ZILLOW);
+      stubClipboard(() => Promise.resolve(ZILLOW));
       await user.click(screen.getByRole("option", { name: /^Paste a listing link/ }));
       await waitForValue(ZILLOW);
       await user.click(screen.getByRole("option", { name: /^Edit this address/ }));

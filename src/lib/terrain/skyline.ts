@@ -52,8 +52,22 @@ function groundInside(grid: ElevationGrid, x: number, y: number): number {
   const fy = gy - row;
   const { data, width } = grid;
   const i = row * width + col;
-  const south = data[i] + (data[i + 1] - data[i]) * fx;
-  const north = data[i + width] + (data[i + width + 1] - data[i + width]) * fx;
+  // Checked inline, not through a helper: this runs for every sample of
+  // every ray, and the four nodes exist whenever the grid is well formed.
+  const southWest = data[i];
+  const southEast = data[i + 1];
+  const northWest = data[i + width];
+  const northEast = data[i + width + 1];
+  if (
+    southWest === undefined ||
+    southEast === undefined ||
+    northWest === undefined ||
+    northEast === undefined
+  ) {
+    throw new RangeError("groundInside: elevation grid is smaller than its width × height");
+  }
+  const south = southWest + (southEast - southWest) * fx;
+  const north = northWest + (northEast - northWest) * fx;
   return south + (north - south) * fy;
 }
 

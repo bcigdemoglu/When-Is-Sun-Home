@@ -14,7 +14,6 @@ const FOCUSABLE = "button:not([disabled]), input:not([disabled])";
 /** A compact dialog to name a place: one field, Save / Cancel, Enter saves. */
 function RenameDialog({ entryId, onClose }: RenameDialogProps) {
   const entry = usePlaces((state) => selectEntry(state, entryId));
-  const rename = usePlaces((state) => state.rename);
   const [text, setText] = useState(() => (entry ? entryLabel(entry) : ""));
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cardRef = useRef<HTMLFormElement>(null);
@@ -48,7 +47,7 @@ function RenameDialog({ entryId, onClose }: RenameDialogProps) {
   const canSave = text.trim().length > 0;
   const submit = () => {
     if (!canSave) return;
-    rename(entry.id, text);
+    usePlaces.getState().rename(entry.id, text);
     onClose();
   };
 
@@ -63,9 +62,9 @@ function RenameDialog({ entryId, onClose }: RenameDialogProps) {
     const card = cardRef.current;
     if (!card) return;
     const focusable = Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE));
-    if (focusable.length === 0) return;
     const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    const last = focusable.at(-1);
+    if (first === undefined || last === undefined) return;
     const current = document.activeElement;
     if (event.shiftKey && (current === first || !card.contains(current))) {
       event.preventDefault();
@@ -122,7 +121,9 @@ function RenameDialog({ entryId, onClose }: RenameDialogProps) {
           placeholder="Elm St backyard"
           className="mt-3 h-12 w-full rounded-xl border border-line bg-page px-3.5 text-[16px] leading-[22px] text-ink placeholder:text-ink-3 focus:border-ink-2"
           value={text}
-          onChange={(event) => setText(event.currentTarget.value)}
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+          }}
         />
         <div className="mt-4 flex justify-end gap-2">
           <button
@@ -172,7 +173,7 @@ export function openRenameDialog(
   if (typeof document === "undefined") return;
   closeRenameDialog();
   const container = document.createElement("div");
-  container.dataset.renameDialog = "";
+  container.dataset["renameDialog"] = "";
   document.body.appendChild(container);
   const root = createRoot(container);
   mounted = { root, container };
@@ -180,7 +181,7 @@ export function openRenameDialog(
     if (mounted?.root !== root) return;
     closeRenameDialog();
     const target = options.returnFocus;
-    if (target && target.isConnected) target.focus({ preventScroll: true });
+    if (target?.isConnected === true) target.focus({ preventScroll: true });
   };
   root.render(<RenameDialog entryId={entryId} onClose={close} />);
 }

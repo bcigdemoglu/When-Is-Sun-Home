@@ -8,7 +8,8 @@ import { Segmented } from "@/components/ui/Segmented";
 import { Slider } from "@/components/ui/Slider";
 import { Switch } from "@/components/ui/Switch";
 import { TREES_SWITCH_LABEL, treesSwitchHint } from "@/components/map/trees";
-import type { ObserverMode } from "@/lib/types";
+import type { JSX } from "react";
+import type { Observer, ObserverMode } from "@/lib/types";
 import {
   DEFAULT_OBSERVER,
   MAX_FLOOR,
@@ -16,6 +17,7 @@ import {
   floorToHeightM,
   heightMToFloor,
   selectLayers,
+  type LayerKey,
   selectObserver,
   selectPlace,
   useSettings,
@@ -35,6 +37,14 @@ const MODES: readonly { value: ObserverMode; label: string }[] = [
   { value: "window", label: "Window" },
 ];
 
+// The store's actions never change: they are read when they are used.
+function setObserver(patch: Partial<Observer>): void {
+  useSettings.getState().setObserver(patch);
+}
+function setLayer(key: LayerKey, value: boolean): void {
+  useSettings.getState().setLayer(key, value);
+}
+
 const HINT = "type-footnote mt-1 text-ink-2";
 const GROUP = "border-t border-line pt-4";
 
@@ -51,12 +61,13 @@ interface ViewpointControlsProps {
  * map layers (3D buildings, shadows, trees), which belong to "how do I want
  * to see this".
  */
-export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: ViewpointControlsProps) {
+export function ViewpointControls({
+  pinOnBuilding,
+  pinBuildingHeightM,
+}: ViewpointControlsProps): JSX.Element {
   const observer = useSettings(selectObserver);
   const layers = useSettings(selectLayers);
   const place = useSettings(selectPlace);
-  const setObserver = useSettings((s) => s.setObserver);
-  const setLayer = useSettings((s) => s.setLayer);
 
   const { mode, heightM, facingDeg, fovDeg } = observer;
   const presets = [
@@ -80,7 +91,9 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
           label="Viewpoint type"
           options={MODES}
           value={mode}
-          onChange={(next) => setObserver({ mode: next })}
+          onChange={(next) => {
+            setObserver({ mode: next });
+          }}
           className="w-full"
         />
         <p className={HINT}>
@@ -113,7 +126,9 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
             max={sliderMax}
             step={0.5}
             valueText={`${formatMeters(heightM)} above ground`}
-            onChange={(value) => setObserver({ heightM: value })}
+            onChange={(value) => {
+              setObserver({ heightM: value });
+            }}
           />
           <div className="flex flex-wrap gap-2" role="group" aria-label="Height presets">
             {presets.map((preset) => {
@@ -124,7 +139,9 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
                   variant={selected ? "primary" : "tonal"}
                   aria-pressed={selected}
                   aria-label={`${preset.label}: ${formatMeters(preset.heightM)}`}
-                  onClick={() => setObserver({ heightM: preset.heightM })}
+                  onClick={() => {
+                    setObserver({ heightM: preset.heightM });
+                  }}
                 >
                   {preset.label}
                   <span className={`tabular-nums ${selected ? "opacity-70" : "text-ink-2"}`}>
@@ -151,7 +168,9 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
                   iconOnly
                   aria-label="One floor down"
                   disabled={floor <= 1}
-                  onClick={() => setObserver({ heightM: floorToHeightM(floor - 1) })}
+                  onClick={() => {
+                    setObserver({ heightM: floorToHeightM(floor - 1) });
+                  }}
                 >
                   <MinusIcon />
                 </Button>
@@ -165,7 +184,9 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
                   iconOnly
                   aria-label="One floor up"
                   disabled={floor >= MAX_FLOOR}
-                  onClick={() => setObserver({ heightM: floorToHeightM(floor + 1) })}
+                  onClick={() => {
+                    setObserver({ heightM: floorToHeightM(floor + 1) });
+                  }}
                 >
                   <PlusIcon />
                 </Button>
@@ -179,7 +200,9 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
               <FacingPicker
                 facingDeg={facingDeg}
                 fovDeg={fovDeg}
-                onChange={(deg) => setObserver({ facingDeg: deg })}
+                onChange={(deg) => {
+                  setObserver({ facingDeg: deg });
+                }}
               />
               <div className="min-w-0 flex-1">
                 <h3 className="text-[15px] leading-[22px] font-medium text-ink">Window faces</h3>
@@ -198,7 +221,9 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
               max={SETTINGS_LIMITS.facingDeg.max}
               step={1}
               valueText={`${facingDeg} degrees, ${compassWords(facingDeg)}`}
-              onChange={(value) => setObserver({ facingDeg: value })}
+              onChange={(value) => {
+                setObserver({ facingDeg: value });
+              }}
             />
           </div>
 
@@ -224,7 +249,9 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
               max={SETTINGS_LIMITS.fovDeg.max}
               step={5}
               valueText={`${fovDeg} degrees`}
-              onChange={(value) => setObserver({ fovDeg: value })}
+              onChange={(value) => {
+                setObserver({ fovDeg: value });
+              }}
             />
             <p className={`${HINT} mt-0`}>
               {fovDeg}°. A flat window sees about 180°; narrow is a deep-set window or a balcony
@@ -240,19 +267,25 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
           label="3D buildings"
           hint="Draw buildings at their real height"
           checked={layers.buildings3d}
-          onChange={(value) => setLayer("buildings3d", value)}
+          onChange={(value) => {
+            setLayer("buildings3d", value);
+          }}
         />
         <Switch
           label="Shadows"
           hint="Show the shade buildings cast at the selected time"
           checked={layers.shadows}
-          onChange={(value) => setLayer("shadows", value)}
+          onChange={(value) => {
+            setLayer("shadows", value);
+          }}
         />
         <Switch
           label={TREES_SWITCH_LABEL}
           hint={treesSwitchHint(place)}
           checked={layers.trees}
-          onChange={(value) => setLayer("trees", value)}
+          onChange={(value) => {
+            setLayer("trees", value);
+          }}
         />
       </div>
 
@@ -260,7 +293,9 @@ export function ViewpointControls({ pinOnBuilding, pinBuildingHeightM }: Viewpoi
         <Button
           variant="ghost"
           disabled={isDefault}
-          onClick={() => setObserver({ ...DEFAULT_OBSERVER })}
+          onClick={() => {
+            setObserver({ ...DEFAULT_OBSERVER });
+          }}
         >
           <ResetIcon />
           Reset viewpoint

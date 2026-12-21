@@ -9,6 +9,7 @@
  * It is deliberately NOT a general Overpass proxy: the only input is an area
  * key, and only keys of real grid cells are accepted.
  */
+import { z } from "zod";
 import type { BuildingCollection } from "@/lib/types";
 import {
   OVERPASS_ENDPOINTS,
@@ -125,11 +126,14 @@ function hostOf(endpoint: string): string {
   }
 }
 
+const osmBaseSchema = z.object({
+  osm3s: z.object({ timestamp_osm_base: z.string().regex(/^[\dT:Z.+-]{10,40}$/) }),
+});
+
 /** `osm3s.timestamp_osm_base` of a raw Overpass document, if it looks like a timestamp. */
 function osmBaseOf(json: unknown): string | null {
-  const stamp = (json as { osm3s?: { timestamp_osm_base?: unknown } } | null)?.osm3s
-    ?.timestamp_osm_base;
-  return typeof stamp === "string" && /^[\dT:Z.+-]{10,40}$/.test(stamp) ? stamp : null;
+  const parsed = osmBaseSchema.safeParse(json);
+  return parsed.success ? parsed.data.osm3s.timestamp_osm_base : null;
 }
 
 /**
@@ -228,7 +232,7 @@ export async function handleBuildingsRequest(
         if (!(error instanceof OverpassError)) throw error;
         lastError = error;
         attempts.push(
-          `${hostOf(endpoint)}=${error.kind}${error.status ? `/${error.status}` : ""}/${Date.now() - startedAt}ms`,
+          `${hostOf(endpoint)}=${error.kind}${error.status !== undefined ? `/${error.status}` : ""}/${Date.now() - startedAt}ms`,
         );
         continue;
       }
@@ -241,7 +245,7 @@ export async function handleBuildingsRequest(
         "x-buildings-count": String(buildings.features.length),
       };
       const osmBase = osmBaseOf(json);
-      if (osmBase) headers["x-buildings-osm-base"] = osmBase;
+      if (osmBase !== null) headers["x-buildings-osm-base"] = osmBase;
       return new Response(JSON.stringify(buildings), { status: 200, headers });
     }
 
@@ -255,7 +259,7 @@ export async function handleBuildingsRequest(
       "cache-control": UPSTREAM_FAILURE_CACHE_CONTROL,
       "x-buildings-attempts": attempts.join(", "),
     };
-    if (lastError.endpoint) extra["x-buildings-source"] = hostOf(lastError.endpoint);
+    if (lastError.endpoint !== undefined) extra["x-buildings-source"] = hostOf(lastError.endpoint);
     if (lastError.kind === "rate-limited" && lastError.retryAfterS !== undefined) {
       extra["retry-after"] = String(lastError.retryAfterS);
     }

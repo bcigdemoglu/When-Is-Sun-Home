@@ -1,4 +1,5 @@
 import type { CDPSession, Page } from "@playwright/test";
+import { defined } from "./present";
 
 /** Moves the map as a person would: a finger on the phone, a held mouse on the desktop. */
 export class MapHand {
@@ -15,7 +16,10 @@ export class MapHand {
    * the sheet).
    */
   async dragLeft(dx: number): Promise<void> {
-    const box = (await this.page.locator(".maplibregl-canvas").boundingBox())!;
+    const box = defined(
+      await this.page.locator(".maplibregl-canvas").boundingBox(),
+      "the map on screen",
+    );
     const x = box.x + box.width - 16;
     const y = box.y + Math.min(260, box.height * 0.3);
     if (!this.isPhone) {
@@ -39,7 +43,10 @@ export class MapHand {
 
   /** Keep dragging east, most of a screen at a time, until `seen()`. */
   async panEastUntil(seen: () => boolean): Promise<void> {
-    const box = (await this.page.locator(".maplibregl-canvas").boundingBox())!;
+    const box = defined(
+      await this.page.locator(".maplibregl-canvas").boundingBox(),
+      "the map on screen",
+    );
     const dx = Math.round(box.width * 0.85);
     for (let drags = 0; drags < 40 && !seen(); drags++) {
       await this.dragLeft(dx);

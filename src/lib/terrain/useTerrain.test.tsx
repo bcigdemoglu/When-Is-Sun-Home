@@ -7,13 +7,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { LatLng, Terrain } from "@/lib/types";
 
 import { elevationGridFrom } from "./elevation";
+import { at } from "@/lib/arrays";
 import { loadTerrainForCoverage, TerrainError } from "./loadTerrain";
+import type * as LoadTerrainModule from "./loadTerrain";
+import { defined } from "./testing";
 import { terrainCoverageFor, type TerrainCoverage } from "./tiles";
 import { terrainQueryOptions, useTerrain } from "./useTerrain";
 
 // The network + image decoding are replaced; everything else is real.
 vi.mock("./loadTerrain", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./loadTerrain")>()),
+  ...(await importOriginal<typeof LoadTerrainModule>()),
   loadTerrainForCoverage: vi.fn(),
 }));
 const loadMock = vi.mocked(loadTerrainForCoverage);
@@ -22,6 +25,11 @@ const PIN: LatLng = { lat: 37.7906, lng: -122.4294 };
 /** 150 m away: same block of tiles. */
 const NEARBY: LatLng = { lat: 37.7916, lng: -122.4284 };
 const BERLIN: LatLng = { lat: 52.52, lng: 13.405 };
+
+/** The coverage of a place the test knows to have one. */
+function coverageOf(place: LatLng): TerrainCoverage {
+  return defined(terrainCoverageFor(place), `the coverage of ${place.lat}, ${place.lng}`);
+}
 
 function terrainFor(coverage: TerrainCoverage, level: number): Terrain {
   return {
@@ -49,7 +57,7 @@ function renderTerrain(initial: LatLng | null) {
 beforeEach(() => {
   queryClient = new QueryClient();
   loadMock.mockReset();
-  loadMock.mockImplementation(async (coverage) => terrainFor(coverage, 100));
+  loadMock.mockImplementation((coverage) => Promise.resolve(terrainFor(coverage, 100)));
 });
 
 afterEach(() => {
@@ -69,19 +77,24 @@ describe("useTerrain", () => {
     expect(result.current.status).toBe("loading");
     expect(result.current.terrain).toBeNull();
 
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     expect(result.current.error).toBeNull();
-    expect(result.current.terrain!.near.origin).toEqual(terrainCoverageFor(PIN)!.origin);
+    expect(result.current.terrain?.near.origin).toEqual(coverageOf(PIN).origin);
     expect(loadMock).toHaveBeenCalledTimes(1);
-    expect(loadMock.mock.calls[0][0]).toEqual(terrainCoverageFor(PIN));
+    const [coverage, options] = at(loadMock.mock.calls, 0);
+    expect(coverage).toEqual(terrainCoverageFor(PIN));
     // The query's abort signal is handed to the loader.
-    expect(loadMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(options?.signal).toBeInstanceOf(AbortSignal);
   });
 
   test("moving the pin within the same coverage re-uses the terrain", async () => {
-    expect(terrainCoverageFor(NEARBY)!.key).toBe(terrainCoverageFor(PIN)!.key);
+    expect(coverageOf(NEARBY).key).toBe(coverageOf(PIN).key);
     const { result, rerender } = renderTerrain(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     const first = result.current.terrain;
 
     rerender({ place: NEARBY });
@@ -92,15 +105,19 @@ describe("useTerrain", () => {
 
   test("a different area loads its own terrain; coming back is served from cache", async () => {
     const { result, rerender } = renderTerrain(PIN);
-    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
     const sanFrancisco = result.current.terrain;
 
     rerender({ place: BERLIN });
     // Never the previous area's hills while the new ones load.
     expect(result.current.status).toBe("loading");
     expect(result.current.terrain).toBeNull();
-    await waitFor(() => expect(result.current.status).toBe("ready"));
-    expect(result.current.terrain!.near.origin).toEqual(terrainCoverageFor(BERLIN)!.origin);
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
+    expect(result.current.terrain?.near.origin).toEqual(coverageOf(BERLIN).origin);
     expect(loadMock).toHaveBeenCalledTimes(2);
 
     rerender({ place: PIN });
@@ -112,10 +129,15 @@ describe("useTerrain", () => {
   test("failure is reported, not thrown: status 'error' and no terrain", async () => {
     loadMock.mockRejectedValue(new TerrainError("Terrain tile 14/1/2 failed: HTTP 503"));
     const { result } = renderTerrain(PIN);
-    await waitFor(() => expect(result.current.status).toBe("error"), { timeout: 4000 });
+    await waitFor(
+      () => {
+        expect(result.current.status).toBe("error");
+      },
+      { timeout: 4000 },
+    );
     expect(result.current.terrain).toBeNull();
     expect(result.current.error).toBeInstanceOf(TerrainError);
-    expect(result.current.error!.message).toMatch(/503/);
+    expect(result.current.error?.message).toMatch(/503/);
     // One retry, then give up.
     expect(loadMock).toHaveBeenCalledTimes(2);
   });

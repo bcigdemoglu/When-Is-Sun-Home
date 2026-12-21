@@ -33,11 +33,26 @@ const HOUSE = { lat: 45.5382208, lng: -122.6257477 };
 const OUT = path.join(__dirname, "..", "tests", "e2e", "fixtures", "property");
 const MADE_UP_OWNER = "EXAMPLE HOLDINGS LLC";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** ArcGIS features, each with its attributes (checked in place: they are edited, then saved). */
+function isFeatureList(value: unknown): value is { attributes: Record<string, unknown> }[] {
+  return (
+    Array.isArray(value) &&
+    value.every((feature) => isRecord(feature) && isRecord(feature["attributes"]))
+  );
+}
+
 async function get(url: string): Promise<Record<string, unknown>> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${response.status} for ${url}`);
-  const answer = (await response.json()) as Record<string, unknown>;
-  if (answer.error) throw new Error(`${JSON.stringify(answer.error)} for ${url}`);
+  const answer: unknown = await response.json();
+  if (!isRecord(answer)) throw new Error(`Not a JSON object for ${url}`);
+  if (Boolean(answer["error"])) {
+    throw new Error(`${JSON.stringify(answer["error"])} for ${url}`);
+  }
   return answer;
 }
 
@@ -49,14 +64,19 @@ function save(name: string, answer: unknown) {
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const taxlot = await get(propertyTaxlotUrl(HOUSE));
-  const features = (taxlot.features ?? []) as { attributes: Record<string, unknown> }[];
+  const features = taxlot["features"] ?? [];
+  if (!isFeatureList(features)) throw new Error("The taxlot answer has no features");
   for (const { attributes } of features) {
-    attributes.OWNER1 = MADE_UP_OWNER;
-    attributes.OWNER2 = null;
-    attributes.OWNER3 = null;
+    attributes["OWNER1"] = MADE_UP_OWNER;
+    attributes["OWNER2"] = null;
+    attributes["OWNER3"] = null;
   }
   save("taxlot", taxlot);
-  const stateId = String(features[0]?.attributes.STATE_ID ?? "");
+  const stateIdValue = features[0]?.attributes["STATE_ID"];
+  const stateId =
+    typeof stateIdValue === "string" || typeof stateIdValue === "number"
+      ? String(stateIdValue)
+      : "";
   save("buildings", await get(buildingsUrl(stateId)));
   save("permits", await get(permitsUrl(stateId)));
   save("zoning", await get(zoningUrl(HOUSE)));

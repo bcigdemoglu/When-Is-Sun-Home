@@ -34,7 +34,7 @@
 import { z } from "zod";
 import type { LatLng } from "@/lib/types";
 import { describeAddress, shortAddressLabel, suggestionAddress, type AddressParts } from "./labels";
-import { getJson } from "./net";
+import { getJson, isAborted } from "./net";
 import {
   DEFAULT_SEARCH_LIMIT,
   REVERSE_GEOCODE_DECIMALS,
@@ -51,7 +51,7 @@ export const NOMINATIM_TIMEOUT_MS = 10_000;
 const BIAS_BOX_DEG = 0.5;
 
 /** False when the fallback has been switched off for this build. */
-export const NOMINATIM_ENABLED = process.env.NEXT_PUBLIC_NOMINATIM_FALLBACK !== "off";
+export const NOMINATIM_ENABLED = process.env["NEXT_PUBLIC_NOMINATIM_FALLBACK"] !== "off";
 
 // ─── Rate limiter ──────────────────────────────────────────────────────────
 
@@ -87,15 +87,15 @@ export function createRateLimiter(minIntervalMs: number): RateLimiter {
   return {
     acquire(signal) {
       const turn = tail.then(async () => {
-        if (signal?.aborted) return;
+        if (isAborted(signal)) return;
         const wait = lastStart + minIntervalMs - Date.now();
         if (wait > 0) await sleep(wait, signal);
-        if (signal?.aborted) return;
+        if (isAborted(signal)) return;
         lastStart = Date.now();
       });
       tail = turn;
       return turn.then(() => {
-        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        if (isAborted(signal)) throw new DOMException("Aborted", "AbortError");
       });
     },
     reset() {
@@ -197,7 +197,7 @@ function toSuggestion(value: unknown): PlaceSuggestion | null {
   const { lat, lon: lng } = result;
   // "way" 468450103 → "nominatim:W468450103", like Photon's "W468450103".
   const osm =
-    result.osm_type && result.osm_id !== undefined
+    result.osm_type !== undefined && result.osm_type !== "" && result.osm_id !== undefined
       ? `${result.osm_type.charAt(0).toUpperCase()}${result.osm_id}`
       : result.place_id !== undefined
         ? `P${result.place_id}`
@@ -206,7 +206,7 @@ function toSuggestion(value: unknown): PlaceSuggestion | null {
     id: `nominatim:${osm}`,
     lat,
     lng,
-    name: detail ? `${label}, ${detail}` : label,
+    name: detail !== "" ? `${label}, ${detail}` : label,
     label,
     detail,
     address: suggestionAddress(parts),

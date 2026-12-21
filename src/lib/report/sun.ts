@@ -78,7 +78,7 @@ export function instantStage(
 
 /** Does the skyline include the ground itself (a slope, a hill) anywhere? */
 export function hasTerrainIn(horizon: HorizonProfile | null): boolean {
-  return horizon !== null && horizon.blockerIndex.some((index) => index < -1);
+  return horizon?.blockerIndex.some((index) => index < -1) === true;
 }
 
 export interface SpotInputs {

@@ -49,7 +49,7 @@ export const BUILDINGS_FAILED_REST =
  *  - terrain failed: "… from 384 nearby buildings, but not hills, trees, fences or clouds."
  */
 export function includedText(
-  buildings: BuildingDataStatus,
+  buildings: Pick<BuildingDataStatus, "stats">,
   terrain: NonNullable<SunReportProps["terrain"]>,
   hasTerrain: boolean,
 ): string {
@@ -208,7 +208,8 @@ export function tallestInSunPath(
   );
   const mask = sunDirectionMask(paths, horizon.binCount, grid.stepMinutes);
   for (let bin = 0; bin < horizon.binCount; bin++) {
-    if (mask[bin] && !isInViewCone(((bin + 0.5) * 360) / horizon.binCount, observer)) mask[bin] = 0;
+    if (mask[bin] === 1 && !isInViewCone(((bin + 0.5) * 360) / horizon.binCount, observer))
+      mask[bin] = 0;
   }
   return tallestObstruction(horizon, mask);
 }
@@ -280,7 +281,9 @@ export function aboutPoints(inputs: AboutInputs): { lead: string; text: string }
     {
       lead: "",
       text: `Times are local clock times at this place (${inputs.timeZone.replace(/_/g, " ")})${
-        inputs.stepMinutes ? `, sampled every ${inputs.stepMinutes} minutes across the year` : ""
+        inputs.stepMinutes !== null && inputs.stepMinutes !== 0
+          ? `, sampled every ${inputs.stepMinutes} minutes across the year`
+          : ""
       }.`,
     },
   ];

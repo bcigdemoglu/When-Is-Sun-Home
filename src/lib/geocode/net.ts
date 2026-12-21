@@ -11,17 +11,28 @@ export class GeocoderTimeoutError extends Error {
 /** True for the rejection of a request its caller aborted — not a failure of the service. */
 export function isAbortError(error: unknown): boolean {
   return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "AbortError"
+    typeof error === "object" && error !== null && "name" in error && error.name === "AbortError"
   );
+}
+
+/**
+ * Whether `signal` has been aborted, read afresh: a call, so TypeScript does
+ * not carry an earlier answer across an `await` (aborting happens meanwhile).
+ */
+export function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }
 
 export interface GetJsonOptions {
   /** The caller's signal: aborting it rejects with its AbortError. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   timeoutMs: number;
   fetchImpl: typeof fetch;
+}
+
+/** Deliberately does nothing: for the promise that loses a race, whose rejection nobody awaits. */
+function ignoreRejection(): void {
+  // The winner of the race already carries the outcome that matters.
 }
 
 /**
@@ -36,7 +47,7 @@ export interface GetJsonOptions {
 export async function getJson(url: URL, options: GetJsonOptions): Promise<unknown> {
   const { signal, timeoutMs, fetchImpl } = options;
   const aborted = () => new DOMException("Aborted", "AbortError");
-  if (signal?.aborted) throw aborted();
+  if (isAborted(signal)) throw aborted();
 
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -59,11 +70,12 @@ export async function getJson(url: URL, options: GetJsonOptions): Promise<unknow
   const request = (async () => {
     const response = await fetchImpl(url.toString(), { signal: controller.signal });
     if (!response.ok) throw new Error(`Place search failed (HTTP ${response.status})`);
-    return (await response.json()) as unknown;
+    const answer: unknown = await response.json();
+    return answer;
   })();
   // Whichever loses the race must not surface as an unhandled rejection.
-  request.catch(() => {});
-  stopped.catch(() => {});
+  request.catch(ignoreRejection);
+  stopped.catch(ignoreRejection);
 
   try {
     return await Promise.race([request, stopped]);

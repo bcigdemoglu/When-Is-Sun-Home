@@ -370,7 +370,8 @@ describe("the city's later wordings (second review)", () => {
 });
 
 describe("signals from the ground", () => {
-  const base = { record: RECORD, permits: [] as Permit[], liquefactionHigh: false, today: TODAY };
+  const noPermits: Permit[] = [];
+  const base = { record: RECORD, permits: noPermits, liquefactionHigh: false, today: TODAY };
   it("a waiver or a pending district: an assessment may be ahead; a completed district is not", () => {
     const waiver = {
       type: "STREET",

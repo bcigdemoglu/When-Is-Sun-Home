@@ -4,30 +4,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SunState, type SunInstant } from "@/lib/types";
 
+import type * as HooksModule from "./hooks";
 import { SunSummaryHeader } from "./SummaryHeader";
-import { syntheticDay } from "./testing";
+import { fakeResizeObserver, present, syntheticDay } from "./testing";
 import type { SunSummaryHeaderProps } from "./types";
 
 // Pin the clock style so expectations do not depend on the machine's locale.
 vi.mock("./hooks", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./hooks")>()),
+  ...(await importOriginal<typeof HooksModule>()),
   useHour12: () => true,
 }));
 
 let measuredWidth = 358;
 
 /** Every observed element measures `measuredWidth` wide. */
-class FakeResizeObserver {
-  constructor(private readonly callback: ResizeObserverCallback) {}
-  observe() {
-    this.callback(
-      [{ contentRect: { width: measuredWidth, height: 24 } } as ResizeObserverEntry],
-      this as unknown as ResizeObserver,
-    );
-  }
-  unobserve() {}
-  disconnect() {}
-}
+const FakeResizeObserver = fakeResizeObserver(() => ({ width: measuredWidth, height: 24 }));
 
 // Sunrise 06:00, sunset 18:00; direct sun 09:10–12:40 and 15:00–16:40.
 const day = syntheticDay("2026-06-15", [
@@ -42,7 +33,7 @@ const at = (state: SunInstant["state"], blocker?: SunInstant["blocker"]): SunIns
   azimuthDeg: 180,
   altitudeDeg: state === SunState.Night ? -5 : 30,
   state,
-  blocker,
+  ...(blocker !== undefined ? { blocker } : {}),
 });
 
 function props(overrides: Partial<SunSummaryHeaderProps> = {}): SunSummaryHeaderProps {
@@ -168,7 +159,7 @@ describe("SunSummaryHeader", () => {
       props({ instant: at(SunState.Night), minuteOfDay: 60 }),
     ].map((p) => {
       const { container } = render(<SunSummaryHeader {...p} className="px-4" />);
-      const root = container.firstElementChild as HTMLElement;
+      const root = present(container.firstElementChild);
       cleanup();
       return root.className;
     });

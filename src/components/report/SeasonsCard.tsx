@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { SunState } from "@/lib/types";
 
 import { formatHours, formatHourTick, MONTHS_LONG } from "./format";
@@ -18,15 +19,15 @@ interface SeasonsCardProps {
  * Four tiles, one per season: a typical day of its middle month as a slim
  * 24-hour strip, the hours of direct sun, and when they usually fall.
  */
-export function SeasonsCard({ model, lat }: SeasonsCardProps) {
+export function SeasonsCard({ model, lat }: SeasonsCardProps): JSX.Element {
   const { hour12 } = useReport();
   const hemisphere = hemisphereOf(lat);
   const seasons = model?.seasons ?? null;
   const range = model?.range ?? null;
 
   const hours = seasons?.map((season) => season.avgSunHours) ?? [];
-  const low = hours.length ? Math.min(...hours) : 0;
-  const high = hours.length ? Math.max(...hours) : 0;
+  const low = hours.length > 0 ? Math.min(...hours) : 0;
+  const high = hours.length > 0 ? Math.max(...hours) : 0;
 
   return (
     <ReportCard

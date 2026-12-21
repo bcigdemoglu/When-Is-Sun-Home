@@ -15,7 +15,24 @@ function captured(name: string): string {
 }
 
 function fetchReturning(body: string, init: ResponseInit = {}) {
-  return vi.fn<typeof fetch>(async () => new Response(body, { status: 200, ...init }));
+  return vi.fn<typeof fetch>(() => Promise.resolve(new Response(body, { status: 200, ...init })));
+}
+
+/** The value, which the test needs to be there: fails the test when it is not. */
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`Expected ${what}`);
+  return value;
+}
+
+/** The address a mocked `fetch` was asked for, whichever form it came in. */
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+/** The executor of a promise that never settles: a request that never answers. */
+function neverSettle(): void {
+  // Deliberately calls neither resolve nor reject.
 }
 
 function item(address: Record<string, unknown>, extra: Record<string, unknown> = {}) {
@@ -33,7 +50,7 @@ function item(address: Record<string, unknown>, extra: Record<string, unknown> =
 
 const listOf = (...items: unknown[]) => JSON.stringify(items);
 const urlOf = (mock: ReturnType<typeof fetchReturning>, call = 0) =>
-  new URL(mock.mock.calls[call][0] as string);
+  new URL(requestUrl(must(mock.mock.calls[call], `fetch call ${String(call)}`)[0]));
 
 beforeEach(() => {
   resetNominatimLimiter();
@@ -57,7 +74,7 @@ describe("searchPlacesNominatim", () => {
       "accept-language": "en",
     });
     // No custom headers: the browser's Referer identifies the app, as the policy asks.
-    expect(Object.keys(fetchImpl.mock.calls[0][1] ?? {})).toEqual(["signal"]);
+    expect(Object.keys(must(fetchImpl.mock.calls[0], "a fetch call")[1] ?? {})).toEqual(["signal"]);
   });
 
   test("an empty query resolves to nothing without a request", async () => {
@@ -195,7 +212,7 @@ describe("searchPlacesNominatim", () => {
       fetchImpl: fetchReturning(listOf(raw)),
     });
     expect(suggestion).toMatchObject({ label, detail });
-    expect(suggestion.name).toBe(detail ? `${label}, ${detail}` : label);
+    expect(suggestion?.name).toBe(detail !== "" ? `${label}, ${detail}` : label);
   });
 
   test("marks a house number worked out along the street as approximate — and only that", async () => {
@@ -244,7 +261,7 @@ describe("searchPlacesNominatim", () => {
         ),
       ),
     });
-    expect(suggestion.address).toEqual({
+    expect(suggestion?.address).toEqual({
       houseNumber: "895",
       street: "Tiffany Street",
       places: ["New York", "The Bronx"],
@@ -311,9 +328,7 @@ describe("searchPlacesNominatim", () => {
   });
 
   test("rejects on a network failure and when aborted", async () => {
-    const offline = vi.fn<typeof fetch>(async () => {
-      throw new TypeError("Failed to fetch");
-    });
+    const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch")));
     await expect(searchPlacesNominatim("pacific", { fetchImpl: offline })).rejects.toThrow(
       "Failed to fetch",
     );
@@ -329,7 +344,7 @@ describe("searchPlacesNominatim", () => {
 
   test("gives up on a request that never answers", async () => {
     vi.useFakeTimers();
-    const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(neverSettle));
     const outcome = expect(searchPlacesNominatim("pacific", { fetchImpl })).rejects.toThrow(
       /timed out/,
     );
@@ -356,7 +371,7 @@ describe("reverseGeocodeNominatim", () => {
       addressdetails: "1",
       "accept-language": "en",
     });
-    expect(String(fetchImpl.mock.calls[0][0])).not.toMatch(/\d\.\d{5,}/);
+    expect(requestUrl(must(fetchImpl.mock.calls[0], "a fetch call")[0])).not.toMatch(/\d\.\d{5,}/);
   });
 
   test.each([
@@ -409,9 +424,9 @@ describe("the one-request-per-second rule", () => {
   test("every request from this client is at least 1.1 s after the one before", async () => {
     vi.useFakeTimers();
     const starts: number[] = [];
-    const fetchImpl = vi.fn<typeof fetch>(async () => {
+    const fetchImpl = vi.fn<typeof fetch>(() => {
       starts.push(Date.now());
-      return new Response("[]");
+      return Promise.resolve(new Response("[]"));
     });
     const t0 = Date.now();
     // Three searches and a reverse lookup asked for in the same instant.
@@ -455,14 +470,16 @@ describe("the one-request-per-second rule", () => {
     await vi.advanceTimersByTimeAsync(3000);
     await first;
     await searchPlacesNominatim("three four", { fetchImpl: fetchReturning("[]") });
-    const second = vi.fn<typeof fetch>(async () => {
+    const second = vi.fn<typeof fetch>(() => {
       starts.push(Date.now());
-      return new Response("[]");
+      return Promise.resolve(new Response("[]"));
     });
     const pending = searchPlacesNominatim("five six", { fetchImpl: second });
     await vi.advanceTimersByTimeAsync(NOMINATIM_MIN_INTERVAL_MS);
     await pending;
-    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(3000 + NOMINATIM_MIN_INTERVAL_MS);
+    expect(
+      must(starts[1], "a second request") - must(starts[0], "a first request"),
+    ).toBeGreaterThanOrEqual(3000 + NOMINATIM_MIN_INTERVAL_MS);
   });
 
   test("an aborted caller gives its turn up without holding the queue", async () => {

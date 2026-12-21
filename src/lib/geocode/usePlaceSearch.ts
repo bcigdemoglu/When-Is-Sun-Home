@@ -62,6 +62,11 @@ function coarseBias(bias: LatLng | null | undefined): LatLng | undefined {
 
 const getServerHealth = (): PhotonHealth => "up";
 
+/** `submit()` in live mode: every keystroke already searches, so there is nothing to send. */
+function submitNothing(): void {
+  // Deliberately empty: live mode has no separate submit.
+}
+
 /** How often a request cut off by the page going to the background is sent again. */
 const BACKGROUND_RETRIES = 3;
 
@@ -126,7 +131,7 @@ export function usePlaceSearch(query: string, bias?: LatLng | null): UsePlaceSea
     return false;
   };
 
-  const search = useQuery<PlaceSuggestion[], Error>({
+  const search = useQuery<PlaceSuggestion[]>({
     queryKey: ["place-search", debounced, near?.lat ?? null, near?.lng ?? null],
     queryFn: async ({ signal }) => {
       const suggestions = await searchPlaces(debounced, { signal, bias: near });
@@ -146,7 +151,7 @@ export function usePlaceSearch(query: string, bias?: LatLng | null): UsePlaceSea
   const wanted = trimmed.length >= PLACE_SEARCH_MIN_LENGTH;
   const fallbackActive = submitMode && wanted && submitted === trimmed;
 
-  const fallback = useQuery<PlaceSuggestion[], Error>({
+  const fallback = useQuery<PlaceSuggestion[]>({
     queryKey: ["place-search-fallback", submitted, near?.lat ?? null, near?.lng ?? null],
     queryFn: ({ signal }) => searchPlacesNominatim(submitted ?? "", { signal, bias: near }),
     enabled: fallbackActive,
@@ -203,7 +208,7 @@ export function usePlaceSearch(query: string, bias?: LatLng | null): UsePlaceSea
     isStale: debouncing || (settled && search.isPlaceholderData),
     mode: "live",
     awaitingSubmit: false,
-    submit: () => {},
+    submit: submitNothing,
     retry: () => {
       void search.refetch();
     },
