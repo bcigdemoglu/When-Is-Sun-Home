@@ -23,6 +23,18 @@ export const REPORT_DEADLINE_MS = 25_000;
 /** Reports computed per client per minute, per server instance (cached answers do not count). */
 export const RATE_LIMIT_PER_MINUTE = 20;
 
+/**
+ * The limit in force: `RATE_LIMIT_PER_MINUTE`, or — for the local browser
+ * tests, whose every request comes from one address — `REPORT_RATE_LIMIT`.
+ * Never raised on Vercel.
+ */
+export function rateLimitPerMinute(env: Record<string, string | undefined> = process.env): number {
+  const raised = Number(env["REPORT_RATE_LIMIT"]);
+  return env["VERCEL"] === undefined && Number.isInteger(raised) && raised > 0
+    ? raised
+    : RATE_LIMIT_PER_MINUTE;
+}
+
 /** A day at the CDN, and no more than a day stale: the report names an owner of record. */
 const CACHE_LONG = "public, max-age=300, s-maxage=86400, stale-while-revalidate=86400";
 const CACHE_SHORT = "public, max-age=0, s-maxage=60";
@@ -31,7 +43,7 @@ const NO_STORE = "private, no-store";
 const buckets = new Map<string, { start: number; count: number }>();
 
 /** A fixed one-minute window per client: true when this request is over the limit. */
-export function overLimit(client: string, now: number, limit = RATE_LIMIT_PER_MINUTE): boolean {
+export function overLimit(client: string, now: number, limit = rateLimitPerMinute()): boolean {
   if (buckets.size > 10_000) buckets.clear();
   const bucket = buckets.get(client);
   if (!bucket || now - bucket.start >= 60_000) {

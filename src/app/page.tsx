@@ -4,7 +4,7 @@ import type { JSX } from "react";
 import { App } from "@/components/app/App";
 import { ReadingCopy } from "@/components/app/ReadingCopy";
 import { ReportBlocks } from "@/components/app/ReportBlocks";
-import { readingCopyFor } from "@/lib/report/page";
+import { agentNote, readingCopyFor } from "@/lib/report/page";
 import { isProblem, reportRequestFromParams } from "@/lib/report/request";
 import {
   OG_SIZE,
@@ -27,7 +27,8 @@ export async function generateMetadata({ searchParams }: HomeProps): Promise<Met
   try {
     const params = toUrlSearchParams(await searchParams);
     const share = shareMetadataFromParams(params);
-    if (!share) return {};
+    // The home page points agents to the guide.
+    if (!share) return { alternates: { types: { "text/markdown": "/llms.txt" } } };
     const request = reportRequestFromParams(params);
     const query = isProblem(request) ? null : request.settings.toString();
     const images = [{ url: share.imagePath, ...OG_SIZE, alt: share.imageAlt, type: "image/png" }];
@@ -76,9 +77,14 @@ export const maxDuration = 30;
  * here — the same blocks as `/api/report.md` (see `lib/report/page.ts`).
  */
 export default async function Home({ searchParams }: HomeProps): Promise<JSX.Element> {
-  const blocks = await readingCopyFor(toUrlSearchParams(await searchParams), await headers());
+  const params = toUrlSearchParams(await searchParams);
+  const blocks = await readingCopyFor(params, await headers());
   return (
     <>
+      {/* For everyone, out of sight: where an agent that got the app finds the report. */}
+      <div className="sr-only">
+        <ReportBlocks blocks={[agentNote(params)]} />
+      </div>
       {blocks && (
         <ReadingCopy>
           <ReportBlocks blocks={blocks} />

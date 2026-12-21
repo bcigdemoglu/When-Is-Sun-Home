@@ -5,9 +5,10 @@
  * link, the guide. A browser's navigation gets the app alone, with no work
  * done here (its first paint is not held back by a report).
  */
+import { agentLink, FORMAT_PARAM } from "./agentAccess";
 import { reportDocument, type Block, type Lookup } from "./document";
 import { guideBlocks } from "./guide";
-import { loadPlaceReport } from "./load";
+import { loadPlaceReport, SITE_ORIGIN } from "./load";
 import { GEOCODER_ATTRIBUTION, resolvePlaceQuery } from "./resolve";
 import { isProblem, reportRequestFromParams } from "./request";
 import { clientOf, overLimit } from "./http";
@@ -91,4 +92,35 @@ export async function readingCopyFor(
       : read;
   const report = await loadPlaceReport(request, { fetchImpl: serverFetch, now, signal });
   return reportDocument(report, { audience: "page" }, lookup);
+}
+
+/**
+ * One line every page carries, for everyone (browsers included, so it is no
+ * cloaking): where an agent that got the app instead of the report finds the
+ * report — this very link with the switch, and the guide. Pure and cheap: it
+ * reads the query string, nothing else.
+ */
+export function agentNote(params: URLSearchParams, origin = SITE_ORIGIN): Block {
+  const query = new URLSearchParams(params);
+  query.delete(FORMAT_PARAM);
+  const place = query.has("lat") || query.has("q");
+  const link = (text: string, href: string) => ({ text, href });
+  return {
+    kind: "paragraph",
+    parts: [
+      "For AI agents: ",
+      ...(place
+        ? [
+            "this report without the app, as ",
+            link("JSON", agentLink(query, "json", origin)),
+            " or ",
+            link("markdown", agentLink(query, "markdown", origin)),
+            "; ",
+          ]
+        : []),
+      "how to fetch any report: ",
+      link(`${origin}/llms.txt`, `${origin}/llms.txt`),
+      ".",
+    ],
+  };
 }

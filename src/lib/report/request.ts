@@ -11,7 +11,29 @@
 import { nowInZone, timeZoneAt } from "@/lib/analysis";
 import type { Observer, Place } from "@/lib/types";
 import { DEFAULT_SETTINGS, mergeSettings } from "@/state/schema";
-import { searchParamsToSettings, settingsToSearchParams } from "@/state/urlCodec";
+import { searchParamsToSettings, settingsToSearchParams, type URL_KEYS } from "@/state/urlCodec";
+
+/**
+ * Every setting a link to the app carries, and whether it changes the
+ * report ("report") or only how the app shows the map ("view"). The compiler
+ * fails this table when a new setting is added to the link format, so a new
+ * setting cannot be forgotten here; a test then checks that every "report"
+ * setting reaches the report's own links.
+ */
+export const URL_KEY_ROLE: Record<keyof typeof URL_KEYS, "report" | "view"> = {
+  lat: "report",
+  lng: "report",
+  name: "report",
+  date: "report",
+  time: "report",
+  mode: "report",
+  heightM: "report",
+  facingDeg: "report",
+  fovDeg: "report",
+  buildings3d: "view",
+  shadows: "view",
+  trees: "view",
+};
 
 /** The parts of the report, in reading order. */
 export const REPORT_PARTS = [

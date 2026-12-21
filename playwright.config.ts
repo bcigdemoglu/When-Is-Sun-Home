@@ -38,7 +38,12 @@ export default defineConfig({
       url: `http://localhost:${PORT}`,
       reuseExistingServer: !isCI,
       timeout: 120_000,
-      env: { ...process.env, SUN_UPSTREAM_ORIGIN: `http://localhost:${UPSTREAM_PORT}` },
+      env: {
+        ...process.env,
+        SUN_UPSTREAM_ORIGIN: `http://localhost:${UPSTREAM_PORT}`,
+        // Every test's request comes from one address: the per-client limit is raised here only.
+        REPORT_RATE_LIMIT: "1000",
+      },
     },
   ],
 });

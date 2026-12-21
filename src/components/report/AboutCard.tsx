@@ -1,11 +1,20 @@
 import { useId, useState, type JSX, type ReactNode } from "react";
 
-import type { Observer } from "@/lib/types";
+import { agentLink } from "@/lib/report/agentAccess";
+import type { Observer, Place } from "@/lib/types";
+import { DEFAULT_SETTINGS } from "@/state/schema";
+import { settingsToSearchParams } from "@/state/urlCodec";
 
 import { Glyph, SectionTitle } from "./parts";
 import { REPORT_SECTION_IDS } from "./sections";
 import type { BuildingDataStatus, SunReportProps } from "./types";
-import { ABOUT_INTRO, DATA_ATTRIBUTION, aboutPoints } from "./words";
+import {
+  ABOUT_INTRO,
+  AGENT_LINKS_GUIDE,
+  AGENT_LINKS_LEAD,
+  DATA_ATTRIBUTION,
+  aboutPoints,
+} from "./words";
 export { buildingStatsText, terrainText, TREES_ABOUT_SENTENCE } from "./words";
 
 type TerrainStatus = NonNullable<SunReportProps["terrain"]>;
@@ -20,6 +29,9 @@ interface AboutCardProps {
   stepMinutes: number | null;
   /** IANA zone of the place, shown so the clock times are unambiguous. */
   timeZone: string;
+  /** The place and day on screen: what the "for AI agents" links ask for. */
+  place: Place;
+  date: string;
 }
 
 /**
@@ -34,7 +46,11 @@ export function AboutCard({
   pinOnBuilding,
   stepMinutes,
   timeZone,
+  place,
+  date,
 }: AboutCardProps): JSX.Element {
+  // The app's own link format (the codec), so the switch always asks for exactly this view.
+  const agentQuery = settingsToSearchParams({ ...DEFAULT_SETTINGS, place, observer, date });
   const [open, setOpen] = useState(false);
   const headingId = useId();
   const regionId = useId();
@@ -85,6 +101,14 @@ export function AboutCard({
           ))}
         </ul>
       </div>
+
+      <p className="mt-2 text-xs/4 text-ink-3" data-agent-links="">
+        {AGENT_LINKS_LEAD} <SourceLink href={agentLink(agentQuery, "json")}>JSON</SourceLink>
+        {" · "}
+        <SourceLink href={agentLink(agentQuery, "markdown")}>Markdown</SourceLink>
+        {" · "}
+        <SourceLink href="/llms.txt">{AGENT_LINKS_GUIDE}</SourceLink>
+      </p>
 
       {/* Attribution the data sources require: always visible, not behind the toggle. */}
       <p className="mt-2 border-t border-line pt-3 text-xs/4 text-ink-3">

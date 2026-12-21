@@ -3,6 +3,7 @@
  * markdown answer to a request without a place, and as the home page's
  * server-rendered copy for clients that do not run JavaScript.
  */
+import { AGENT_FORMATS, FORMAT_PARAM, agentLink } from "./agentAccess";
 import type { Block } from "./document";
 import { SITE_ORIGIN } from "./load";
 
@@ -13,6 +14,9 @@ export function guideBlocks(origin = SITE_ORIGIN): Block[] {
   const md = `${origin}/api/report.md?q=${q}`;
   const json = `${origin}/api/report?q=${q}`;
   const byPoint = `${origin}/api/report.md?lat=45.53822&lng=-122.62575&d=2026-06-21`;
+  const appLink = new URLSearchParams("lat=45.53822&lng=-122.62575&n=2124+NE+36th+Ave");
+  const switchValues = (format: keyof typeof AGENT_FORMATS) =>
+    AGENT_FORMATS[format].values.map((value) => `${FORMAT_PARAM}=${value}`).join(" or ");
   const link = (url: string) => ({ text: url, href: url });
   return [
     { kind: "heading", level: 1, text: "When Is Sun Home?" },
@@ -36,7 +40,12 @@ export function guideBlocks(origin = SITE_ORIGIN): Block[] {
         ["JSON, from an address: ", link(json)],
         ["From coordinates, for a given date: ", link(byPoint)],
         [
-          "From a link to this app: the same query string (lat, lng, n, d, t, m, h, dir, fov) on /api/report or /api/report.md; or ask for the app link itself with the header Accept: text/markdown.",
+          `From ANY link to this app, add ${switchValues("json")} (JSON) or ${switchValues("markdown")} (markdown): `,
+          link(agentLink(appLink, "json", origin)),
+          ". No browser and no JavaScript are needed; the switch wins over a browser's own headers.",
+        ],
+        [
+          `Or ask for the app link itself with the header Accept: ${AGENT_FORMATS.markdown.type} or ${AGENT_FORMATS.json.type}; or use the same query string on ${AGENT_FORMATS.json.path} or ${AGENT_FORMATS.markdown.path}.`,
         ],
       ],
     },

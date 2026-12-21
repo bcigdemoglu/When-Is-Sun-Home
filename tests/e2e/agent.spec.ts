@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { expect, test } from "./fixtures";
+import { isRecord } from "../../src/lib/guards";
 
 /** The parts of the JSON report this file reads; the rest is not checked here. */
 const PARTS = ["sun", "today", "sunHours", "year", "skyline", "property", "trees"] as const;
@@ -99,5 +100,56 @@ test.describe("for agents", () => {
   test("a browser opening the page gets the app alone", async ({ page }) => {
     await page.goto(`/?${HOUSE}`);
     await expect(page.locator("#reading-copy")).toHaveCount(0);
+  });
+
+  test("?format=json on the app's own link is the report, whatever headers come with it", async ({
+    request,
+  }) => {
+    const BROWSER = {
+      "user-agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "sec-fetch-mode": "navigate",
+      "sec-fetch-dest": "document",
+    };
+    const viaSwitch = await request.get(`/?${HOUSE}&format=json`, { headers: BROWSER });
+    expect(viaSwitch.headers()["content-type"]).toContain("application/json");
+    expect(viaSwitch.headers()["cache-control"]).toBe("private, no-store");
+    const viaAccept = await request.get(`/?${HOUSE}`, { headers: { accept: "application/json" } });
+    expect(viaAccept.headers()["content-type"]).toContain("application/json");
+    const viaApi = await request.get(`/api/report?${HOUSE}`);
+    // One report, three ways in: identical but for the moment it was made.
+    const body = async (response: typeof viaApi) => {
+      const parsed: unknown = await response.json();
+      if (!isRecord(parsed)) throw new Error("Expected a JSON object");
+      const { generatedAt: _generatedAt, ...rest } = parsed;
+      return rest;
+    };
+    const api = await body(viaApi);
+    expect(await body(viaSwitch)).toEqual(api);
+    expect(await body(viaAccept)).toEqual(api);
+
+    const markdown = await request.get(`/?${HOUSE}&format=md`, { headers: BROWSER });
+    expect(markdown.headers()["content-type"]).toContain("text/markdown");
+    expect(await markdown.text()).toContain("# 2124 NE 36th Ave: when is the sun home?");
+  });
+
+  test("a browser's own page request never gets JSON, and every page says where the report is", async ({
+    request,
+  }) => {
+    const html = await request.get(`/?${HOUSE}`, {
+      headers: { accept: "text/html,application/json;q=0.9", "sec-fetch-mode": "navigate" },
+    });
+    expect(html.headers()["content-type"]).toContain("text/html");
+    const text = await html.text();
+    expect(text).toContain("For AI agents");
+    expect(text).toContain("format=json");
+    expect(text).toContain("/llms.txt");
+  });
+
+  test("the report in the app links to its machine-readable twins", async ({ app, page }) => {
+    await app.openPlace(HOUSE);
+    const links = page.locator("[data-agent-links] a");
+    await expect(links.first()).toHaveAttribute("href", /format=json/);
+    await expect(links.nth(1)).toHaveAttribute("href", /format=md/);
   });
 });

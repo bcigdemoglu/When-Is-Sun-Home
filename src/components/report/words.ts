@@ -299,3 +299,7 @@ export const DATA_ATTRIBUTION: readonly (string | { text: string; href: string }
   { text: "OpenFreeMap", href: "https://openfreemap.org/" },
   "; terrain from Mapzen/AWS Terrain Tiles.",
 ];
+
+/** The report's own pointer to its machine-readable twins (agents read pages too). */
+export const AGENT_LINKS_LEAD = "For AI agents, this report without the app:";
+export const AGENT_LINKS_GUIDE = "how to fetch";

@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import { createFakeUpstream } from "../../../tests/upstream/fakeUpstream";
 import { escapeMarkdown, toMarkdown } from "./document";
-import { cacheControl, handleReportRequest, overLimit, secondsToLocalMidnight } from "./http";
+import {
+  cacheControl,
+  handleReportRequest,
+  overLimit,
+  rateLimitPerMinute,
+  secondsToLocalMidnight,
+} from "./http";
 import { isBrowserNavigation } from "./page";
 import { ask, FAILED, NONE, runPlan, WAIT, type Plan } from "./plan";
 import { isProblem, readParts, reportRequestFromParams } from "./request";
@@ -138,6 +144,13 @@ describe("the HTTP rules", () => {
     expect(secondsToLocalMidnight("America/Los_Angeles", new Date("2026-12-19T07:59:30Z"))).toBe(
       60,
     );
+  });
+
+  it("raises the limit only for the local test server, never on Vercel", () => {
+    expect(rateLimitPerMinute({})).toBe(20);
+    expect(rateLimitPerMinute({ REPORT_RATE_LIMIT: "1000" })).toBe(1000);
+    expect(rateLimitPerMinute({ REPORT_RATE_LIMIT: "1000", VERCEL: "1" })).toBe(20);
+    expect(rateLimitPerMinute({ REPORT_RATE_LIMIT: "lots" })).toBe(20);
   });
 
   it("limits reports per client per minute", () => {
