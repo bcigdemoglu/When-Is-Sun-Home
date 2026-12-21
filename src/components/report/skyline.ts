@@ -380,6 +380,8 @@ export function outsideViewSpans(
 
 export interface SectorSummary {
   label: string;
+  /** The compass point's bearing, degrees clockwise from north. */
+  centreDeg: number;
   /** Highest obstruction within ±22.5° of the compass point (0 = open). */
   maxElevationDeg: number;
   distanceM: number;
@@ -399,9 +401,10 @@ export function sectorSummary(horizon: HorizonProfile): SectorSummary[] {
       if (elevation > 0 && (best < 0 || elevation > at(elevationDeg, best))) best = bin;
     }
     return best < 0
-      ? { label, maxElevationDeg: 0, distanceM: 0, kind: null }
+      ? { label, centreDeg: centre, maxElevationDeg: 0, distanceM: 0, kind: null }
       : {
           label,
+          centreDeg: centre,
           maxElevationDeg: at(elevationDeg, best),
           distanceM: at(blockerDistanceM, best),
           kind: obstructionKind(at(blockerIndex, best)),

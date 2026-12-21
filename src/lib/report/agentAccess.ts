@@ -13,6 +13,21 @@
 /** The query parameter, on any link to the app: `/?lat=…&lng=…&format=json`. */
 export const FORMAT_PARAM = "format";
 
+/** The JSON Schema of every answer, made from `ReportResponse` at build time (`scripts/report-schema.ts`). */
+export const SCHEMA_PATH = "/schema/report.json";
+
+/** Its headers: readable from any site (agents in a browser follow `schemaUrl`), typed as a schema. */
+export function schemaHeaders(): { source: string; headers: { key: string; value: string }[] } {
+  return {
+    source: SCHEMA_PATH,
+    headers: [
+      { key: "Access-Control-Allow-Origin", value: "*" },
+      { key: "Content-Type", value: "application/schema+json" },
+      { key: "Cache-Control", value: "public, max-age=3600" },
+    ],
+  };
+}
+
 export const AGENT_FORMATS = {
   json: { values: ["json"], path: "/api/report", type: "application/json" },
   markdown: { values: ["md", "markdown"], path: "/api/report.md", type: "text/markdown" },

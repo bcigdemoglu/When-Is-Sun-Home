@@ -22,6 +22,8 @@ tests/*.png
 
 # production
 /build
+# made by `pnpm report-schema` (part of build and dev)
+/public/schema/
 
 # misc
 .DS_Store

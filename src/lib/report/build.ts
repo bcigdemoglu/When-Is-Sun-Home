@@ -8,7 +8,7 @@
  * Times are 24-hour wall-clock times at the place ("HH:MM"), with the zone
  * and its UTC offset on the report's date stated once, in `place`.
  */
-import { formatClock, formatDate, MONTHS_LONG } from "@/components/report/format";
+import { compassPoint, formatClock, formatDate, MONTHS_LONG } from "@/components/report/format";
 import { monthDetails, stateRuns, summarizeSeasons } from "@/components/report/summary";
 import { buildVerdict } from "@/components/report/verdict";
 import { describeInstant } from "@/components/report/states";
@@ -30,13 +30,31 @@ import {
 } from "@/components/report/words";
 import { summarizeYear } from "@/lib/analysis";
 import { buildingStats } from "@/lib/buildings/stats";
-import { SunState, type BuildingCollection, type PlaceSummary } from "@/lib/types";
+import {
+  SunState,
+  type BuildingCollection,
+  type PlaceSummary,
+  type SunStateCode,
+} from "@/lib/types";
 
 import type { SunInputs } from "./inputs";
 import type { ReportPart, ReportRequest } from "./request";
 import { YEAR_GRID_STEP_MINUTES, type SpotAnalysis } from "./sun";
 
-export const REPORT_SCHEMA = "when-is-sun-home.report/1";
+/** The version of every answer's shape (`/schema/report.json` describes it). */
+export const REPORT_SCHEMA = "when-is-sun-home.report/2";
+
+/**
+ * A day at the place, "YYYY-MM-DD".
+ * @pattern ^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$
+ */
+export type LocalDate = string;
+
+/**
+ * A 24-hour clock time at the place, "HH:MM" ("24:00" is the end of the day).
+ * @pattern ^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$
+ */
+export type LocalTime = string;
 
 /** A part of the report: here, not asked for, not applicable to this spot, or not available now. */
 export type Part<T> =
@@ -72,20 +90,46 @@ export interface SunPart {
   summary: PlaceSummary;
 }
 
+/**
+ * What the sun is doing at the spot: night (below the horizon), sun (direct
+ * sun), shaded (up, behind a building or hill), out_of_view (up, outside a
+ * window's view).
+ */
+export type DayStateCode = "night" | "sun" | "shaded" | "out_of_view";
+
+const DAY_STATE_CODE = {
+  [SunState.Night]: "night",
+  [SunState.Sun]: "sun",
+  [SunState.Blocked]: "shaded",
+  [SunState.OutOfView]: "out_of_view",
+} as const satisfies Record<SunStateCode, DayStateCode>;
+
 export interface TodayPart {
-  date: string;
+  date: LocalDate;
   /** "Fri, Dec 18" */
   title: string;
   sunMinutes: number;
   daylightMinutes: number;
-  sunrise: string | null;
-  sunset: string | null;
-  solarNoon: string | null;
-  sunWindows: { start: string; end: string; minutes: number }[];
+  /** Null when the sun does not rise or set that day (polar day or night). */
+  sunrise: LocalTime | null;
+  sunset: LocalTime | null;
+  solarNoon: LocalTime | null;
+  /** The periods of direct sun, in order. */
+  sunWindows: { start: LocalTime; end: LocalTime; minutes: number }[];
   /** One row per state the day goes through, with its clock ranges. */
-  timetable: { state: string; ranges: string; minutes: number }[];
+  timetable: {
+    /** Stable code of the state. */
+    code: DayStateCode;
+    /** The app's label for the state. */
+    state: string;
+    /** The clock ranges as the app prints them (long lists end in "+N more"; `periods` has all). */
+    ranges: string;
+    minutes: number;
+    /** Every period of the day in this state, in order. */
+    periods: { start: LocalTime; end: LocalTime; minutes: number }[];
+  }[];
   /** Only when the link names a time (`t`). */
-  atTime: { time: string; state: string } | null;
+  atTime: { time: LocalTime; code: DayStateCode; state: string } | null;
 }
 
 export interface SunHoursPart {
@@ -94,8 +138,9 @@ export interface SunHoursPart {
     avgSunHours: number;
     avgDaylightHours: number;
     sunSharePercent: number;
-    typicalFirstSun: string | null;
-    typicalLastSun: string | null;
+    /** Typical first and last direct sun of a day in the month; null when it has none. */
+    typicalFirstSun: LocalTime | null;
+    typicalLastSun: LocalTime | null;
     /** The card's line for the month. */
     text: string;
   }[];
@@ -109,27 +154,50 @@ export interface YearPart {
   /** Per month: of the time in each of those hours, the share in direct sun, percent. */
   /** null: no daylight at that hour in that month. */
   hourlySunPercent: { month: string; byHour: (number | null)[] }[];
-  bestDay: { date: string; sunHours: number };
-  leastDay: { date: string; sunHours: number };
+  bestDay: { date: LocalDate; sunHours: number };
+  leastDay: { date: LocalDate; sunHours: number };
   /** Days the clocks change at the place: +60 forward, -60 back (minutes). */
-  clockChanges: { date: string; changeMinutes: number }[];
+  clockChanges: { date: LocalDate; changeMinutes: number }[];
   /** Direct sun per day, minutes, 1 January first: only with `days=1`. */
   dailySunMinutes?: number[];
 }
 
 export interface SkylinePart {
   summary: string;
+  /** One sentence naming `inSunPath`. */
   takeaway: string;
-  /** The highest obstruction toward each of the eight compass points. */
+  /**
+   * The tallest obstruction where the sun actually passes (on the solstices
+   * and an equinox, within the view): what `takeaway` names. It can be lower
+   * than a sector's maximum in `directions`, which counts every bearing of
+   * the sector, the sun's or not. Null when nothing rises there.
+   */
+  inSunPath: {
+    /** Compass bearing, degrees clockwise from north. */
+    azimuthDeg: number;
+    /** Sixteen-point compass label of `azimuthDeg`. */
+    direction: string;
+    elevationDeg: number;
+    distanceM: number;
+    kind: "building" | "terrain";
+  } | null;
+  /** The highest obstruction toward each of the eight compass points (each 45° wide), N first. */
   directions: {
     direction: string;
+    /** The sector's centre, degrees clockwise from north. */
+    azimuthDeg: number;
+    /** Degrees above the horizon; 0 when nothing rises in the sector. */
     maxElevationDeg: number;
+    /** Metres to it; 0 when nothing rises in the sector. */
     distanceM: number;
+    /** Null when nothing rises in the sector. */
     kind: "building" | "terrain" | null;
   }[];
 }
 
 export interface AboutPart {
+  /** Always "ok": this part is always there. */
+  status: "ok";
   intro: string;
   points: string[];
   attribution: readonly (string | { text: string; href: string })[];
@@ -265,15 +333,24 @@ export function todayPart(request: ReportRequest, analysis: SpotAnalysis): Part<
       minutes: Math.round(window.endMinute - window.startMinute),
     })),
     timetable: dayLegendRows(runs, request.observer, false, analysis.hasTerrain).map((row) => ({
+      code: DAY_STATE_CODE[row.state],
       state: row.label,
       ranges: row.ranges,
       minutes: Math.round(row.minutes),
+      periods: runs
+        .filter((run) => run.state === row.state)
+        .map((run) => ({
+          start: formatClock(run.startMinute, false),
+          end: formatClock(run.endMinute, false),
+          minutes: Math.round(run.endMinute - run.startMinute),
+        })),
     })),
     atTime:
       request.minuteOfDay === null
         ? null
         : {
             time: formatClock(request.minuteOfDay, false),
+            code: DAY_STATE_CODE[analysis.instant.state],
             state: describeInstant(analysis.instant, request.observer),
           },
   };
@@ -356,9 +433,20 @@ export function skylinePart(request: ReportRequest, analysis: SpotAnalysis): Par
     status: "ok",
     summary: skylineSummary(horizon, true).replace(" A table of all directions follows.", ""),
     takeaway: skylineTakeaway(horizon, tallest, tallest === null),
+    inSunPath:
+      tallest === null
+        ? null
+        : {
+            azimuthDeg: round1(tallest.azimuthDeg),
+            direction: compassPoint(tallest.azimuthDeg, 16),
+            elevationDeg: round1(tallest.elevationDeg),
+            distanceM: Math.round(tallest.distanceM),
+            kind: tallest.kind === "terrain" ? "terrain" : "building",
+          },
     directions: horizon
       ? sectorSummary(horizon).map((sector) => ({
           direction: sector.label,
+          azimuthDeg: sector.centreDeg,
           maxElevationDeg: round1(sector.maxElevationDeg),
           distanceM: Math.round(sector.distanceM),
           kind: sector.kind === null ? null : sector.kind === "terrain" ? "terrain" : "building",
@@ -390,6 +478,7 @@ export function aboutPart(
 ): AboutPart {
   const stats = statsOf(inputs.buildings);
   return {
+    status: "ok",
     intro: ABOUT_INTRO,
     points: aboutPoints({
       buildings: { status: inputs.buildingsStatus, stats },

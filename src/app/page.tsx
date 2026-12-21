@@ -38,10 +38,10 @@ export async function generateMetadata({ searchParams }: HomeProps): Promise<Met
       title: { absolute: share.title },
       description: share.description,
       // One spot can be linked with endless parameter variations; none of
-      // them should compete with the home page in search results.
+      // them should compete with the home page in search results. No
+      // canonical: a place is not a copy of the home page.
       robots: { index: false, follow: true },
       alternates: {
-        canonical: "/",
         ...(query !== null && query !== ""
           ? {
               types: {

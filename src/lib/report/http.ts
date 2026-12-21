@@ -8,21 +8,38 @@
  * in these answers.
  */
 import { nowInZone } from "@/lib/analysis";
+import { SETTINGS_LIMITS } from "@/state/schema";
 
 import { switchedTo } from "./agentAccess";
-import { reportDocument, toMarkdown, type Block, type Lookup } from "./document";
-import { guideBlocks } from "./guide";
-import { loadPlaceReport, SITE_ORIGIN, type PlaceReport } from "./load";
+import { REPORT_SCHEMA } from "./build";
+import { lookupNote, reportDocument, toMarkdown, type Block, type Lookup } from "./document";
+import { guideBlocks, guideHowTo } from "./guide";
+import { loadPlaceReport, SCHEMA_PATH, SITE_ORIGIN, type PlaceReport } from "./load";
 import { GEOCODER_ATTRIBUTION, resolvePlaceQuery, type Resolution } from "./resolve";
-import { isProblem, reportRequestFromParams, REPORT_PARTS, type ReportRequest } from "./request";
+import {
+  isProblem,
+  reportRequestFromParams,
+  REPORT_PARTS,
+  type ReportRequest,
+  settingsProblem,
+  type RequestProblem,
+} from "./request";
+import {
+  RATE_LIMIT_PER_MINUTE,
+  SECTION_KEYS,
+  type AmbiguousAnswer,
+  type HelpAnswer,
+  type LookupFailure,
+  type ReportAnswer,
+  type RequestError,
+  type ReportResponse,
+} from "./response";
 import { serverFetch, upstreamOrigin } from "./serverFetch";
 
 export type ReportFormat = "json" | "markdown";
 
 /** Whole time an answer may take, ms (the route's `maxDuration` is 30 s). */
 export const REPORT_DEADLINE_MS = 25_000;
-/** Reports computed per client per minute, per server instance (cached answers do not count). */
-export const RATE_LIMIT_PER_MINUTE = 20;
 
 /**
  * The limit in force: `RATE_LIMIT_PER_MINUTE`, or — for the local browser
@@ -83,9 +100,37 @@ export function cacheControl(
   return CACHE_LONG;
 }
 
+/**
+ * The answer to a CORS preflight: any site may read the report (it is
+ * public data, and no credentials are involved), with the headers an agent
+ * in a browser may send.
+ */
+export function preflight(): Response {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET, HEAD, OPTIONS",
+      "access-control-allow-headers": "Accept, Content-Type, Cache-Control",
+      "access-control-max-age": "86400",
+      allow: "GET, HEAD, OPTIONS",
+    },
+  });
+}
+
+/** What every JSON answer starts with. */
+const ENVELOPE = {
+  schema: REPORT_SCHEMA,
+  schemaUrl: `${SITE_ORIGIN}${SCHEMA_PATH}`,
+  help: `${SITE_ORIGIN}/llms.txt`,
+} as const;
+
+/** The JSON Schema, for clients that follow links (RFC 8288 `describedby`). */
+const DESCRIBED_BY = `<${SITE_ORIGIN}${SCHEMA_PATH}>; rel="describedby"; type="application/schema+json"`;
+
 function respond(
   format: ReportFormat,
-  body: { json: unknown; blocks: Block[] },
+  body: { json: ReportResponse; blocks: Block[] },
   headers: Record<string, string>,
   status = 200,
 ): Response {
@@ -97,6 +142,7 @@ function respond(
       "x-robots-tag": "noindex, noarchive",
       "access-control-allow-origin": "*",
       vary: "Accept",
+      link: DESCRIBED_BY,
       // Tests check that they are talking to fixtures, not the internet.
       ...(upstreamOrigin() !== null ? { "x-upstream": "fixtures" } : {}),
       ...headers,
@@ -104,25 +150,67 @@ function respond(
   });
 }
 
+/** An answer that is not a report: its title and words, the guide under them. */
 function explain(
   format: ReportFormat,
-  title: string,
-  lines: (string | { text: string; href: string })[][],
-  extra: object,
+  json: LookupFailure | RequestError,
   cache: string,
   status = 200,
 ): Response {
   const blocks: Block[] = [
-    { kind: "heading", level: 1, text: title },
-    ...lines.map((parts) => ({ kind: "paragraph" as const, parts })),
-    ...guideBlocks().slice(2),
+    { kind: "heading", level: 1, text: json.title },
+    { kind: "paragraph", parts: [json.message] },
+    ...guideHowTo(),
   ];
   return respond(
     format,
-    { json: { status: "error", title, ...extra, help: `${SITE_ORIGIN}/llms.txt` }, blocks },
+    { json, blocks },
     { "cache-control": cache, ...(status === 429 ? { "retry-after": "60" } : {}) },
     status,
   );
+}
+
+/** The words for each problem with a request. */
+export function requestError(problem: RequestProblem): RequestError {
+  const base = { ...ENVELOPE, status: "error" as const, problem: problem.problem };
+  switch (problem.problem) {
+    case "no_place":
+      return {
+        ...base,
+        title: "No place in this link",
+        message:
+          "Give lat and lng (decimal degrees), or q (an address, coordinates or a listing link).",
+      };
+    case "bad_place":
+      return {
+        ...base,
+        title: "Not a place",
+        message:
+          "lat must be a decimal number from -90 to 90 and lng one from -180 to 180 (degrees), both given.",
+      };
+    case "bad_date":
+      return {
+        ...base,
+        title: "Not a date",
+        message: `d must be a day of the calendar from ${SETTINGS_LIMITS.year.min} to ${SETTINGS_LIMITS.year.max}, as YYYY-MM-DD; “${problem.given}” is not one. Leave d out for today at the place.`,
+        given: problem.given,
+      };
+    case "bad_time":
+      return {
+        ...base,
+        title: "Not a time",
+        message: `t must be a time of day as HHMM, 0000 to 2359; “${problem.given}” is not one. Leave t out for no particular time.`,
+        given: problem.given,
+      };
+    case "bad_sections":
+      return {
+        ...base,
+        title: "Unknown sections",
+        message: `Not a section: ${problem.unknown.join(", ")}. The sections are: ${REPORT_PARTS.join(", ")} (or their keys in the JSON, such as sunHours).`,
+        unknown: problem.unknown,
+        validSections: REPORT_PARTS,
+      };
+  }
 }
 
 const pathOf = (format: ReportFormat) => (format === "json" ? "/api/report" : "/api/report.md");
@@ -173,7 +261,14 @@ export async function handleReportRequest(
     return respond(
       format,
       {
-        json: { status: "help", guide: `${SITE_ORIGIN}/llms.txt`, parts: REPORT_PARTS },
+        json: {
+          ...ENVELOPE,
+          status: "help",
+          message:
+            "Give lat and lng, or q (an address, coordinates or a listing link), for a report. The guide has the rest.",
+          sections: REPORT_PARTS,
+          sectionKeys: SECTION_KEYS,
+        } satisfies HelpAnswer,
         blocks: guideBlocks(),
       },
       { "cache-control": CACHE_LONG },
@@ -183,13 +278,15 @@ export async function handleReportRequest(
   if (overLimit(clientOf(request), now.getTime())) {
     return explain(
       format,
-      "Too many reports at once",
-      [
-        [
+      {
+        ...ENVELOPE,
+        status: "error",
+        problem: "rate_limited",
+        title: "Too many reports at once",
+        message:
           "Too many reports were asked for from here in the last minute. Wait a minute and ask again.",
-        ],
-      ],
-      { retryAfterS: 60 },
+        retryAfterS: 60,
+      },
       NO_STORE,
       429,
     );
@@ -197,6 +294,9 @@ export async function handleReportRequest(
 
   let lookup: Lookup | undefined;
   if (!params.has("lat") && q !== null) {
+    // What the link gets wrong besides its place is said before any lookup.
+    const early = settingsProblem(params, now);
+    if (early) return explain(format, requestError(early), CACHE_LONG);
     const resolution = await resolvePlaceQuery(q, serverFetch, signal);
     if (resolution.kind === "candidates") {
       const links = candidateLinks(resolution, format);
@@ -204,12 +304,13 @@ export async function handleReportRequest(
         format,
         {
           json: {
+            ...ENVELOPE,
             status: "ambiguous",
+            message: resolution.reason,
             query: q,
-            reason: resolution.reason,
             candidates: links,
             attribution: GEOCODER_ATTRIBUTION,
-          },
+          } satisfies AmbiguousAnswer,
           blocks: [
             { kind: "heading", level: 1, text: `Which place is “${q}”?` },
             { kind: "paragraph", parts: [resolution.reason] },
@@ -223,11 +324,16 @@ export async function handleReportRequest(
     if (resolution.kind !== "place") {
       return explain(
         format,
-        resolution.kind === "unavailable"
-          ? "The address lookup is not answering"
-          : "No such place found",
-        [[resolution.reason]],
-        { status: resolution.kind, query: q },
+        {
+          ...ENVELOPE,
+          status: resolution.kind === "unavailable" ? "unavailable" : "not_found",
+          title:
+            resolution.kind === "unavailable"
+              ? "The address lookup is not answering"
+              : "No such place found",
+          message: resolution.reason,
+          query: q,
+        },
         CACHE_SHORT,
       );
     }
@@ -238,6 +344,7 @@ export async function handleReportRequest(
     lookup = {
       query: q,
       how: resolution.how,
+      note: null,
       attribution: resolution.how === "coordinates" ? "" : GEOCODER_ATTRIBUTION,
       others: resolution.others.map((other) => {
         const otherParams = new URLSearchParams(params);
@@ -257,36 +364,17 @@ export async function handleReportRequest(
     !isProblem(read) && lookup && lookup.how !== "coordinates" && !original.has("n")
       ? { ...read, labelSource: "lookup" as const }
       : read;
-  if (isProblem(parsed)) {
-    return parsed.problem === "no-place"
-      ? explain(
-          format,
-          "No usable place in this link",
-          [["lat and lng must be numbers in range (degrees), or q an address."]],
-          { problem: parsed.problem },
-          CACHE_LONG,
-        )
-      : explain(
-          format,
-          "Unknown sections",
-          [
-            [
-              `Not a section: ${parsed.unknown.join(", ")}. The sections are: ${REPORT_PARTS.join(", ")}.`,
-            ],
-          ],
-          { problem: parsed.problem },
-          CACHE_LONG,
-        );
-  }
+  if (isProblem(parsed)) return explain(format, requestError(parsed), CACHE_LONG);
 
   const report = await loadPlaceReport(parsed, { fetchImpl: serverFetch, now, signal });
-  const json = lookup ? { ...report, lookup } : report;
+  const found = lookup ? { ...lookup, note: lookupNote(lookup, report.place.name) } : undefined;
+  const json: ReportAnswer = found ? { ...report, lookup: found } : report;
   return respond(
     format,
-    { json, blocks: reportDocument(report, { audience: "agent" }, lookup) },
+    { json, blocks: reportDocument(report, { audience: "agent" }, found) },
     {
       "cache-control": cacheControl(report, parsed, negotiated, now),
-      link: `<${report.links.json}>; rel="alternate"; type="application/json", <${report.links.markdown}>; rel="alternate"; type="text/markdown", <${report.links.app}>; rel="alternate"; type="text/html"`,
+      link: `<${report.links.json}>; rel="alternate"; type="application/json", <${report.links.markdown}>; rel="alternate"; type="text/markdown", <${report.links.app}>; rel="alternate"; type="text/html", ${DESCRIBED_BY}`,
     },
   );
 }

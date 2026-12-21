@@ -27,6 +27,8 @@ import {
   wants,
   yearPart,
   type AboutPart,
+  type LocalDate,
+  type LocalTime,
   type DataStatus,
   type Part,
   type ReportLinks,
@@ -36,6 +38,7 @@ import {
   type TodayPart,
   type YearPart,
 } from "./build";
+import { SCHEMA_PATH } from "./agentAccess";
 import { loadSunInputs } from "./inputs";
 import { loadPropertyData } from "./propertyPlan";
 import { propertyPart, safeText, treesPart, type PropertyPart, type TreesPart } from "./records";
@@ -47,11 +50,20 @@ import { loadTreeInputs } from "./treesPlan";
 export const LABEL_MAX = 80;
 
 export const SITE_ORIGIN = "https://when-is-sun-home.vercel.app";
+export { SCHEMA_PATH };
 /** Each of the city's sections gets this long. */
 export const CITY_BUDGET_MS = 10_000;
 
 export interface PlaceReport {
+  /** The version of this shape. */
   schema: typeof REPORT_SCHEMA;
+  /** Where its JSON Schema is. */
+  schemaUrl: string;
+  /** A report: every other answer has another status (see `ReportResponse`). */
+  status: "ok";
+  /** How to ask: the guide. */
+  help: string;
+  /** When this answer was made: ISO 8601, UTC. */
   generatedAt: string;
   place: {
     lat: number;
@@ -71,11 +83,11 @@ export interface PlaceReport {
     utcOffset: string;
   };
   request: {
-    date: string;
+    date: LocalDate;
     /** True when the link named no date: `date` is today at the place. */
     dateWasImplied: boolean;
-    /** "HH:MM" when the link names a time, else null. */
-    time: string | null;
+    /** When the link names a time, else null. */
+    time: LocalTime | null;
     viewpoint: string;
     observer: { mode: "yard" | "window"; heightM: number; facingDeg: number; fovDeg: number };
     parts: string[];
@@ -181,6 +193,9 @@ export async function loadPlaceReport(
 
   return {
     schema: REPORT_SCHEMA,
+    schemaUrl: `${deps.origin ?? SITE_ORIGIN}${SCHEMA_PATH}`,
+    status: "ok",
+    help: `${deps.origin ?? SITE_ORIGIN}/llms.txt`,
     generatedAt: now.toISOString(),
     place: {
       lat: place.lat,

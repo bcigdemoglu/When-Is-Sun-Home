@@ -168,8 +168,8 @@ export function dayOfYearToIsoDate(year: number, dayOfYear: number): string {
   return `${String(year).padStart(4, "0")}-${pad2(month)}-${pad2(remaining)}`;
 }
 
-/** A plain decimal number ("12", "-3.5", ".5"); no exponents, hex or junk. */
-function parseDecimal(value: string | null): number | null {
+/** A plain decimal number as links write them ("12", "-3.5", ".5"; no exponents, hex or junk), or null. Never clamped. */
+export function parseDecimal(value: string | null): number | null {
   if (value === null || value.length > 32 || !/^-?(\d+\.?\d*|\.\d+)$/.test(value)) return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;

@@ -4,6 +4,7 @@
  * server's upstreams answer from fixtures here (`tests/upstream`), the same
  * ones the browser tests use: 2124 NE 36th Ave, Portland.
  */
+import Ajv from "ajv";
 import { z } from "zod";
 import { expect, test } from "./fixtures";
 import { isRecord } from "../../src/lib/guards";
@@ -44,6 +45,41 @@ test.describe("for agents", () => {
     expect(robots).toMatch(/User-Agent: GPTBot[\s\S]*Disallow: \/api\//);
   });
 
+  test("every JSON answer is described by the schema the site serves", async ({ request }) => {
+    const schemaResponse = await request.get("/schema/report.json");
+    expect(schemaResponse.status()).toBe(200);
+    expect(schemaResponse.headers()["access-control-allow-origin"]).toBe("*");
+    expect(schemaResponse.headers()["content-type"]).toContain("application/schema+json");
+    const validate = new Ajv({ allErrors: true, strict: false }).compile(
+      z.record(z.string(), z.unknown()).parse(await schemaResponse.json()),
+    );
+    const answers = [
+      `/api/report?${HOUSE}`,
+      `/api/report?q=${encodeURIComponent("2124 NE 36th Ave, Portland")}&d=2026-06-21`,
+      `/api/report?q=${encodeURIComponent("nowhere at all, zz")}`,
+      "/api/report",
+      "/api/report?lat=999&lng=0",
+      `/?${HOUSE}&format=json`,
+    ];
+    for (const path of answers) {
+      const response = await request.get(path);
+      expect(response.headers()["link"], path).toContain('rel="describedby"');
+      const body: unknown = await response.json();
+      validate(body);
+      expect(validate.errors ?? [], path).toEqual([]);
+    }
+  });
+
+  test("a CORS preflight is answered for any site", async ({ request }) => {
+    const response = await request.fetch("/api/report", {
+      method: "OPTIONS",
+      headers: { origin: "https://example.com", "access-control-request-method": "GET" },
+    });
+    expect(response.status()).toBe(204);
+    expect(response.headers()["access-control-allow-origin"]).toBe("*");
+    expect(response.headers()["access-control-allow-methods"]).toContain("GET");
+  });
+
   test("markdown from an address: sun, property records and trees in one answer", async ({
     request,
   }) => {
@@ -77,7 +113,7 @@ test.describe("for agents", () => {
 
   test("JSON with a status for every part", async ({ request }) => {
     const report = REPORT_SHAPE.parse(await (await request.get(`/api/report?${HOUSE}`)).json());
-    expect(report.schema).toBe("when-is-sun-home.report/1");
+    expect(report.schema).toBe("when-is-sun-home.report/2");
     expect(report.place.timeZone).toBe("America/Los_Angeles");
     for (const part of PARTS) {
       expect(report[part].status, part).toBe("ok");

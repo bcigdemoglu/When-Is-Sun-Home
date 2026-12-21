@@ -33,7 +33,7 @@ async function report(
 describe("loadPlaceReport", () => {
   it("answers every part for a Portland house, from the fixtures", async () => {
     const { report: r } = await report(HOUSE);
-    expect(r.schema).toBe("when-is-sun-home.report/1");
+    expect(r.schema).toBe("when-is-sun-home.report/2");
     expect(r.place).toMatchObject({
       timeZone: "America/Los_Angeles",
       utcOffset: "-07:00",

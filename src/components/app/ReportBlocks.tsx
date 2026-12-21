@@ -45,6 +45,12 @@ export function ReportBlocks({ blocks }: { blocks: Block[] }): JSX.Element {
                 <Parts parts={block.parts} />
               </p>
             );
+          case "quote":
+            return (
+              <blockquote key={i}>
+                <p>{block.text}</p>
+              </blockquote>
+            );
           case "list":
             return (
               <ul key={i}>

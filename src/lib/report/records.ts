@@ -173,7 +173,7 @@ export interface PropertyPart {
     | { none: string }
     | null;
   cases:
-    { cases: PermitEntry[]; descriptions: "included" | "on request" } | { none: string } | null;
+    { cases: PermitEntry[]; descriptions: "included" | "on_request" } | { none: string } | null;
   compare: Row[] | { condo: string } | null;
   systems: {
     rows: { system: string; value: string; note: string; url: string | null }[];
@@ -265,7 +265,7 @@ export function propertyPart(
         ? { none: NO_CASES_TEXT }
         : {
             cases: split.cases.map((permit) => permitEntry(permit, caseText)),
-            descriptions: caseText ? "included" : "on request",
+            descriptions: caseText ? "included" : "on_request",
           },
     compare: !record
       ? null
