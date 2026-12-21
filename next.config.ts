@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+import { agentRewrites } from "./src/lib/report/agentAccess";
+
 const securityHeaders = [
   // The app is never meant to be embedded in another site.
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
@@ -23,19 +25,10 @@ const nextConfig: NextConfig = {
     turbopackFileSystemCacheForBuild: false,
   },
   rewrites() {
-    return Promise.resolve({
-      // An agent that asks for markdown (Claude's fetcher does) gets the
-      // report itself for any link to the app: same URL, same query string.
-      // `via=accept` tells the route not to let shared caches keep it (the
-      // URL is the app's too).
-      beforeFiles: [
-        {
-          source: "/",
-          has: [{ type: "header", key: "accept", value: "(?<accept>.*text/markdown.*)" }],
-          destination: "/api/report.md?via=accept",
-        },
-      ],
-    });
+    // Any link to the app answers with the report itself when an agent asks
+    // for it (`?format=json|md`, or an `Accept` for markdown or JSON): every
+    // switch is a rewrite onto the report's own routes, listed in one place.
+    return Promise.resolve({ beforeFiles: agentRewrites() });
   },
   headers() {
     return Promise.resolve([{ source: "/:path*", headers: securityHeaders }]);

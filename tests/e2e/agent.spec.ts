@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { expect, test } from "./fixtures";
+import { isRecord } from "../../src/lib/guards";
 
 /** The parts of the JSON report this file reads; the rest is not checked here. */
 const PARTS = ["sun", "today", "sunHours", "year", "skyline", "property", "trees"] as const;
@@ -99,5 +100,69 @@ test.describe("for agents", () => {
   test("a browser opening the page gets the app alone", async ({ page }) => {
     await page.goto(`/?${HOUSE}`);
     await expect(page.locator("#reading-copy")).toHaveCount(0);
+  });
+
+  test("?format=json on the app's own link is the report, whatever headers come with it", async ({
+    request,
+  }) => {
+    const BROWSER = {
+      "user-agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "sec-fetch-mode": "navigate",
+      "sec-fetch-dest": "document",
+    };
+    const viaSwitch = await request.get(`/?${HOUSE}&format=json`, { headers: BROWSER });
+    expect(viaSwitch.headers()["content-type"]).toContain("application/json");
+    const viaAccept = await request.get(`/?${HOUSE}`, { headers: { accept: "application/json" } });
+    expect(viaAccept.headers()["content-type"]).toContain("application/json");
+    // Only the answer chosen by a header stays out of shared caches: the URL alone does not say what it holds.
+    expect(viaAccept.headers()["cache-control"]).toBe("private, no-store");
+    const viaApi = await request.get(`/api/report?${HOUSE}`);
+    // The switch is in the URL, so its answer is cached like the route's own.
+    expect(viaSwitch.headers()["cache-control"]).toBe(viaApi.headers()["cache-control"]);
+    // One report, three ways in: identical but for the moment it was made.
+    const body = async (response: typeof viaApi) => {
+      const parsed: unknown = await response.json();
+      if (!isRecord(parsed)) throw new Error("Expected a JSON object");
+      const { generatedAt: _generatedAt, ...rest } = parsed;
+      return rest;
+    };
+    const api = await body(viaApi);
+    expect(await body(viaSwitch)).toEqual(api);
+    expect(await body(viaAccept)).toEqual(api);
+
+    const markdown = await request.get(`/?${HOUSE}&format=md`, { headers: BROWSER });
+    expect(markdown.headers()["content-type"]).toContain("text/markdown");
+    expect(await markdown.text()).toContain("# 2124 NE 36th Ave: when is the sun home?");
+  });
+
+  test("a browser's own page request never gets JSON, and every page says where the report is", async ({
+    request,
+  }) => {
+    const html = await request.get(`/?${HOUSE}`, {
+      headers: { accept: "text/html,application/json;q=0.9", "sec-fetch-mode": "navigate" },
+    });
+    expect(html.headers()["content-type"]).toContain("text/html");
+    const text = await html.text();
+    expect(text).toContain("For AI agents");
+    expect(text).toContain("format=json");
+    expect(text).toContain("/llms.txt");
+  });
+
+  test("the report in the app links to its machine-readable twins, and they follow the app", async ({
+    app,
+    page,
+    timeBar,
+  }) => {
+    await app.openPlace(`${HOUSE}&t=0900`);
+    const links = page.locator("[data-agent-links] a");
+    const note = page.locator("[data-agent-note] a");
+    await expect(links.first()).toHaveAttribute("href", /t=0900.*format=json/);
+    await expect(links.nth(1)).toHaveAttribute("href", /format=md/);
+    await expect(note.first()).toHaveAttribute("href", /t=0900.*format=json/);
+
+    await timeBar.slider.fill("840");
+    await expect(links.first()).toHaveAttribute("href", /t=1400.*format=json/);
+    await expect(note.first()).toHaveAttribute("href", /^http.*t=1400.*format=json/);
   });
 });

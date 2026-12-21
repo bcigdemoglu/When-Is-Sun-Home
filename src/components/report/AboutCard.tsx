@@ -1,11 +1,19 @@
 import { useId, useState, type JSX, type ReactNode } from "react";
 
+import { agentLink } from "@/lib/report/agentAccess";
 import type { Observer } from "@/lib/types";
 
 import { Glyph, SectionTitle } from "./parts";
 import { REPORT_SECTION_IDS } from "./sections";
 import type { BuildingDataStatus, SunReportProps } from "./types";
-import { ABOUT_INTRO, DATA_ATTRIBUTION, aboutPoints } from "./words";
+import { useReportQuery } from "./useReportQuery";
+import {
+  ABOUT_INTRO,
+  AGENT_LINKS_GUIDE,
+  AGENT_LINKS_LEAD,
+  DATA_ATTRIBUTION,
+  aboutPoints,
+} from "./words";
 export { buildingStatsText, terrainText, TREES_ABOUT_SENTENCE } from "./words";
 
 type TerrainStatus = NonNullable<SunReportProps["terrain"]>;
@@ -35,6 +43,8 @@ export function AboutCard({
   stepMinutes,
   timeZone,
 }: AboutCardProps): JSX.Element {
+  // Everything on screen that changes the report, from the same rule as the server's.
+  const agentQuery = new URLSearchParams(useReportQuery());
   const [open, setOpen] = useState(false);
   const headingId = useId();
   const regionId = useId();
@@ -85,6 +95,14 @@ export function AboutCard({
           ))}
         </ul>
       </div>
+
+      <p className="mt-2 text-xs/4 text-ink-3" data-agent-links="">
+        {AGENT_LINKS_LEAD} <SourceLink href={agentLink(agentQuery, "json")}>JSON</SourceLink>
+        {" · "}
+        <SourceLink href={agentLink(agentQuery, "markdown")}>Markdown</SourceLink>
+        {" · "}
+        <SourceLink href="/llms.txt">{AGENT_LINKS_GUIDE}</SourceLink>
+      </p>
 
       {/* Attribution the data sources require: always visible, not behind the toggle. */}
       <p className="mt-2 border-t border-line pt-3 text-xs/4 text-ink-3">

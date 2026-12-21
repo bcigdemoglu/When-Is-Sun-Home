@@ -10,8 +10,39 @@
  */
 import { nowInZone, timeZoneAt } from "@/lib/analysis";
 import type { Observer, Place } from "@/lib/types";
-import { DEFAULT_SETTINGS, mergeSettings } from "@/state/schema";
-import { searchParamsToSettings, settingsToSearchParams } from "@/state/urlCodec";
+import { DEFAULT_SETTINGS, mergeSettings, type Settings } from "@/state/schema";
+import { searchParamsToSettings, settingsToSearchParams, type URL_KEYS } from "@/state/urlCodec";
+
+/**
+ * Every setting a link to the app carries, and whether it changes the
+ * report ("report") or only how the app shows the map ("view"). The compiler
+ * fails this table when a new setting is added to the link format, so a new
+ * setting cannot be forgotten here; a test then checks that every "report"
+ * setting reaches the report's own links.
+ */
+export const URL_KEY_ROLE: Record<keyof typeof URL_KEYS, "report" | "view"> = {
+  lat: "report",
+  lng: "report",
+  name: "report",
+  date: "report",
+  time: "report",
+  mode: "report",
+  heightM: "report",
+  facingDeg: "report",
+  fovDeg: "report",
+  buildings3d: "view",
+  shadows: "view",
+  trees: "view",
+};
+
+/**
+ * The query that asks for the report on these settings: the app's own link
+ * format, less what only changes how the map is drawn. The server's report
+ * and the app's "for AI agents" links both come from here.
+ */
+export function reportQuery(settings: Settings): URLSearchParams {
+  return settingsToSearchParams({ ...settings, layers: DEFAULT_SETTINGS.layers });
+}
 
 /** The parts of the report, in reading order. */
 export const REPORT_PARTS = [
@@ -91,7 +122,7 @@ export function reportRequestFromParams(
   const timeZone = timeZoneAt(place.lat, place.lng);
   const today = nowInZone(timeZone, now).date;
   const date = settings.date ?? today;
-  const canonical = settingsToSearchParams({ ...settings, layers: DEFAULT_SETTINGS.layers });
+  const canonical = reportQuery(settings);
   return {
     place,
     timeZone,

@@ -7,7 +7,7 @@
  */
 import { reportDocument, type Block, type Lookup } from "./document";
 import { guideBlocks } from "./guide";
-import { loadPlaceReport } from "./load";
+import { loadPlaceReport, SITE_ORIGIN } from "./load";
 import { GEOCODER_ATTRIBUTION, resolvePlaceQuery } from "./resolve";
 import { isProblem, reportRequestFromParams } from "./request";
 import { clientOf, overLimit } from "./http";
@@ -91,4 +91,17 @@ export async function readingCopyFor(
       : read;
   const report = await loadPlaceReport(request, { fetchImpl: serverFetch, now, signal });
   return reportDocument(report, { audience: "page" }, lookup);
+}
+
+/**
+ * The origin the page was asked for (production, a preview, a local server),
+ * so the links an agent is given lead back to the same deployment. Vercel
+ * sets these headers itself, from a host the project answers for.
+ */
+export function requestOrigin(headers: Headers): string {
+  const host = headers.get("x-forwarded-host") ?? headers.get("host");
+  if (host === null || !/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return SITE_ORIGIN;
+  const local = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host);
+  const proto = headers.get("x-forwarded-proto") ?? (local ? "http" : "https");
+  return `${proto === "http" ? "http" : "https"}://${host}`;
 }

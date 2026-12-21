@@ -10,14 +10,18 @@ import type { Block, Inline } from "@/lib/report/document";
 /** The HTML heading for each level a block can have. */
 const HEADING_TAG = { 1: "h1", 2: "h2", 3: "h3" } as const;
 
-function Parts({ parts }: { parts: Inline[] }) {
+/**
+ * A run of text and links. `tabIndex={-1}` keeps the links out of the
+ * keyboard's way where they are out of sight (they stay in the page's text).
+ */
+export function Parts({ parts, tabIndex }: { parts: Inline[]; tabIndex?: number }): JSX.Element {
   return (
     <>
       {parts.map((part, i) =>
         typeof part === "string" ? (
           <span key={i}>{part}</span>
         ) : (
-          <a key={i} href={part.href}>
+          <a key={i} href={part.href} tabIndex={tabIndex}>
             {part.text}
           </a>
         ),

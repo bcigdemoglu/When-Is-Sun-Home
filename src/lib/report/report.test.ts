@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest";
 
 import { createFakeUpstream } from "../../../tests/upstream/fakeUpstream";
 import { escapeMarkdown, toMarkdown } from "./document";
-import { cacheControl, handleReportRequest, overLimit, secondsToLocalMidnight } from "./http";
+import {
+  cacheControl,
+  handleReportRequest,
+  isNegotiated,
+  overLimit,
+  rateLimitPerMinute,
+  secondsToLocalMidnight,
+} from "./http";
 import { isBrowserNavigation } from "./page";
 import { ask, FAILED, NONE, runPlan, WAIT, type Plan } from "./plan";
 import { isProblem, readParts, reportRequestFromParams } from "./request";
@@ -140,6 +147,13 @@ describe("the HTTP rules", () => {
     );
   });
 
+  it("raises the limit only for the local test server, never on Vercel", () => {
+    expect(rateLimitPerMinute({})).toBe(20);
+    expect(rateLimitPerMinute({ REPORT_RATE_LIMIT: "1000" })).toBe(1000);
+    expect(rateLimitPerMinute({ REPORT_RATE_LIMIT: "1000", VERCEL: "1" })).toBe(20);
+    expect(rateLimitPerMinute({ REPORT_RATE_LIMIT: "lots" })).toBe(20);
+  });
+
   it("limits reports per client per minute", () => {
     const at = 1_000_000;
     for (let i = 0; i < 20; i++) expect(overLimit("test-client", at)).toBe(false);
@@ -159,6 +173,23 @@ describe("the HTTP rules", () => {
     const limited = await askForReport();
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
+  });
+
+  it("keeps out of shared caches every answer the URL alone does not choose", () => {
+    const negotiated = (link: string, format: "json" | "markdown") =>
+      isNegotiated(new URL(link, "https://x.test"), format);
+    // The URL's own switch: cached like the route.
+    expect(negotiated("/?lat=1&lng=2&format=json", "json")).toBe(false);
+    expect(negotiated("/?lat=1&lng=2&format=md", "markdown")).toBe(false);
+    expect(negotiated("/?lat=1&lng=2&format=markdown", "markdown")).toBe(false);
+    expect(negotiated("/api/report?lat=1&lng=2", "json")).toBe(false);
+    // Reached by the Accept header: the same URL gives a browser the app.
+    expect(negotiated("/?lat=1&lng=2", "json")).toBe(true);
+    expect(negotiated("/?lat=1&lng=2&format=JSON", "json")).toBe(true);
+    expect(negotiated("/?lat=1&lng=2&format=foo", "markdown")).toBe(true);
+    expect(negotiated("/?lat=1&lng=2&format=json", "markdown")).toBe(true);
+    expect(negotiated("/?lat=1&lng=2&format=json&format=md", "json")).toBe(true);
+    expect(negotiated("/api/report.md?lat=1&lng=2&via=accept", "markdown")).toBe(true);
   });
 
   it("answers a request without a place with the guide, and a bad one with an explanation (200)", async () => {
