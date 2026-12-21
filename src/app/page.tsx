@@ -3,8 +3,10 @@ import { headers } from "next/headers";
 import type { JSX } from "react";
 import { App } from "@/components/app/App";
 import { ReadingCopy } from "@/components/app/ReadingCopy";
+import { AgentNote } from "@/components/app/AgentNote";
 import { ReportBlocks } from "@/components/app/ReportBlocks";
-import { agentNote, readingCopyFor } from "@/lib/report/page";
+import { FORMAT_PARAM } from "@/lib/report/agentAccess";
+import { readingCopyFor, requestOrigin } from "@/lib/report/page";
 import { isProblem, reportRequestFromParams } from "@/lib/report/request";
 import {
   OG_SIZE,
@@ -78,19 +80,20 @@ export const maxDuration = 30;
  */
 export default async function Home({ searchParams }: HomeProps): Promise<JSX.Element> {
   const params = toUrlSearchParams(await searchParams);
-  const blocks = await readingCopyFor(params, await headers());
+  const requestHeaders = await headers();
+  const blocks = await readingCopyFor(params, requestHeaders);
+  const noteQuery = new URLSearchParams(params);
+  noteQuery.delete(FORMAT_PARAM);
   return (
     <>
-      {/* For everyone, out of sight: where an agent that got the app finds the report. */}
-      <div className="sr-only">
-        <ReportBlocks blocks={[agentNote(params)]} />
-      </div>
       {blocks && (
         <ReadingCopy>
           <ReportBlocks blocks={blocks} />
         </ReadingCopy>
       )}
       <App />
+      {/* Last, so a screen reader does not start with it. */}
+      <AgentNote initialQuery={noteQuery.toString()} origin={requestOrigin(requestHeaders)} />
     </>
   );
 }

@@ -10,7 +10,7 @@
  */
 import { nowInZone, timeZoneAt } from "@/lib/analysis";
 import type { Observer, Place } from "@/lib/types";
-import { DEFAULT_SETTINGS, mergeSettings } from "@/state/schema";
+import { DEFAULT_SETTINGS, mergeSettings, type Settings } from "@/state/schema";
 import { searchParamsToSettings, settingsToSearchParams, type URL_KEYS } from "@/state/urlCodec";
 
 /**
@@ -34,6 +34,15 @@ export const URL_KEY_ROLE: Record<keyof typeof URL_KEYS, "report" | "view"> = {
   shadows: "view",
   trees: "view",
 };
+
+/**
+ * The query that asks for the report on these settings: the app's own link
+ * format, less what only changes how the map is drawn. The server's report
+ * and the app's "for AI agents" links both come from here.
+ */
+export function reportQuery(settings: Settings): URLSearchParams {
+  return settingsToSearchParams({ ...settings, layers: DEFAULT_SETTINGS.layers });
+}
 
 /** The parts of the report, in reading order. */
 export const REPORT_PARTS = [
@@ -113,7 +122,7 @@ export function reportRequestFromParams(
   const timeZone = timeZoneAt(place.lat, place.lng);
   const today = nowInZone(timeZone, now).date;
   const date = settings.date ?? today;
-  const canonical = settingsToSearchParams({ ...settings, layers: DEFAULT_SETTINGS.layers });
+  const canonical = reportQuery(settings);
   return {
     place,
     timeZone,

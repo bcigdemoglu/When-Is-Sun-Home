@@ -113,10 +113,13 @@ test.describe("for agents", () => {
     };
     const viaSwitch = await request.get(`/?${HOUSE}&format=json`, { headers: BROWSER });
     expect(viaSwitch.headers()["content-type"]).toContain("application/json");
-    expect(viaSwitch.headers()["cache-control"]).toBe("private, no-store");
     const viaAccept = await request.get(`/?${HOUSE}`, { headers: { accept: "application/json" } });
     expect(viaAccept.headers()["content-type"]).toContain("application/json");
+    // Only the answer chosen by a header stays out of shared caches: the URL alone does not say what it holds.
+    expect(viaAccept.headers()["cache-control"]).toBe("private, no-store");
     const viaApi = await request.get(`/api/report?${HOUSE}`);
+    // The switch is in the URL, so its answer is cached like the route's own.
+    expect(viaSwitch.headers()["cache-control"]).toBe(viaApi.headers()["cache-control"]);
     // One report, three ways in: identical but for the moment it was made.
     const body = async (response: typeof viaApi) => {
       const parsed: unknown = await response.json();
@@ -146,10 +149,20 @@ test.describe("for agents", () => {
     expect(text).toContain("/llms.txt");
   });
 
-  test("the report in the app links to its machine-readable twins", async ({ app, page }) => {
-    await app.openPlace(HOUSE);
+  test("the report in the app links to its machine-readable twins, and they follow the app", async ({
+    app,
+    page,
+    timeBar,
+  }) => {
+    await app.openPlace(`${HOUSE}&t=0900`);
     const links = page.locator("[data-agent-links] a");
-    await expect(links.first()).toHaveAttribute("href", /format=json/);
+    const note = page.locator("[data-agent-note] a");
+    await expect(links.first()).toHaveAttribute("href", /t=0900.*format=json/);
     await expect(links.nth(1)).toHaveAttribute("href", /format=md/);
+    await expect(note.first()).toHaveAttribute("href", /t=0900.*format=json/);
+
+    await timeBar.slider.fill("840");
+    await expect(links.first()).toHaveAttribute("href", /t=1400.*format=json/);
+    await expect(note.first()).toHaveAttribute("href", /^http.*t=1400.*format=json/);
   });
 });

@@ -17,9 +17,16 @@ import { createFakeUpstream } from "../../../tests/upstream/fakeUpstream";
 import { AGENT_FORMATS, agentLink, agentRewrites, FORMAT_PARAM } from "./agentAccess";
 import { toMarkdown } from "./document";
 import { guideBlocks } from "./guide";
-import { loadPlaceReport, reportLinks } from "./load";
-import { agentNote } from "./page";
-import { isProblem, REPORT_PARTS, reportRequestFromParams, URL_KEY_ROLE } from "./request";
+import { agentNote } from "./agentNote";
+import { loadPlaceReport, reportLinks, SITE_ORIGIN } from "./load";
+import { requestOrigin } from "./page";
+import {
+  isProblem,
+  REPORT_PARTS,
+  reportQuery,
+  reportRequestFromParams,
+  URL_KEY_ROLE,
+} from "./request";
 
 const APP = path.resolve(__dirname, "../../app");
 const NOW = new Date("2026-12-18T20:00:00Z");
@@ -66,10 +73,22 @@ describe("the guide and the page", () => {
   });
 
   it("give every page, place or not, a way to the report", () => {
-    const place = toMarkdown([agentNote(new URLSearchParams("lat=1&lng=2&format=json"))]);
+    const place = toMarkdown([
+      agentNote(new URLSearchParams("lat=1&lng=2&format=json"), SITE_ORIGIN),
+    ]);
     expect(place).toContain(`lat=1&lng=2&${FORMAT_PARAM}=json`);
     expect(place).toContain(`${FORMAT_PARAM}=md`);
-    expect(toMarkdown([agentNote(new URLSearchParams())])).toContain("/llms.txt");
+    expect(toMarkdown([agentNote(new URLSearchParams(), SITE_ORIGIN)])).toContain("/llms.txt");
+  });
+
+  it("point back to the deployment the page was asked for", () => {
+    const at = (init: Record<string, string>) => requestOrigin(new Headers(init));
+    expect(at({ "x-forwarded-host": "preview.vercel.app", "x-forwarded-proto": "https" })).toBe(
+      "https://preview.vercel.app",
+    );
+    expect(at({ host: "localhost:3100" })).toBe("http://localhost:3100");
+    expect(at({ host: "evil.example/<script>" })).toBe(SITE_ORIGIN);
+    expect(at({})).toBe(SITE_ORIGIN);
   });
 });
 
@@ -112,12 +131,19 @@ describe("the agent report keeps up with the app", () => {
       minuteOfDay: 570,
       observer: { mode: "window", heightM: 4.5, facingDeg: 200, fovDeg: 120 },
     };
-    const request = reportRequestFromParams(settingsToSearchParams(settings), NOW);
-    if (isProblem(request)) throw new Error(request.problem);
     const isUrlKey = (key: string): key is keyof typeof URL_KEYS => key in URL_KEYS;
     const reportKeys = Object.keys(URL_KEY_ROLE)
       .filter(isUrlKey)
       .filter((key) => URL_KEY_ROLE[key] === "report");
+    // A setting left at its default is not written: the fixture must set every one.
+    const written = settingsToSearchParams(settings);
+    for (const key of reportKeys) expect(written.has(URL_KEYS[key]), key).toBe(true);
+    // The query the app's own "for AI agents" links use (`useReportQuery`).
+    const appQuery = reportQuery(settings);
+    for (const key of reportKeys) expect(appQuery.has(URL_KEYS[key]), key).toBe(true);
+
+    const request = reportRequestFromParams(appQuery, NOW);
+    if (isProblem(request)) throw new Error(request.problem);
     const { app, json, markdown } = reportLinks(request.settings);
     for (const link of [app, json, markdown]) {
       const decoded = mergeSettings(

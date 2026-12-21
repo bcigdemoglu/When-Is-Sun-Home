@@ -9,6 +9,7 @@
  */
 import { nowInZone } from "@/lib/analysis";
 
+import { switchedTo } from "./agentAccess";
 import { reportDocument, toMarkdown, type Block, type Lookup } from "./document";
 import { guideBlocks } from "./guide";
 import { loadPlaceReport, SITE_ORIGIN, type PlaceReport } from "./load";
@@ -142,6 +143,18 @@ function candidateLinks(
   });
 }
 
+/**
+ * Was this answer chosen by the request's Accept header (the Accept rewrite
+ * of an app link: the URL is then the app's own, or carries the rewrite's
+ * marker)? Such an answer is never kept by shared caches, which would hand
+ * it to a browser asking for the page. One the URL's own `format=` switch
+ * chose is the URL's alone, and is cached like the routes' own.
+ */
+export function isNegotiated(url: URL, format: ReportFormat): boolean {
+  if (url.searchParams.get("via") === "accept") return true;
+  return !url.pathname.startsWith("/api/") && !switchedTo(url.searchParams, format);
+}
+
 export async function handleReportRequest(
   request: Request,
   format: ReportFormat,
@@ -149,9 +162,7 @@ export async function handleReportRequest(
   const url = new URL(request.url);
   const params = new URLSearchParams(url.search);
   const original = new URLSearchParams(url.search);
-  // Reached through the Accept rewrite of an app link (the URL is then the
-  // app's own, or carries the rewrite's marker): never kept by shared caches.
-  const negotiated = params.get("via") === "accept" || !url.pathname.startsWith("/api/");
+  const negotiated = isNegotiated(url, format);
   params.delete("via");
   const now = new Date();
   const signal = AbortSignal.timeout(REPORT_DEADLINE_MS);

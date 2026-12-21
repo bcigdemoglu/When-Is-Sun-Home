@@ -25,6 +25,16 @@ export function formatValue(format: AgentFormat): string {
   return AGENT_FORMATS[format].values[0];
 }
 
+/**
+ * Did the explicit switch send this query to `format`'s route? The same exact
+ * match as the rewrite's (one `format`, one of the accepted values, case and
+ * all): anything else reached the route by its Accept header, if at all.
+ */
+export function switchedTo(params: URLSearchParams, format: AgentFormat): boolean {
+  const given = params.getAll(FORMAT_PARAM);
+  return given.length === 1 && AGENT_FORMATS[format].values.some((value) => value === given[0]);
+}
+
 /** A link to the app, asking for the report in `format`: the app's own query, plus the switch. */
 export function agentLink(appQuery: URLSearchParams, format: AgentFormat, origin = ""): string {
   const params = new URLSearchParams(appQuery);

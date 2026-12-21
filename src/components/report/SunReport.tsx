@@ -137,8 +137,6 @@ export function SunReport({
           pinOnBuilding={pinOnBuilding}
           stepMinutes={year?.stepMinutes ?? null}
           timeZone={timeZone}
-          place={place}
-          date={date}
         />
       </div>
     </ReportContext.Provider>

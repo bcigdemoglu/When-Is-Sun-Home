@@ -6,6 +6,7 @@ import { escapeMarkdown, toMarkdown } from "./document";
 import {
   cacheControl,
   handleReportRequest,
+  isNegotiated,
   overLimit,
   rateLimitPerMinute,
   secondsToLocalMidnight,
@@ -172,6 +173,23 @@ describe("the HTTP rules", () => {
     const limited = await askForReport();
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
+  });
+
+  it("keeps out of shared caches every answer the URL alone does not choose", () => {
+    const negotiated = (link: string, format: "json" | "markdown") =>
+      isNegotiated(new URL(link, "https://x.test"), format);
+    // The URL's own switch: cached like the route.
+    expect(negotiated("/?lat=1&lng=2&format=json", "json")).toBe(false);
+    expect(negotiated("/?lat=1&lng=2&format=md", "markdown")).toBe(false);
+    expect(negotiated("/?lat=1&lng=2&format=markdown", "markdown")).toBe(false);
+    expect(negotiated("/api/report?lat=1&lng=2", "json")).toBe(false);
+    // Reached by the Accept header: the same URL gives a browser the app.
+    expect(negotiated("/?lat=1&lng=2", "json")).toBe(true);
+    expect(negotiated("/?lat=1&lng=2&format=JSON", "json")).toBe(true);
+    expect(negotiated("/?lat=1&lng=2&format=foo", "markdown")).toBe(true);
+    expect(negotiated("/?lat=1&lng=2&format=json", "markdown")).toBe(true);
+    expect(negotiated("/?lat=1&lng=2&format=json&format=md", "json")).toBe(true);
+    expect(negotiated("/api/report.md?lat=1&lng=2&via=accept", "markdown")).toBe(true);
   });
 
   it("answers a request without a place with the guide, and a bad one with an explanation (200)", async () => {

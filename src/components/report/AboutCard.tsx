@@ -1,13 +1,12 @@
 import { useId, useState, type JSX, type ReactNode } from "react";
 
 import { agentLink } from "@/lib/report/agentAccess";
-import type { Observer, Place } from "@/lib/types";
-import { DEFAULT_SETTINGS } from "@/state/schema";
-import { settingsToSearchParams } from "@/state/urlCodec";
+import type { Observer } from "@/lib/types";
 
 import { Glyph, SectionTitle } from "./parts";
 import { REPORT_SECTION_IDS } from "./sections";
 import type { BuildingDataStatus, SunReportProps } from "./types";
+import { useReportQuery } from "./useReportQuery";
 import {
   ABOUT_INTRO,
   AGENT_LINKS_GUIDE,
@@ -29,9 +28,6 @@ interface AboutCardProps {
   stepMinutes: number | null;
   /** IANA zone of the place, shown so the clock times are unambiguous. */
   timeZone: string;
-  /** The place and day on screen: what the "for AI agents" links ask for. */
-  place: Place;
-  date: string;
 }
 
 /**
@@ -46,11 +42,9 @@ export function AboutCard({
   pinOnBuilding,
   stepMinutes,
   timeZone,
-  place,
-  date,
 }: AboutCardProps): JSX.Element {
-  // The app's own link format (the codec), so the switch always asks for exactly this view.
-  const agentQuery = settingsToSearchParams({ ...DEFAULT_SETTINGS, place, observer, date });
+  // Everything on screen that changes the report, from the same rule as the server's.
+  const agentQuery = new URLSearchParams(useReportQuery());
   const [open, setOpen] = useState(false);
   const headingId = useId();
   const regionId = useId();

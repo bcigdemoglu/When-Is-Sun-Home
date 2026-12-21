@@ -5,7 +5,6 @@
  * link, the guide. A browser's navigation gets the app alone, with no work
  * done here (its first paint is not held back by a report).
  */
-import { agentLink, FORMAT_PARAM } from "./agentAccess";
 import { reportDocument, type Block, type Lookup } from "./document";
 import { guideBlocks } from "./guide";
 import { loadPlaceReport, SITE_ORIGIN } from "./load";
@@ -95,32 +94,14 @@ export async function readingCopyFor(
 }
 
 /**
- * One line every page carries, for everyone (browsers included, so it is no
- * cloaking): where an agent that got the app instead of the report finds the
- * report — this very link with the switch, and the guide. Pure and cheap: it
- * reads the query string, nothing else.
+ * The origin the page was asked for (production, a preview, a local server),
+ * so the links an agent is given lead back to the same deployment. Vercel
+ * sets these headers itself, from a host the project answers for.
  */
-export function agentNote(params: URLSearchParams, origin = SITE_ORIGIN): Block {
-  const query = new URLSearchParams(params);
-  query.delete(FORMAT_PARAM);
-  const place = query.has("lat") || query.has("q");
-  const link = (text: string, href: string) => ({ text, href });
-  return {
-    kind: "paragraph",
-    parts: [
-      "For AI agents: ",
-      ...(place
-        ? [
-            "this report without the app, as ",
-            link("JSON", agentLink(query, "json", origin)),
-            " or ",
-            link("markdown", agentLink(query, "markdown", origin)),
-            "; ",
-          ]
-        : []),
-      "how to fetch any report: ",
-      link(`${origin}/llms.txt`, `${origin}/llms.txt`),
-      ".",
-    ],
-  };
+export function requestOrigin(headers: Headers): string {
+  const host = headers.get("x-forwarded-host") ?? headers.get("host");
+  if (host === null || !/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return SITE_ORIGIN;
+  const local = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host);
+  const proto = headers.get("x-forwarded-proto") ?? (local ? "http" : "https");
+  return `${proto === "http" ? "http" : "https"}://${host}`;
 }
