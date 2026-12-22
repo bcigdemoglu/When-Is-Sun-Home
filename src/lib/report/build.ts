@@ -70,6 +70,8 @@ export interface ReportLinks {
   app: string;
   markdown: string;
   json: string;
+  /** The spot as a pin in Google Maps (the app, on a phone that has it). */
+  googleMaps: string;
 }
 
 export interface SunPart {

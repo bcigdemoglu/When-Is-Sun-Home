@@ -11,7 +11,9 @@ import { recordAddress } from "@/components/report/propertyText";
 import { buildTreeReport } from "@/components/report/treesModel";
 import { viewpointLabel } from "@/components/shared/viewpoint";
 import { nowInZone } from "@/lib/analysis";
+import { googleMapsUrl } from "@/lib/googleMaps";
 import { PORTLAND_TIME_ZONE } from "@/lib/property/portland";
+import type { LatLng } from "@/lib/types";
 import { shareText } from "@/state/urlCodec";
 
 import {
@@ -120,12 +122,17 @@ function within(ms: number, signal?: AbortSignal): AbortSignal {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-export function reportLinks(settings: URLSearchParams, origin = SITE_ORIGIN): ReportLinks {
+export function reportLinks(
+  settings: URLSearchParams,
+  spot: LatLng,
+  origin = SITE_ORIGIN,
+): ReportLinks {
   const query = settings.toString();
   return {
     app: `${origin}/?${query}`,
     markdown: `${origin}/api/report.md?${query}`,
     json: `${origin}/api/report?${query}`,
+    googleMaps: googleMapsUrl(spot),
   };
 }
 
@@ -215,7 +222,7 @@ export async function loadPlaceReport(
       parts: [...request.parts],
     },
     answer,
-    links: reportLinks(request.settings, deps.origin),
+    links: reportLinks(request.settings, place, deps.origin),
     data: dataStatus(inputs),
     sun: wants(request, "sun") ? sun : notRequested,
     today: wants(request, "today") ? todayPart(request, analysis) : notRequested,

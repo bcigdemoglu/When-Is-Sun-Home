@@ -4,6 +4,7 @@
  * server's reading copy) says. Nothing here knows about React; nothing a
  * reader sees about a house is worded anywhere else.
  */
+import { googleMapsUrl } from "@/lib/googleMaps";
 import {
   isApplication,
   isCompanyName,
@@ -13,6 +14,7 @@ import {
   isPortland,
   permitDate,
   portlandMapsPropertyUrl,
+  portlandMapsSearchUrl,
   streetInFront,
   zillowUrl,
   type Building,
@@ -27,7 +29,8 @@ import {
   type Signal,
 } from "@/lib/property/signals";
 import type { PropertyData } from "@/lib/report/propertyPlan";
-import { parseStreetAddress, titleCase } from "@/lib/trees/portland";
+import { inPortland, parseStreetAddress, titleCase } from "@/lib/trees/portland";
+import { inUnitedStates } from "@/lib/unitedStates";
 import type { Place } from "@/lib/types";
 
 import { at, hasText, isPositive } from "./guards";
@@ -130,17 +133,63 @@ export function recordOf(data: PropertyData): PropertyRecord | null {
   return data.lot.state === "ready" ? (data.lot.value?.record ?? null) : null;
 }
 
-/** Links out: the listing site's address search, and the property's PortlandMaps page. */
+/**
+ * The street line of a place whose name is an address that says it is in
+ * Portland ("2124 Northeast 36th Avenue, Portland"), else null: the box
+ * around Portland holds other cities, whose streets repeat Portland's.
+ */
+function portlandStreet(place: Place): string | null {
+  const [street, city] = (place.name ?? "").split(",").map((part) => part.trim());
+  return street !== undefined &&
+    city?.toLowerCase() === "portland" &&
+    inPortland(place) &&
+    parseStreetAddress(street) !== null
+    ? street
+    : null;
+}
+
+/** The address a listing site is asked for: the county's, else the place's own name. "" for none. */
+function listingAddress(place: Place, record: PropertyRecord | null): string {
+  // (Some lots have no address on record: the place's own name still does.)
+  if (record && recordAddress(record) !== "") return recordFullAddress(record);
+  const street = portlandStreet(place);
+  if (street !== null) return `${street}, Portland, OR`;
+  return inUnitedStates(place) && parseStreetAddress(place.name) ? (place.name ?? "") : "";
+}
+
+/**
+ * Links out: the listing site's address search, and the property's
+ * PortlandMaps page (the city's own address search until the county's record
+ * is known). Made from what is already here: nothing is asked for a link.
+ */
 export function propertyLinks(
   place: Place,
   record: PropertyRecord | null,
 ): { zillow: string | null; portlandMaps: string | null } {
+  const street = portlandStreet(place);
   return {
-    zillow: zillowUrl(
-      record ? recordFullAddress(record) : parseStreetAddress(place.name) ? (place.name ?? "") : "",
-    ),
-    portlandMaps: portlandMapsPropertyUrl(record?.propertyId ?? null),
+    zillow: zillowUrl(listingAddress(place, record)),
+    portlandMaps:
+      portlandMapsPropertyUrl(record?.propertyId ?? null) ??
+      (street === null ? null : portlandMapsSearchUrl(street)),
   };
+}
+
+export interface OutLink {
+  /** The site's name: "Google Maps". */
+  site: string;
+  href: string;
+}
+
+/** Every link out of a pin, in the order shown: the pin view and the Property section both list these. */
+export function outLinks(place: Place, record: PropertyRecord | null): OutLink[] {
+  const { zillow, portlandMaps } = propertyLinks(place, record);
+  const links: [string, string | null][] = [
+    ["Google Maps", googleMapsUrl(place)],
+    ["Zillow", zillow],
+    ["PortlandMaps", portlandMaps],
+  ];
+  return links.flatMap(([site, href]) => (href === null ? [] : [{ site, href }]));
 }
 
 /** "2124 NE 36TH AVE · Lot 1N1E25DB 1900 · R291657 · Laurelhurst, Block 7, Lot 3" */

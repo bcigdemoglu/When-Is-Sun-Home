@@ -34,6 +34,9 @@ describe("loadPlaceReport", () => {
   it("answers every part for a Portland house, from the fixtures", async () => {
     const { report: r } = await report(HOUSE);
     expect(r.schema).toBe("when-is-sun-home.report/2");
+    expect(r.links.googleMaps).toBe(
+      "https://www.google.com/maps/search/?api=1&query=45.53822%2C-122.62575",
+    );
     expect(r.place).toMatchObject({
       timeZone: "America/Los_Angeles",
       utcOffset: "-07:00",
