@@ -52,8 +52,10 @@ jobs:
       # One failure must not hide the others.
       fail-fast: false
       matrix:
-        # Every test runs exactly once: more numbers here split them further.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        # Every test runs exactly once: these numbers only split them. Sixteen,
+        # with the three jobs above, stay just under the 20 machines a free
+        # account may use at the same time.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
