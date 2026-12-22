@@ -113,9 +113,11 @@ test.describe("Viewpoint", () => {
     await expect(app.summaryFigure).toHaveText("0 m");
     await expect(app.summaryStatus).toContainText("outside this window’s view");
     await expect(page).toHaveURL(/&dir=0/);
-    // Over the year a north window gets a fraction of what a south one does.
-    const northAverage = Number.parseFloat((await app.heroFigure.textContent()) ?? "");
-    expect(northAverage).toBeLessThan(southAverage / 2);
+    // Over the year a north window gets a fraction of what a south one does. (The
+    // report follows the headline a moment later: until then it has the south's.)
+    await expect
+      .poll(async () => Number.parseFloat((await app.heroFigure.textContent()) ?? ""))
+      .toBeLessThan(southAverage / 2);
 
     // East: morning sun only — so at noon it is already out of view.
     await viewpoint.open();
