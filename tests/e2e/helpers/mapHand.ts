@@ -1,6 +1,13 @@
 import type { CDPSession, Page } from "@playwright/test";
 import { defined } from "./present";
 
+/**
+ * Moves per drag. Each one waits for the map to be redrawn, which a machine
+ * without a graphics card does about four times a second: few, so that a long
+ * way across the map does not take a test to its time limit.
+ */
+const MOVES = 3;
+
 /** Moves the map as a person would: a finger on the phone, a held mouse on the desktop. */
 export class MapHand {
   private touch: CDPSession | null = null;
@@ -25,14 +32,14 @@ export class MapHand {
     if (!this.isPhone) {
       await this.page.mouse.move(x, y);
       await this.page.mouse.down();
-      await this.page.mouse.move(x - dx, y, { steps: 6 });
+      await this.page.mouse.move(x - dx, y, { steps: MOVES });
       await this.page.mouse.up();
       return;
     }
     this.touch ??= await this.page.context().newCDPSession(this.page);
-    const at = (step: number) => [{ x: Math.round(x - (dx * step) / 6), y: Math.round(y) }];
+    const at = (step: number) => [{ x: Math.round(x - (dx * step) / MOVES), y: Math.round(y) }];
     await this.touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
-    for (let step = 1; step <= 6; step++) {
+    for (let step = 1; step <= MOVES; step++) {
       await this.touch.send("Input.dispatchTouchEvent", {
         type: "touchMove",
         touchPoints: at(step),
