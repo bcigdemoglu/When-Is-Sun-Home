@@ -69,7 +69,9 @@ jobs:
       # asks, sometimes takes two minutes: with sixteen machines, one always waits.
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm build
-      - run: pnpm test:playwright --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=100%
+      # Two tests at a time (Playwright's choice for these machines). With four,
+      # drawing the map starves the machine and a test or two runs out of time.
+      - run: pnpm test:playwright --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           CI: "true"
       - uses: actions/upload-artifact@v4
