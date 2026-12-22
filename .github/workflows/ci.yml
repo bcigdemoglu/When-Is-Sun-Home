@@ -1,18 +1,39 @@
 name: CI
 
+# Every job runs at the same time on its own machine (free: the repository is
+# public), so a pull request waits for the slowest one, not for their sum.
+#
+# On `main` only a direct push is checked: a merged pull request was tested as
+# the merge it became, and the live site is checked after every deployment
+# (`post-deploy.yml`). "Run workflow" checks any branch on demand.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  check:
-    name: Lint, typecheck, unit tests, build
+  checks:
+    name: ${{ matrix.name }}
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request ')
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Format, lint, typecheck
+            run: pnpm format:check && pnpm lint && pnpm typecheck
+          - name: Unit tests
+            run: pnpm test
+          - name: Build
+            run: pnpm build
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -21,15 +42,18 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm format:check
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
+      - run: ${{ matrix.run }}
 
   e2e:
-    name: Browser tests
+    name: Browser tests ${{ matrix.shard }}/${{ strategy.job-total }}
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request ')
     runs-on: ubuntu-latest
+    strategy:
+      # One failure must not hide the others.
+      fail-fast: false
+      matrix:
+        # Every test runs exactly once: more numbers here split them further.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -40,12 +64,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm build
-      - run: pnpm test:playwright
+      - run: pnpm test:playwright --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=100%
         env:
           CI: "true"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: playwright-report
           retention-days: 7
+
+  # One answer for the whole run, under one name that never changes with the
+  # split: green only if every job above ran and passed.
+  passed:
+    name: CI passed
+    needs: [checks, e2e]
+    if: always() && (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request '))
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.checks.result }}" = success && test "${{ needs.e2e.result }}" = success
