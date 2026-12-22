@@ -143,8 +143,8 @@ test.describe("Resilience", () => {
     mocks.terrain.hold();
     await app.open(FIXTURE_QUERY);
     // With buildings in and terrain still on its way, an answer shows (the app may
-    // hold the provisional one for a moment first).
-    await expect(app.summaryFigure).toHaveText(/^(≈ )?\d+ h \d+ m$/);
+    // hold the provisional one for a moment first: "≈" and a thin space).
+    await expect(app.summaryFigure).toHaveText(/^(≈\s)?\d+ h \d+ m$/);
     await expect(app.includedNote).toContainText(`${FIXTURE_BUILDING_COUNT} nearby buildings`, {
       timeout: 15_000,
     });
