@@ -64,7 +64,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      # Only the browser. Its system libraries are on the machine already (it
+      # comes with Chrome), and Ubuntu's package server, which `--with-deps`
+      # asks, sometimes takes two minutes: with sixteen machines, one always waits.
+      - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm build
       - run: pnpm test:playwright --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=100%
         env:
