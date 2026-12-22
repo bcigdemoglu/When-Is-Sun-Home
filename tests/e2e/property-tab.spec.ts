@@ -34,6 +34,16 @@ test.describe("Property tab", () => {
     if (isPhone) await app.moveSheetTo("full");
     const figure = (await app.summaryFigure.textContent()) ?? "";
 
+    // The pin view links out at once, for free: no request is made for a link.
+    const pinLinks = page.getByRole("navigation", { name: "Open this place elsewhere" }).first();
+    const google = pinLinks.getByRole("link", { name: "Open on Google Maps" });
+    await expect(google).toBeInViewport();
+    await expect(google).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/search/?api=1&query=45.53822%2C-122.62575",
+    );
+    await expect(google).toHaveAttribute("target", "_blank");
+    await expect(pinLinks.getByRole("link", { name: "Open on Zillow" })).toBeInViewport();
     // Lazy: nothing is asked of the city until the tab is opened.
     await page.waitForTimeout(800);
     expect(asked, "requests before the Property tab was opened").toEqual([]);

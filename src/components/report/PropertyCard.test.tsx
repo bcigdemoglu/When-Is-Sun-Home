@@ -2,8 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { PinLinks } from "./OutLinks";
 import { PropertyCard } from "./PropertyCard";
 import { FakeIntersectionObserver } from "./testing";
 
@@ -78,6 +80,72 @@ describe("PropertyCard", () => {
       expect(new URL(url).hostname).toBe("www.portlandmaps.com");
       expect(url).not.toMatch(/OWNERADDR|OWNERCITY|OWNERSTATE|OWNERZIP/);
     }
+  });
+
+  it("keeps its quiet second try while the pin view, which links from the same record, redraws", async () => {
+    const isLot = (url: string) => url.includes("/Taxlots/MapServer/0/");
+    let lotRequests = 0;
+    fetchSpy.mockImplementation((url: string) =>
+      isLot(url) && ++lotRequests === 1
+        ? // (Not a refusal: those the city's queue asks again by itself.)
+          Promise.resolve(new Response("not JSON", { status: 200 }))
+        : Promise.resolve(new Response(answerFor(url), { status: 200 })),
+    );
+    const place = { lat: 45.5382208, lng: -122.6257477, name: "2124 NE 36th Ave, Portland" };
+    const client = new QueryClient();
+    // Only the pin view redraws, as when the time slider moves.
+    const PinView = () => {
+      const [redraws, setRedraws] = useState(0);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setRedraws(redraws + 1);
+            }}
+          >
+            Redraw
+          </button>
+          <PinLinks place={place} className={`redraw-${String(redraws)}`} />
+        </>
+      );
+    };
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <PinView />
+        <PropertyCard place={place} />
+      </QueryClientProvider>,
+    );
+    const pinLink = (site: string) =>
+      container.querySelector(`[class*="redraw-"] a[aria-label="Open on ${site}"]`);
+    // Before the record: the city's own address search, and nothing asked.
+    expect(pinLink("PortlandMaps")).toHaveAttribute(
+      "href",
+      "https://www.portlandmaps.com/search/?query=2124+NE+36th+Ave",
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    await open();
+    await vi.waitFor(() => {
+      expect(lotRequests).toBe(1);
+    });
+    // Let the section's other answers settle, well within the wait before the second try.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(lotRequests).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Redraw" }));
+    await vi.waitFor(
+      () => {
+        expect(lotRequests).toBe(2);
+      },
+      { timeout: 4_000 },
+    );
+    // With the record, the pin view links to the exact page too.
+    await vi.waitFor(() => {
+      expect(pinLink("PortlandMaps")).toHaveAttribute(
+        "href",
+        "https://www.portlandmaps.com/detail/property/R291657_did/",
+      );
+    });
   });
 
   it("shows the record at the test house, with links out", async () => {

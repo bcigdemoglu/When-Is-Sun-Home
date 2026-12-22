@@ -26,6 +26,7 @@
  * over, the slow national detail is not asked for at all.
  */
 import type { LatLng } from "@/lib/types";
+import { inUnitedStates } from "@/lib/unitedStates";
 import { OWN_LAYER_PREFIX } from "./mapData";
 import { PLACE_PITCH } from "./pinMove";
 
@@ -439,41 +440,13 @@ export function needsImageryDetail(center: LatLng): boolean {
 
 // ─── Where there are photos ────────────────────────────────────────────────
 
-interface Box {
-  south: number;
-  north: number;
-  west: number;
-  east: number;
-}
-
 /**
- * Where the photos reach, as generous boxes: no place in the United States
- * may fall outside, so the boxes take in some of Canada, Mexico and the sea.
- * (The detail service was checked to answer real pictures in each of them.)
+ * Are there aerial photos of this spot? They cover the United States. (The
+ * detail service was checked to answer real pictures in each of its boxes.)
  */
-const AERIAL_PHOTO_BOXES: readonly Box[] = [
-  // The lower 48 states, in two pieces: east of Florida the coast only begins
-  // at the Carolinas (south of there lie the Bahamas).
-  { south: 24.4, north: 49.4, west: -125, east: -79.9 },
-  { south: 33, north: 49.4, west: -79.9, east: -66.9 },
-  // Alaska, to the end of the Aleutians this side of the date line.
-  { south: 51, north: 71.5, west: -180, east: -129.9 },
-  // Hawaii.
-  { south: 18.8, north: 22.4, west: -160.4, east: -154.7 },
-  // Puerto Rico and the U.S. Virgin Islands.
-  { south: 17.6, north: 18.6, west: -67.4, east: -64.5 },
-  // Guam.
-  { south: 13.2, north: 13.7, west: 144.6, east: 145 },
-];
-
-/** Are there aerial photos of this spot? */
 export function hasAerialPhotos(spot: LatLng): boolean {
-  if (!Number.isFinite(spot.lat) || !Number.isFinite(spot.lng)) return false;
   // Longitudes may come unwrapped from a map that was dragged round the world.
-  const lng = wrapLng(spot.lng);
-  return AERIAL_PHOTO_BOXES.some(
-    (box) => spot.lat >= box.south && spot.lat <= box.north && lng >= box.west && lng <= box.east,
-  );
+  return inUnitedStates({ lat: spot.lat, lng: wrapLng(spot.lng) });
 }
 
 /** What a person is told when they ask for photos where there are none. */

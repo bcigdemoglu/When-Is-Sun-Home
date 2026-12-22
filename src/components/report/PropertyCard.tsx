@@ -48,7 +48,7 @@ import {
   ownerOf,
   permitMeta,
   propertyIntro,
-  propertyLinks,
+  outLinks,
   recordLine,
   recordOf,
   saleMarkOf,
@@ -60,6 +60,7 @@ import {
   workSummary,
   type SaleMark,
 } from "./propertyView";
+import { OutLinks } from "./OutLinks";
 import { REPORT_SECTION_IDS } from "./sections";
 import { Failed, Figures, Loaded, Part, Waiting, useOpened } from "./sectionParts";
 import type { Loadable } from "./treesModel";
@@ -89,7 +90,7 @@ export function PropertyCard({ place }: PropertyCardProps): JSX.Element {
   const data = useProperty(place, opened);
   const today = useNow(PORTLAND_TIME_ZONE)?.date ?? null;
   const record = recordOf(data);
-  const { zillow, portlandMaps } = propertyLinks(place, record);
+  const links = outLinks(place, record);
   // The records are the City of Portland's own: its suburbs are not in them.
   const covered = isCovered(data);
 
@@ -102,7 +103,13 @@ export function PropertyCard({ place }: PropertyCardProps): JSX.Element {
     >
       <SectionTitle id={REPORT_SECTION_IDS.property} headingId={headingId} title="Property" />
       <p className="mt-1 text-[15px]/[22px] text-ink-2">{propertyIntro(data)}</p>
-      <OutLinks zillow={zillow} portlandMaps={portlandMaps} />
+      <OutLinks links={links} className="mt-3 flex-wrap" />
+      {links.some(({ site }) => site === "Zillow") && (
+        <p className="mt-1 text-xs/4 text-ink-3">
+          Back from a listing on Zillow, Redfin or Realtor.com? Paste its link into the search to
+          open the house here.
+        </p>
+      )}
       {data.inCity && data.city.state === "loading" && (
         <div className="mt-4">
           <Waiting />
@@ -146,42 +153,6 @@ export function PropertyCard({ place }: PropertyCardProps): JSX.Element {
         )}
       </p>
     </section>
-  );
-}
-
-// ─── Links out ─────────────────────────────────────────────────────────────
-
-function OutLinks({
-  zillow,
-  portlandMaps,
-}: {
-  zillow: string | null;
-  portlandMaps: string | null;
-}) {
-  if (!hasText(zillow) && !hasText(portlandMaps)) return null;
-  const button =
-    "inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface-2 px-4 text-sm font-medium text-ink hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent";
-  return (
-    <div className="mt-3">
-      <div className="flex flex-wrap gap-2">
-        {hasText(zillow) && (
-          <a href={zillow} target="_blank" rel="noopener noreferrer" className={button}>
-            Open on Zillow <span aria-hidden="true">↗</span>
-          </a>
-        )}
-        {hasText(portlandMaps) && (
-          <a href={portlandMaps} target="_blank" rel="noopener noreferrer" className={button}>
-            Open on PortlandMaps <span aria-hidden="true">↗</span>
-          </a>
-        )}
-      </div>
-      {hasText(zillow) && (
-        <p className="mt-1 text-xs/4 text-ink-3">
-          Back from a listing on Zillow, Redfin or Realtor.com? Paste its link into the search to
-          open the house here.
-        </p>
-      )}
-    </div>
   );
 }
 

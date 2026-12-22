@@ -20,6 +20,7 @@ import { MapPanel } from "@/components/map/MapPanel";
 import { useMapUi } from "@/components/map/mapUi";
 import { SaveButton } from "@/components/places/SaveButton";
 import { SavedPlaces } from "@/components/places/SavedPlaces";
+import { PinLinks } from "@/components/report/OutLinks";
 import { SunSummaryHeader } from "@/components/report/SummaryHeader";
 import { SunReport, type ReportSection } from "@/components/report/SunReport";
 import type { BuildingDataStatus } from "@/components/report/types";
@@ -566,19 +567,26 @@ function Workspace() {
             <div className="px-4 pb-3">
               <h1 className="sr-only">{placeLabel}</h1>
               {summaryHeader}
-              <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
-                {actions("pill")}
-                <Button
-                  variant="tonal"
-                  aria-haspopup="dialog"
-                  aria-label={`Viewpoint: ${viewpointLabel(liveObserver)}. Change`}
-                  onClick={() => {
-                    setViewpointOpen(true);
-                  }}
-                >
-                  <ViewpointIcon />
-                  {viewpointLabel(liveObserver)}
-                </Button>
+              {/*
+                Two rows that swipe as one. On a very short screen they are one
+                row: a taller header would cost the sheet its half-way stop.
+              */}
+              <div className="-mx-4 mt-3 flex flex-col gap-2 overflow-x-auto px-4 [scrollbar-width:none] [@media(max-height:650px)]:flex-row">
+                <div className="flex w-max shrink-0 gap-2">
+                  {actions("pill")}
+                  <Button
+                    variant="tonal"
+                    aria-haspopup="dialog"
+                    aria-label={`Viewpoint: ${viewpointLabel(liveObserver)}. Change`}
+                    onClick={() => {
+                      setViewpointOpen(true);
+                    }}
+                  >
+                    <ViewpointIcon />
+                    {viewpointLabel(liveObserver)}
+                  </Button>
+                </div>
+                {place && <PinLinks place={place} className="w-max shrink-0" />}
               </div>
             </div>
           ),
@@ -694,6 +702,7 @@ function Workspace() {
                       <span title={analysis.timeZone}>{zoneText}</span>
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">{actions("pill")}</div>
+                    {place && <PinLinks place={place} className="mt-2 flex-wrap" />}
                   </header>
                   {summaryHeader}
                   <ViewpointSection summary={viewpointLabel(liveObserver)}>

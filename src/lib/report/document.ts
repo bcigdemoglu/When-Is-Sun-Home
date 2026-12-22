@@ -121,6 +121,7 @@ export function reportDocument(
       ["Times", `24-hour local time, ${place.timeZone} (UTC${place.utcOffset} on ${request.date})`],
       ["Viewpoint", request.viewpoint],
       ["Open in the app", [link(links.app, links.app)]],
+      ["In Google Maps", [link(links.googleMaps, links.googleMaps)]],
       ["As JSON", [link(links.json, links.json)]],
       ...(page ? [markdownRow(links.markdown)] : []),
     ]),

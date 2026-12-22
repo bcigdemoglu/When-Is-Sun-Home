@@ -196,6 +196,14 @@ export function portlandMapsPropertyUrl(propertyId: string | null): string | nul
 }
 
 /**
+ * PortlandMaps' own search for a street address in Portland: the property's
+ * page when the address is one property, else the list of matches. For a pin
+ * whose county record has not been asked for.
+ */
+export const portlandMapsSearchUrl = (address: string): string =>
+  `${HOST}/search/?${new URLSearchParams({ query: address }).toString()}`;
+
+/**
  * A Zillow search for a street address, which opens the home's page when
  * Zillow knows it ("2124 NE 36th Ave, Portland, OR 97212" →
  * `https://www.zillow.com/homes/2124-NE-36th-Ave-Portland-OR-97212_rb/`).

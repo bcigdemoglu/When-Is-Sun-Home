@@ -144,7 +144,7 @@ describe("the agent report keeps up with the app", () => {
 
     const request = reportRequestFromParams(appQuery, NOW);
     if (isProblem(request)) throw new Error(request.problem);
-    const { app, json, markdown } = reportLinks(request.settings);
+    const { app, json, markdown } = reportLinks(request.settings, request.place);
     for (const link of [app, json, markdown]) {
       const decoded = mergeSettings(
         DEFAULT_SETTINGS,

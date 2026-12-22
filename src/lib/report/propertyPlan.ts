@@ -156,6 +156,15 @@ function ofLot<K extends keyof PropertyRecords>(
   };
 }
 
+/** Where the lot's answer is cached. */
+export const lotKey = ({ spot, wanted }: PropertyInput): (string | number)[] => [
+  "property",
+  "lot",
+  spot.lat,
+  spot.lng,
+  wanted,
+];
+
 export const PROPERTY_PLAN: Plan<PropertyInput, PropertyRecords> = [
   {
     id: "city",
@@ -166,11 +175,11 @@ export const PROPERTY_PLAN: Plan<PropertyInput, PropertyRecords> = [
   },
   {
     id: "lot",
-    decide: ({ spot, wanted }, before) =>
+    decide: (input, before) =>
       inCityLimits(before, () =>
-        ask(["property", "lot", spot.lat, spot.lng, wanted], propertyTaxlotUrl(spot), (json) => {
+        ask(lotKey(input), propertyTaxlotUrl(input.spot), (json) => {
           const records = parsePropertyRecords(json);
-          const record = chooseRecord(records, parseStreetAddress(wanted));
+          const record = chooseRecord(records, parseStreetAddress(input.wanted));
           return record ? { record, accounts: records.length } : null;
         }),
       ),

@@ -326,4 +326,27 @@ test.describe("Bottom sheet (phone)", () => {
     }
     expect(await overflowing()).toEqual([]);
   });
+
+  test("the links out of the pin never cost a short phone its half-way stop", async ({
+    app,
+    page,
+    isPhone,
+  }) => {
+    test.skip(!isPhone, "phone layout only");
+    // An iPhone SE in Safari, the shortest screen with a half-way stop, and an ordinary phone.
+    for (const size of [
+      { width: 375, height: 553 },
+      { width: 390, height: 664 },
+    ]) {
+      await page.setViewportSize(size);
+      await app.openPlace(FIXTURE_QUERY);
+      const { peek, half } = await app.sheetGeometry();
+      // (Where the top edge rests: half-way up is above the peek.)
+      expect(half, `${size.width}×${size.height}`).toBeLessThan(peek);
+      const google = app.sheet.getByRole("link", { name: "Open on Google Maps" }).first();
+      await google.scrollIntoViewIfNeeded();
+      await expect(google).toBeInViewport({ ratio: 1 });
+      await app.expectSheetAt("peek");
+    }
+  });
 });
