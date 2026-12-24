@@ -11,10 +11,9 @@
  *  - The county's taxlot record (Metro RLIS, via the city): the market
  *    values of the last three rolls, the most recent sale, the owner of
  *    record, the building's year, size and units, the lot.
- *    PRIVACY: the owner's NAME is shown (a buyer wants to know whether a
- *    company holds the house). The owner's MAILING ADDRESS (OWNERADDR,
- *    OWNERCITY, OWNERSTATE, OWNERZIP) is never requested, stored, logged or
- *    shown. Keep it that way: `PROPERTY_TAXLOT_FIELDS` is the whole list.
+ *    Everything in it is public record and may be asked for and shown,
+ *    the owner's mailing address included (where the tax bill goes says a
+ *    lot about whether the owner lives in the house).
  *  - Buildings: the city's building footprints with their facts.
  *  - Every permit and case on the lot (building and trade permits, code
  *    enforcement, tree permits, land-use reviews), back to the 1990s.
@@ -62,10 +61,7 @@ export const PAVEMENT_SERVICE = `${PUBLIC}/PBOT_Assets/MapServer/139/query`;
 /** Street segments this close to the pin are looked at for "the street in front". */
 export const STREET_RADIUS_M = 35;
 
-/**
- * The only taxlot fields the Property section asks for. PRIVACY: never add
- * the owner's mailing address (OWNERADDR, OWNERCITY, OWNERSTATE, OWNERZIP).
- */
+/** The taxlot fields the Property section uses (any public field may be added). */
 export const PROPERTY_TAXLOT_FIELDS = [
   "STATE_ID",
   "PROPERTYID",
@@ -96,6 +92,10 @@ export const PROPERTY_TAXLOT_FIELDS = [
   "OWNER1",
   "OWNER2",
   "OWNER3",
+  "OWNERADDR",
+  "OWNERCITY",
+  "OWNERSTATE",
+  "OWNERZIP",
   "A_T_SQFT",
   "FRONTAGE",
 ].join(",");
@@ -235,7 +235,10 @@ const positive = (value: unknown) => {
   const n = number(value);
   return n !== null && n > 0 ? n : null;
 };
-const attributesOf = (answer: unknown) => featuresOf(answer).map((f) => f.attributes ?? {});
+/** The rows of an ArcGIS answer; throws on an error answer. */
+export function attributesOf(answer: unknown): Record<string, unknown>[] {
+  return featuresOf(answer).map((f) => f.attributes ?? {});
+}
 
 /** Portland's time zone: the report's dates for the city's records are its wall-clock dates. */
 export const PORTLAND_TIME_ZONE = "America/Los_Angeles";
@@ -293,6 +296,15 @@ export interface LastSale {
 }
 
 /** One county tax account (a house, or one unit of a condominium). */
+/** An owner's mailing address, as the county writes it. */
+export interface MailingAddress {
+  /** "2124 NE 36TH AVE", "PO BOX 123"; "" when only a city is on file. */
+  street: string;
+  city: string;
+  state: string;
+  zip: string;
+}
+
 export interface PropertyRecord {
   /** The county map's lot id: "1N1E25DB  1900". */
   stateId: string;
@@ -316,8 +328,20 @@ export interface PropertyRecord {
   lastSale: LastSale | null;
   /** The owner(s) of record, as the county writes them. */
   owners: string[];
+  /** Where the county sends the owner's mail (the tax bill), or null when none is on file. */
+  ownerMail: MailingAddress | null;
   lotSqFt: number | null;
   frontageFt: number | null;
+}
+
+function mailingAddressOf(a: Record<string, unknown>): MailingAddress | null {
+  const mail = {
+    street: text(a["OWNERADDR"]),
+    city: text(a["OWNERCITY"]),
+    state: text(a["OWNERSTATE"]),
+    zip: text(a["OWNERZIP"]),
+  };
+  return mail.street === "" && mail.city === "" ? null : mail;
 }
 
 export function parsePropertyRecords(answer: unknown): PropertyRecord[] {
@@ -356,6 +380,7 @@ export function parsePropertyRecords(answer: unknown): PropertyRecord[] {
         values,
         lastSale: saleDate !== null ? { date: saleDate, priceUsd: positive(a["SALEPRICE"]) } : null,
         owners: [a["OWNER1"], a["OWNER2"], a["OWNER3"]].map(text).filter((name) => name !== ""),
+        ownerMail: mailingAddressOf(a),
         lotSqFt: positive(a["A_T_SQFT"]),
         frontageFt: positive(a["FRONTAGE"]),
       };

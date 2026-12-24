@@ -7,8 +7,7 @@
  * and offers to try again — no toast, no crash.
  *
  * Hosts: the City of Portland's www.portlandmaps.com (street trees, heritage
- * trees, neighborhoods, lot lines — see `lib/trees/portland.ts`, including
- * the taxlot privacy rule) and the state's DOGAMI canopy heights (see
+ * trees, neighborhoods, lot lines — see `lib/trees/portland.ts`) and the state's DOGAMI canopy heights (see
  * `components/map/treeCanopy.ts`). Nothing else, and never an Esri host.
  */
 import { useQuery } from "@tanstack/react-query";

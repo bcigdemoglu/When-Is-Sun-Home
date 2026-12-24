@@ -71,7 +71,7 @@ describe("where the city's records are", () => {
     }
   });
 
-  it("never asks the lot lines for anything but the site address and the lot area (privacy)", () => {
+  it("asks the lot lines for what the Trees section needs: the site address and the lot area", () => {
     expect(TAXLOT_FIELDS).toBe("SITEADDR,A_T_SQFT");
     for (const url of [
       taxlotUrl(HOUSE),
@@ -79,7 +79,6 @@ describe("where the city's records are", () => {
     ]) {
       const params = new URL(url).searchParams;
       expect(params.get("outFields")).toBe("SITEADDR,A_T_SQFT");
-      expect(url).not.toMatch(/OWNER|SALE/i);
     }
   });
 

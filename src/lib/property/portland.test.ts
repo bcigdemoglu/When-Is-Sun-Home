@@ -76,13 +76,12 @@ describe("where the Property section asks", () => {
     }
   });
 
-  it("never asks for the owner's mailing address", () => {
-    for (const field of ["OWNERADDR", "OWNERCITY", "OWNERSTATE", "OWNERZIP"]) {
-      expect(PROPERTY_TAXLOT_FIELDS.split(",")).not.toContain(field);
-    }
+  it("asks for the owner of record and where the county sends the owner's mail", () => {
     const asked = new URL(propertyTaxlotUrl(HOUSE)).searchParams.get("outFields");
     expect(asked).toBe(PROPERTY_TAXLOT_FIELDS);
-    expect(asked).not.toMatch(/OWNERADDR|OWNERCITY|OWNERSTATE|OWNERZIP|\*/);
+    expect(PROPERTY_TAXLOT_FIELDS.split(",")).toEqual(
+      expect.arrayContaining(["OWNER1", "OWNERADDR", "OWNERCITY", "OWNERSTATE", "OWNERZIP"]),
+    );
   });
 
   it("finds a lot's records by its state id, and nothing can break out of the quotes", () => {

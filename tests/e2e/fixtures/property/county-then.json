@@ -1,0 +1,124 @@
+{
+  "displayFieldName": "NAME",
+  "fieldAliases": {
+    "PROPID": "PROPID",
+    "NAME": "NAME",
+    "NAME2": "NAME2",
+    "ADDR1": "ADDR1",
+    "ADDR2": "ADDR2",
+    "CITY": "CITY",
+    "STATE": "STATE",
+    "ZIP": "ZIP",
+    "DEED_TYPE": "DEED_TYPE",
+    "INST_NUM": "INST_NUM",
+    "DEED_DATE": "DEED_DATE",
+    "SALE_DATE": "SALE_DATE",
+    "SALE_PRICE": "SALE_PRICE",
+    "ETLRecordUpdateDtTm": "ETLRecordUpdateDtTm"
+  },
+  "fields": [
+    {
+      "name": "PROPID",
+      "type": "esriFieldTypeString",
+      "alias": "PROPID",
+      "length": 20
+    },
+    {
+      "name": "NAME",
+      "type": "esriFieldTypeString",
+      "alias": "NAME",
+      "length": 255
+    },
+    {
+      "name": "NAME2",
+      "type": "esriFieldTypeString",
+      "alias": "NAME2",
+      "length": 255
+    },
+    {
+      "name": "ADDR1",
+      "type": "esriFieldTypeString",
+      "alias": "ADDR1",
+      "length": 255
+    },
+    {
+      "name": "ADDR2",
+      "type": "esriFieldTypeString",
+      "alias": "ADDR2",
+      "length": 255
+    },
+    {
+      "name": "CITY",
+      "type": "esriFieldTypeString",
+      "alias": "CITY",
+      "length": 30
+    },
+    {
+      "name": "STATE",
+      "type": "esriFieldTypeString",
+      "alias": "STATE",
+      "length": 20
+    },
+    {
+      "name": "ZIP",
+      "type": "esriFieldTypeString",
+      "alias": "ZIP",
+      "length": 10
+    },
+    {
+      "name": "DEED_TYPE",
+      "type": "esriFieldTypeString",
+      "alias": "DEED_TYPE",
+      "length": 20
+    },
+    {
+      "name": "INST_NUM",
+      "type": "esriFieldTypeString",
+      "alias": "INST_NUM",
+      "length": 20
+    },
+    {
+      "name": "DEED_DATE",
+      "type": "esriFieldTypeDate",
+      "alias": "DEED_DATE",
+      "length": 8
+    },
+    {
+      "name": "SALE_DATE",
+      "type": "esriFieldTypeDate",
+      "alias": "SALE_DATE",
+      "length": 8
+    },
+    {
+      "name": "SALE_PRICE",
+      "type": "esriFieldTypeDouble",
+      "alias": "SALE_PRICE"
+    },
+    {
+      "name": "ETLRecordUpdateDtTm",
+      "type": "esriFieldTypeDate",
+      "alias": "ETLRecordUpdateDtTm",
+      "length": 8
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "PROPID": "R291657",
+        "NAME": "EXAMPLE HOLDINGS LLC",
+        "NAME2": "",
+        "ADDR1": "100 EXAMPLE PLAZA STE 5",
+        "ADDR2": "",
+        "CITY": "SEATTLE",
+        "STATE": "WA",
+        "ZIP": "98101",
+        "DEED_TYPE": "WD",
+        "INST_NUM": "2015063384",
+        "DEED_DATE": 1432857600000,
+        "SALE_DATE": null,
+        "SALE_PRICE": 0,
+        "ETLRecordUpdateDtTm": 1754083704000
+      }
+    }
+  ]
+}

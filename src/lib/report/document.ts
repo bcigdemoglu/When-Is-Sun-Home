@@ -5,10 +5,10 @@
  * took it from the functions the cards use: this file adds headings, labels
  * and layout, nothing about the place.
  *
- * The page's copy (`audience: "page"`) leaves out what is only for an agent
- * that asked: the owner's name and the city's free text (they are in the
- * markdown and JSON, which are not for search engines).
+ * Both say the same about the place; the page's copy (`audience: "page"`)
+ * differs only in its links.
  */
+import type { OccupancyView } from "@/components/report/occupancyText";
 import { PROPERTY_PARTS } from "@/components/report/propertyView";
 
 import { normalizeQuery } from "./resolve";
@@ -341,13 +341,9 @@ export function reportDocument(
           facts([
             [
               "Owner of record",
-              page
-                ? ["in the ", link("markdown version", links.markdown), " (not shown on this page)"]
-                : `${glance.owner}${glance.ownerIsCompany ? " (a company or organization)" : ""}`,
+              `${glance.owner}${glance.ownerIsCompany ? " (a company or organization)" : ""}`,
             ],
-            ...(!page && filled(glance.businessRegistry)
-              ? [registryRow(glance.businessRegistry)]
-              : []),
+            ...(filled(glance.businessRegistry) ? [registryRow(glance.businessRegistry)] : []),
           ]),
         );
         if (glance.values.length > 0) {
@@ -366,6 +362,11 @@ export function reportDocument(
         blocks.push(p(glance.notes.join(" ")));
       }
     }
+    if (property.occupancy) {
+      blocks.push(h(3, PROPERTY_PARTS.occupancy.title));
+      if ("condo" in property.occupancy) blocks.push(p(property.occupancy.condo));
+      else blocks.push(...occupancyBlocks(property.occupancy));
+    }
     if (property.askAbout) {
       blocks.push(h(3, PROPERTY_PARTS.ask.title));
       blocks.push(
@@ -382,8 +383,8 @@ export function reportDocument(
       else {
         blocks.push(p(property.work.summary));
         if (property.work.sale) blocks.push(p(`Last sale: ${property.work.sale.text}.`));
-        blocks.push(list(property.work.permits.map((permit) => permitItem(permit, page))));
-        if (!page && property.work.permits.some((permit) => filled(permit.description))) {
+        blocks.push(list(property.work.permits.map((permit) => permitItem(permit))));
+        if (property.work.permits.some((permit) => filled(permit.description))) {
           blocks.push(p("Quoted descriptions are the city's own words, unverified."));
         }
         if (property.work.notes.length > 0) blocks.push(p(property.work.notes.join(" ")));
@@ -393,11 +394,11 @@ export function reportDocument(
       blocks.push(h(3, PROPERTY_PARTS.cases.title));
       if ("none" in property.cases) blocks.push(p(property.cases.none));
       else {
-        blocks.push(list(property.cases.cases.map((entry) => permitItem(entry, page))));
-        if (property.cases.descriptions === "on_request" && !page) {
+        blocks.push(list(property.cases.cases.map((entry) => permitItem(entry))));
+        if (property.cases.descriptions === "on_request") {
           blocks.push(
             p(
-              "The city's descriptions of these cases can name people, so they are left out; ",
+              "The city's descriptions of these cases were left out as asked; ",
               link("include them", withParam(links.markdown, "caseText", "1")),
               ".",
             ),
@@ -424,7 +425,7 @@ export function reportDocument(
         list(
           property.systems.rows.map((row) => [
             `${row.system}: ${row.value}`,
-            ...(row.note !== "" && !(page && filled(row.url)) ? [` (${row.note})`] : []),
+            ...(row.note !== "" ? [` (${row.note})`] : []),
             ...(filled(row.url) ? [" · ", link("record", row.url)] : []),
           ]),
         ),
@@ -524,14 +525,35 @@ function formatMinutes(minutes: number): string {
   return hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-function permitItem(permit: PermitEntry, page: boolean): Inline[] {
+function occupancyBlocks(view: OccupancyView): Block[] {
+  return [
+    p([view.headline, view.taxBill.text, view.exemption].filter(filled).join(" ")),
+    p("Who owned it, and what the records of that time say:"),
+    list(view.owners.map((owner) => [`${owner.text} ${owner.livedText}`])),
+    p(`${view.trace.text} `, link("County recorder", view.trace.url)),
+    p("The dated records:"),
+    view.noTimeline !== null
+      ? p(view.noTimeline)
+      : list(
+          view.timeline.map((entry) => [
+            `${entry.date} ${entry.label}: ${entry.text}`,
+            ...(filled(entry.url) ? [" · ", link("record", entry.url)] : []),
+          ]),
+        ),
+    ...view.notes.map((note) => p(note)),
+    p("To know for certain, ask the seller:"),
+    list(view.askSeller.map((question) => [question])),
+  ];
+}
+
+function permitItem(permit: PermitEntry): Inline[] {
   const year = filled(permit.date) ? permit.date.slice(0, 4) : "—";
   const flag = permit.flagged ? ", worth asking about" : "";
   const status = permit.status !== "" ? ` (${permit.status}${flag})` : "";
   return [
     `${year} ${permit.kind}${status}`,
     filled(permit.dates) ? ` · ${permit.dates}` : "",
-    ...(filled(permit.description) && !page ? [` · “${permit.description}”`] : []),
+    ...(filled(permit.description) ? [` · “${permit.description}”`] : []),
     ...(filled(permit.url) ? [" · ", link("record", permit.url)] : []),
   ].filter((part) => part !== "");
 }

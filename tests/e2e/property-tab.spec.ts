@@ -56,6 +56,7 @@ test.describe("Property tab", () => {
 
     await expect(report.property.getByRole("heading", { level: 3 })).toHaveText([
       "At a glance",
+      "Lived in or rented",
       "Worth asking about",
       "Work on record",
       "Complaints and code cases",
@@ -86,7 +87,7 @@ test.describe("Property tab", () => {
     await expect(ask).toContainText("No seismic retrofit on file");
     await expect(ask).toContainText("Built 1926");
 
-    // The sale, the county's values and the owner of record (never a mailing address).
+    // The sale, the county's values and the owner of record.
     const sale = part(page, "At a glance");
     await expect(sale).toContainText("no sale on file");
     await expect(sale).toContainText("$691,520");
@@ -98,6 +99,20 @@ test.describe("Property tab", () => {
       sale.getByRole("link", { name: "search its name in Oregon's business registry" }),
     ).toHaveAttribute("href", "https://sos.oregon.gov/business/Pages/find.aspx");
     await expect(sale.getByRole("table")).toContainText("2023$355,000$353,220$708,220");
+
+    // Who owned it and who lived there: the tax bill's address, the owner, what to ask.
+    const lived = part(page, "Lived in or rented");
+    await expect(lived).toContainText("The records suggest the owner does not live here.");
+    await expect(lived).toContainText("100 Example Plaza Ste 5, Seattle, WA 98101");
+    await expect(lived).toContainText("EXAMPLE HOLDINGS LLC: since May 29, 2015");
+    await expect(lived).toContainText(
+      "2025, 2026: owner likely living elsewhere (tax bill sent elsewhere).",
+    );
+    await expect(lived).toContainText(
+      "The tax bills of 3 other houses in the region go to that address too.",
+    );
+    await expect(lived).toContainText("this owner’s deed is document 2015063384");
+    await expect(lived).toContainText("To know for certain, ask the seller");
     await expect(sale).toContainText("not an appraisal or a sale estimate");
     await sale.getByLabel("Asking price, from the listing").fill("850000");
     await expect(sale).toContainText(
@@ -146,7 +161,6 @@ test.describe("Property tab", () => {
     expect(asked.every((url) => CITY_PROPERTY_URLS.some((pattern) => pattern.test(url)))).toBe(
       true,
     );
-    expect(asked.some((url) => /OWNERADDR|OWNERCITY|OWNERZIP/.test(url))).toBe(false);
     expect(asked.some((url) => /zillow|redfin|arcgis\.com|arcgisonline/.test(url))).toBe(false);
     await expect(app.summaryFigure).toHaveText(figure);
   });

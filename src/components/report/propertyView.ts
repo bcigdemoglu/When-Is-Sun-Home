@@ -28,7 +28,10 @@ import {
   systemHistory,
   type Signal,
 } from "@/lib/property/signals";
+import type { CountyRoll } from "@/lib/property/county";
+import { ownerNames } from "@/lib/property/occupancy";
 import type { PropertyData } from "@/lib/report/propertyPlan";
+import { OCCUPANCY_CAPTION, OCCUPANCY_TITLE } from "./occupancyText";
 import { inPortland, parseStreetAddress, titleCase } from "@/lib/trees/portland";
 import { inUnitedStates } from "@/lib/unitedStates";
 import type { Place } from "@/lib/types";
@@ -85,6 +88,7 @@ export const PROPERTY_PARTS = {
     title: "At a glance",
     caption: "The last sale, the county's value and the owner of record",
   },
+  occupancy: { title: OCCUPANCY_TITLE, caption: OCCUPANCY_CAPTION },
   ask: {
     title: "Worth asking about",
     caption: "What the record shows, and the question it raises",
@@ -265,12 +269,13 @@ export function glanceFigures(record: PropertyRecord): Figure[] {
   ];
 }
 
-/** The owner of record (the NAME only: the mailing address is never asked for). */
-export function ownerOf(record: PropertyRecord): { text: string; company: boolean } {
-  return {
-    text: record.owners.length > 0 ? record.owners.join(" & ") : "not on file",
-    company: record.owners.some(isCompanyName),
-  };
+/** The owner of record: whole from the county's roll when it is there (the city's copy cuts long names). */
+export function ownerOf(
+  record: PropertyRecord,
+  county: CountyRoll | null,
+): { text: string; company: boolean } {
+  const names = ownerNames(record, county);
+  return { text: names === "" ? "not on file" : names, company: isCompanyName(names) };
 }
 
 export interface ValueRow {

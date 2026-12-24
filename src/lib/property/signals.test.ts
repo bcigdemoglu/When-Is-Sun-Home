@@ -27,6 +27,7 @@ const RECORD: PropertyRecord = {
   propertyId: "R291657",
   address: { number: 2124, street: "NE 36TH AVE" },
   siteAddress: "2124 NE 36TH AVE",
+  ownerMail: null,
   city: "PORTLAND",
   zip: "97212",
   legalDescription: "",

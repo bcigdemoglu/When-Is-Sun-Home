@@ -11,6 +11,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { countyRollThenUrl, countyRollUrl } from "../src/lib/property/county";
+import { rentalPermitsUrl } from "../src/lib/property/rentals";
 import {
   buildingsUrl,
   cityLimitsUrl,
@@ -32,6 +34,23 @@ import {
 const HOUSE = { lat: 45.5382208, lng: -122.6257477 };
 const OUT = path.join(__dirname, "..", "tests", "e2e", "fixtures", "property");
 const MADE_UP_OWNER = "EXAMPLE HOLDINGS LLC";
+/** The house's property id, in the county's roll. */
+const HOUSE_ID = "R291657";
+const MADE_UP_ROLL = {
+  NAME: MADE_UP_OWNER,
+  NAME2: "",
+  ADDR1: "100 EXAMPLE PLAZA STE 5",
+  ADDR2: "",
+  CITY: "SEATTLE",
+  STATE: "WA",
+  ZIP: "98101",
+};
+const MADE_UP_MAIL = {
+  OWNERADDR: "100 EXAMPLE PLAZA STE 5",
+  OWNERCITY: "SEATTLE",
+  OWNERSTATE: "WA",
+  OWNERZIP: "98101",
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,6 +89,7 @@ async function main() {
     attributes["OWNER1"] = MADE_UP_OWNER;
     attributes["OWNER2"] = null;
     attributes["OWNER3"] = null;
+    Object.assign(attributes, MADE_UP_MAIL);
   }
   save("taxlot", taxlot);
   const stateIdValue = features[0]?.attributes["STATE_ID"];
@@ -77,6 +97,18 @@ async function main() {
     typeof stateIdValue === "string" || typeof stateIdValue === "number"
       ? String(stateIdValue)
       : "";
+  for (const [name, url] of [
+    ["county", countyRollUrl(HOUSE_ID)],
+    ["county-then", countyRollThenUrl(HOUSE_ID)],
+  ] as const) {
+    const roll = await get(url);
+    if (!isFeatureList(roll["features"])) throw new Error("The county's answer has no features");
+    for (const { attributes } of roll["features"]) Object.assign(attributes, MADE_UP_ROLL);
+    save(name, roll);
+  }
+  save("rentals", await get(rentalPermitsUrl("2124 NE 36TH AVE")));
+  // The made-up owner's other houses are made up too.
+  save("other-houses", { count: 4 });
   save("buildings", await get(buildingsUrl(stateId)));
   save("permits", await get(permitsUrl(stateId)));
   save("zoning", await get(zoningUrl(HOUSE)));

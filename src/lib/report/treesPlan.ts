@@ -6,8 +6,7 @@
  * browser (`useTreeReport`, which adds the laser canopy heights measured in
  * its worker) and the server (`loadTreeData`) alike.
  *
- * Host: www.portlandmaps.com only (see `lib/trees/portland.ts`, including
- * the taxlot privacy rule: address, area and outline only).
+ * Host: www.portlandmaps.com only (see `lib/trees/portland.ts`).
  */
 import { addressFor, blockFor, treeRegion, type TreeInputs } from "@/components/report/treesModel";
 import {
