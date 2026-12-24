@@ -18,6 +18,9 @@ const SERVICES = "https://www3.multco.us/gisagspublic/rest/services";
 export const COUNTY_ROLL_SERVICE = `${SERVICES}/DART/Taxlots_Orion_Public/MapServer/0/query`;
 export const COUNTY_ROLL_THEN_SERVICE = `${SERVICES}/EmergencyManagement/Westside_Wildfire/MapServer/6/query`;
 
+/** Deeds within a family often name $1 or $10. */
+const TOKEN_PRICE_USD = 1_000;
+
 const SHARED_FIELDS =
   "PROPID,NAME,NAME2,ADDR1,ADDR2,CITY,STATE,ZIP,DEED_TYPE,INST_NUM,DEED_DATE,SALE_DATE,SALE_PRICE,ETLRecordUpdateDtTm";
 
@@ -43,7 +46,7 @@ export interface Deed {
   /** ISO dates. */
   recorded: string | null;
   sold: string | null;
-  /** Null when the deed has no price: a trust, a family transfer, an estate… */
+  /** Null when the deed has no price, or a token one: a trust, a family transfer, an estate… */
   priceUsd: number | null;
 }
 
@@ -95,7 +98,7 @@ export function parseCountyRoll(answer: unknown): CountyRoll | null {
       instrument,
       recorded: year !== undefined && recorded?.slice(0, 4) !== year ? null : recorded,
       sold: dayOf(a["SALE_DATE"], asOf),
-      priceUsd: typeof price === "number" && price > 0 ? price : null,
+      priceUsd: typeof price === "number" && price >= TOKEN_PRICE_USD ? price : null,
     },
     exemptions: [
       ...new Set(

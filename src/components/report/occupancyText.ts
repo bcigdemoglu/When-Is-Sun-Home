@@ -16,7 +16,7 @@ import {
   type OwnerSpan,
   type Says,
 } from "@/lib/property/occupancy";
-import type { MailingAddress, PropertyRecord } from "@/lib/property/portland";
+import type { MailingAddress } from "@/lib/property/portland";
 import { titleCase } from "@/lib/trees/portland";
 import { formatDate } from "./format";
 import { cityText, formatUsd } from "./propertyText";
@@ -45,18 +45,22 @@ export function mailingAddressText(mail: MailingAddress): string {
 }
 
 /** What the tax bill's address says today. */
-function taxBillText(read: OccupancyRead, record: PropertyRecord): string {
-  const address = record.ownerMail ? mailingAddressText(record.ownerMail) : null;
+function taxBillText(read: OccupancyRead, otherHouses: number | null): string {
+  const address = read.mail ? mailingAddressText(read.mail) : null;
   if (address === null) return "The county has no mailing address on file for the owner.";
-  if (read.mail === "here") {
+  const others =
+    otherHouses === null || otherHouses === 0
+      ? ""
+      : ` The tax bill${otherHouses === 1 ? " of 1 other house in the region goes" : `s of ${String(otherHouses)} other houses in the region go`} to that address too.`;
+  if (read.goes === "here") {
     return read.company
       ? "The county sends the tax bill to the house, but the owner is a company, so that says nothing about who lives here."
       : "The county sends the owner’s tax bill to this house, which usually means the owner lives here.";
   }
-  if (read.mail === "elsewhere") {
-    return `The county sends the owner’s tax bill to another address: ${address}. That often means the house is rented, a second home or empty, but some owners get their mail elsewhere.`;
+  if (read.goes === "elsewhere") {
+    return `The county sends the owner’s tax bill to another address: ${address}. That often means the house is rented, a second home or empty, but some owners get their mail elsewhere.${others}`;
   }
-  return `The county sends the owner’s tax bill to ${address}, which does not show where the owner lives.`;
+  return `The county sends the owner’s tax bill to ${address}, which does not show where the owner lives.${others}`;
 }
 
 const exemptionText = (codes: readonly string[]): string | null =>
@@ -89,11 +93,16 @@ export function yearsBetween(from: string, to: string): string {
   return `${String(Math.floor(months / 12))} years`;
 }
 
+/** Below any house's value in Portland since 2000: a share of the house, or a price between relatives. */
+const LOW_PRICE_USD = 100_000;
+
 /** How the owner came by it: the price on the deed, or what a deed without one often is. */
 function acquiredText(span: OwnerSpan, before: OwnerSpan | undefined): string {
   if (span.acquired === "sale") {
     const price = span.deed?.priceUsd ?? null;
-    return price === null ? "" : ` Price on the deed: ${formatUsd(price)}.`;
+    if (price === null) return "";
+    const low = price < LOW_PRICE_USD && (span.from ?? "") >= "2000";
+    return ` Price on the deed: ${formatUsd(price)}${low ? ", far below market value, so probably not an ordinary sale" : ""}.`;
   }
   const kind = DEEDS[span.deed?.code ?? ""];
   const deed = ` By a deed with no price on it${kind !== undefined ? ` (${kind})` : ""}`;
@@ -110,13 +119,13 @@ function ownerText(span: OwnerSpan, before: OwnerSpan | undefined, today: string
   const { from, to } = span;
   if (to !== null && span.names === null) {
     return span.tie === "maybe_same"
-      ? `Before ${day(to)}: not known. The next deed had no price, so the same owner may go back further.`
+      ? `Before ${day(to)}: the records do not show who owned it. The deed of that day had no price, so it may have been the same owner or family.`
       : `Before ${day(to)}: earlier owners, not named in the records this report can read.`;
   }
   const who = span.names ?? "The owner";
   if (from === null) {
     return to === null
-      ? `${who}: owner now. The county has no deed date on file, which is common for a house held a long time.`
+      ? `${who}: owner now. The records do not date when they became the owner, which is common for a house held a long time.`
       : `${who}: until ${day(to)}. The county has no date for when they took it over.`;
   }
   const held = yearsBetween(from, to ?? today);
@@ -124,15 +133,15 @@ function ownerText(span: OwnerSpan, before: OwnerSpan | undefined, today: string
   return `${who}: ${time} (${held}).${acquiredText(span, before)}`;
 }
 
-/** The reading of one owner's time, for the present owner and for one before. */
-const LIVED: Record<OccupancyNow, [now: string, then: string]> = {
-  likely_owner_occupied: ["Suggests the owner lives there", "Suggests the owner lived there"],
-  likely_not_owner_occupied: [
-    "Suggests the owner does not live there",
-    "Suggests the owner did not live there",
-  ],
-  mixed: ["Points both ways", "Points both ways"],
-  unknown: ["Does not settle who lives there", "Does not settle who lived there"],
+/** What each kind of record says, in words: in the list of periods, and of the dated records. */
+const SAYS: Record<Says, string> = {
+  owner: "Owner likely living there",
+  not_owner: "Owner likely living elsewhere",
+  rented: "Likely rented",
+  part_rented: "Part of it likely rented",
+  short_term_rental: "Short-term rental",
+  occupied: "Lived in, by whom is not shown",
+  vacant: "Reported empty",
 };
 
 /** One sign, short enough for a list of them. */
@@ -143,51 +152,65 @@ function signOf({ source, says, permit }: Evidence): string {
     case "tax_exemption":
       return "tax exemption for an owner living there";
     case "rental_permit":
-      return "short-term rental permit";
+      return "city permit";
     case "city_label":
       return `city case filed as “${permit?.type ?? ""}”`;
     case "city_words":
-      return says === "rented"
-        ? "complaint that mentions renting"
-        : says === "short_term_rental"
-          ? "short-term rental complaint"
-          : says === "vacant"
-            ? "complaint that calls it empty"
-            : "homeowner named in the city’s notes";
+      return permit?.category === "enforcement" ? "a complaint" : "a permit’s notes";
   }
 }
 
-/** What is on file for the time of one owner: each kind of sign with its years. */
-function livedText(span: OwnerSpan): string {
-  if (span.evidence.length === 0) return "Nothing on file says who lived there in that time.";
-  const years = new Map<string, string[]>();
+export interface LivedPeriod {
+  /** The years with a record that says so: ["2025", "2026"]. No record, no year. */
+  years: string[];
+  says: Says;
+  /** `says` in words: "Likely rented". */
+  label: string;
+  /** What says so: ["tax bill sent to the house"]. */
+  signs: string[];
+}
+
+/** An owner's time in the years that have a record, oldest first: a year speaks for itself alone. */
+function livedPeriods(span: OwnerSpan): LivedPeriod[] {
+  const periods: LivedPeriod[] = [];
   for (const item of [...span.evidence].reverse()) {
-    const sign = signOf(item);
-    const list = years.get(sign) ?? [];
     const year = item.date.slice(0, 4);
-    if (!list.includes(year)) list.push(year);
-    years.set(sign, list);
+    const sign = signOf(item);
+    const last = periods.at(-1);
+    if (last?.says !== item.says) {
+      periods.push({ years: [year], says: item.says, label: SAYS[item.says], signs: [sign] });
+      continue;
+    }
+    if (!last.years.includes(year)) last.years.push(year);
+    if (!last.signs.includes(sign)) last.signs.push(sign);
   }
-  const signs = [...years].map(([sign, list]) => `${sign} (${list.join(", ")})`);
-  const everyoneBefore = span.names === null && span.to !== null;
-  const reading = everyoneBefore
-    ? "On file from that time"
-    : LIVED[span.lived][span.to === null ? 0 : 1];
-  return `${reading}: ${signs.join("; ")}.`;
+  return periods;
+}
+
+function livedText(span: OwnerSpan, periods: readonly LivedPeriod[], today: string): string {
+  if (periods.length === 0) return "Nothing on file says who lived there in that time.";
+  const said = periods.map(
+    ({ years, label, signs }) =>
+      `${years.join(", ")}: ${label.toLowerCase()} (${signs.join("; ")}).`,
+  );
+  const covered = new Set(periods.flatMap(({ years }) => years)).size;
+  const last = Number((span.to ?? today).slice(0, 4));
+  const whole = span.from !== null && last - Number(span.from.slice(0, 4)) + 1 <= covered;
+  return `${said.join(" ")}${whole ? "" : " No record covers the other years."}`;
 }
 
 // ─── The dated records ─────────────────────────────────────────────────────
 
-const SAYS: Record<Says, string> = {
-  owner: "Owner living there",
-  rented: "Rented",
-  short_term_rental: "Short-term rental",
-  vacant: "Empty",
-  not_owner: "Owner elsewhere",
-};
+const SHORT_STAYS =
+  "A city permit to rent out rooms for short stays. It requires someone, the owner or a tenant, to live in the house at least 270 days a year.";
 
-/** What the record behind a piece of evidence is, and what it says. */
-function evidenceText({ source, says, permit, mail }: Evidence): string {
+/** What the record behind a piece of evidence is, and what it says (`quote`: the city's own words too). */
+function evidenceText(item: Evidence, quote: boolean): string {
+  const { source, says, permit, mail, rental } = item;
+  if (rental !== null) {
+    const until = rental.until === null ? "" : `, until ${day(rental.until)}`;
+    return `${SHORT_STAYS} The city lists it as “${rental.status}”${until}.`;
+  }
   if (source === "tax_mail") {
     return says === "owner"
       ? "The county sent the owner’s tax bill to the house."
@@ -196,31 +219,36 @@ function evidenceText({ source, says, permit, mail }: Evidence): string {
   if (source === "tax_exemption" || permit === null) {
     return "The house has a tax exemption that only an owner who lives in it can have.";
   }
-  const words = cityText(permit.description);
+  const words = quote ? cityText(permit.description) : "";
   const note = words !== "" ? ` Its note: “${words}”` : "";
   switch (source) {
     case "city_label":
-      return `The city filed a nuisance case here as “${permit.type}”.${says === "owner" ? " Inspectors use that label loosely, so it is a weak sign." : ""}${note}`;
+      return `The city filed a nuisance case here as “${permit.type}”.${says === "occupied" ? " Inspectors use that label for any house someone lives in, rented or not." : ""}${note}`;
     case "rental_permit":
-      return `A city permit to rent out rooms for short stays. It requires someone, the owner or a tenant, to live in the house at least 270 days a year.${note}`;
-    case "city_words":
+      return `${SHORT_STAYS}${note}`;
+    case "city_words": {
+      const said = words !== "" ? `: “${words}”` : ".";
       return permit.category === "enforcement"
-        ? `A complaint or case on file says: “${words}”`
-        : `A permit on file says: “${words}”`;
+        ? `Reported to the city, which is not a finding of the city’s${said}`
+        : `Noted on a permit${said}`;
+    }
   }
 }
 
 export const NO_EVIDENCE_TEXT =
   "No dated record on file says who lived here. That is usual: most houses never have such a case or permit.";
 export const COUNTY_MISSING_TEXT =
-  "The county’s deed record could not be loaded, so ownership dates here come from the last recorded sale alone.";
+  "No deed record from the county could be read for this house just now, so ownership dates here come from the last recorded sale alone.";
 
 export const OCCUPANCY_NOTE =
   "These are signs, not proof. Portland’s landlords must register rentals with the city, but those filings are confidential tax records, so no public site can confirm a rental. The seller can.";
 
+const unitsText = (units: number) =>
+  `The county counts ${String(units)} homes on this lot: one may be rented while the owner lives in another.`;
+
 /** What settles it for certain, to ask the seller. */
 export const ASK_SELLER: readonly string[] = [
-  "Was any part of the house rented while you owned it? Ask for the dates in writing: Oregon’s disclosure form asks only whether the seller lives there now.",
+  "Was any part of the house rented while you owned it? Ask for the dates in writing: Oregon’s disclosure form asks about today, not about past renting.",
   "If it was: the leases, and the seller’s own copies of the city’s rental registration (Schedule R), filed every year since 2018.",
   "If someone lives there now: will the house be empty at closing? If not, the buyer becomes their landlord.",
 ];
@@ -244,8 +272,8 @@ export interface OwnerPeriod {
   deed: { code: string; kind: string | null; document: string; recorded: string | null } | null;
   tie: OwnerSpan["tie"];
   text: string;
-  /** What the records of that time suggest about the owner living there, and why. */
-  lived: OccupancyNow;
+  /** Who seems to have lived there in that time, for each year that has a record. */
+  lived: LivedPeriod[];
   livedText: string;
 }
 
@@ -266,7 +294,13 @@ export interface OccupancyView {
   /** Whether the owner lives there today, going by the records. */
   now: OccupancyNow;
   headline: string;
-  taxBill: { goesTo: MailGoes; address: string | null; text: string };
+  taxBill: {
+    goesTo: MailGoes;
+    address: string | null;
+    /** Other houses in the region whose tax bill goes to the same address (null: not asked, or not known). */
+    otherHouses: number | null;
+    text: string;
+  };
   /** Said when the house has a tax exemption that requires the owner to live there. */
   exemption: string | null;
   /** Newest first. */
@@ -281,54 +315,70 @@ export interface OccupancyView {
   askSeller: string[];
 }
 
-export function occupancyView(sources: OccupancySources): OccupancyView {
-  const { record, now, today } = sources;
+export function occupancyView(
+  sources: OccupancySources & {
+    otherHouses: number | null;
+    /** Leave out the city's own words (a shorter answer). */
+    brief?: boolean;
+  },
+): OccupancyView {
+  const { record, now, today, otherHouses, brief = false } = sources;
   const read = readOccupancy(sources);
   const timeline = read.owners
     .flatMap(({ evidence }) => evidence)
-    .filter(({ date, permit }) => permit !== null || date !== today)
+    .filter(
+      ({ date, source }) => date !== today || (source !== "tax_mail" && source !== "tax_exemption"),
+    )
     .map((item): OccupancyEntry => ({
       date: item.date,
       says: item.says,
       label: SAYS[item.says],
       source: item.source,
-      text: evidenceText(item),
-      url: item.permit?.url ?? null,
+      text: evidenceText(item, !brief),
+      url: item.permit?.url ?? item.rental?.url ?? null,
     }));
   return {
     now: read.now,
     headline: HEADLINES[read.now],
     taxBill: {
-      goesTo: read.mail,
-      address: record.ownerMail ? mailingAddressText(record.ownerMail) : null,
-      text: taxBillText(read, record),
+      goesTo: read.goes,
+      address: read.mail ? mailingAddressText(read.mail) : null,
+      otherHouses,
+      text: taxBillText(read, otherHouses),
     },
     exemption: exemptionText(read.exemptions),
-    owners: read.owners.map((span, i) => ({
-      names: span.names,
-      from: span.from,
-      to: span.to,
-      current: span.to === null,
-      acquired: span.acquired,
-      priceUsd: span.deed?.priceUsd ?? null,
-      deed:
-        span.deed === null
-          ? null
-          : {
-              code: span.deed.code,
-              kind: DEEDS[span.deed.code] ?? null,
-              document: span.deed.instrument,
-              recorded: span.deed.recorded,
-            },
-      tie: span.tie,
-      text: ownerText(span, read.owners[i + 1], today),
-      lived: span.lived,
-      livedText: livedText(span),
-    })),
+    owners: read.owners.map((span, i) => {
+      const lived = livedPeriods(span);
+      return {
+        names: span.names,
+        from: span.from,
+        to: span.to,
+        current: span.to === null,
+        acquired: span.acquired,
+        priceUsd: span.deed?.priceUsd ?? null,
+        deed:
+          span.deed === null
+            ? null
+            : {
+                code: span.deed.code,
+                kind: DEEDS[span.deed.code] ?? null,
+                document: span.deed.instrument,
+                recorded: span.deed.recorded,
+              },
+        tie: span.tie,
+        text: ownerText(span, read.owners[i + 1], today),
+        lived,
+        livedText: livedText(span, lived, today),
+      };
+    }),
     trace: { text: traceText(now?.deed.instrument ?? ""), url: RECORDER_URL },
     timeline,
     noTimeline: timeline.length === 0 ? NO_EVIDENCE_TEXT : null,
-    notes: [...(now === null ? [COUNTY_MISSING_TEXT] : []), OCCUPANCY_NOTE],
+    notes: [
+      ...(now === null ? [COUNTY_MISSING_TEXT] : []),
+      ...((record.units ?? 1) > 1 ? [unitsText(record.units ?? 1)] : []),
+      OCCUPANCY_NOTE,
+    ],
     askSeller: [...ASK_SELLER],
   };
 }

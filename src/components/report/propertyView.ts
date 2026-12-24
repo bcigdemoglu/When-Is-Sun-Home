@@ -28,6 +28,8 @@ import {
   systemHistory,
   type Signal,
 } from "@/lib/property/signals";
+import type { CountyRoll } from "@/lib/property/county";
+import { ownerNames } from "@/lib/property/occupancy";
 import type { PropertyData } from "@/lib/report/propertyPlan";
 import { OCCUPANCY_CAPTION, OCCUPANCY_TITLE } from "./occupancyText";
 import { inPortland, parseStreetAddress, titleCase } from "@/lib/trees/portland";
@@ -267,12 +269,13 @@ export function glanceFigures(record: PropertyRecord): Figure[] {
   ];
 }
 
-/** The owner of record (where their tax bill goes: `occupancyText.ts`). */
-export function ownerOf(record: PropertyRecord): { text: string; company: boolean } {
-  return {
-    text: record.owners.length > 0 ? record.owners.join(" & ") : "not on file",
-    company: record.owners.some(isCompanyName),
-  };
+/** The owner of record: whole from the county's roll when it is there (the city's copy cuts long names). */
+export function ownerOf(
+  record: PropertyRecord,
+  county: CountyRoll | null,
+): { text: string; company: boolean } {
+  const names = ownerNames(record, county);
+  return { text: names === "" ? "not on file" : names, company: isCompanyName(names) };
 }
 
 export interface ValueRow {

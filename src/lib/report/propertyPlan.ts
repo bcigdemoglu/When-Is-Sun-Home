@@ -15,6 +15,15 @@ import {
   parseCountyRoll,
   type CountyRoll,
 } from "@/lib/property/county";
+import { mailGoes } from "@/lib/property/occupancy";
+import {
+  mailToAskAbout,
+  parseOtherHouses,
+  parseRentalPermits,
+  rentalPermitsUrl,
+  sameMailUrl,
+  type RentalPermit,
+} from "@/lib/property/rentals";
 import {
   buildingsUrl,
   chooseRecord,
@@ -92,6 +101,10 @@ export interface PropertyRecords {
   county: CountyRoll | null;
   /** The same as it stood in August 2025, which names the owner before a newer deed. */
   countyThen: CountyRoll | null;
+  /** Short-term-rental permits since April 2024. */
+  rentals: RentalPermit[];
+  /** Other houses whose tax bill goes where this owner's does, when that is not here. */
+  otherHouses: number;
   zoning: Zoning | null;
   flood: FloodZone | null;
   landslide: boolean;
@@ -212,6 +225,30 @@ export const PROPERTY_PLAN: Plan<PropertyInput, PropertyRecords> = [
   ofLot("permits", permitsUrl, parsePermits),
   ofRoll("county", countyRollUrl),
   ofRoll("countyThen", countyRollThenUrl),
+  {
+    id: "rentals",
+    decide: (_input, before) =>
+      after(before.lot, (lot) => {
+        const address = lot?.record.siteAddress ?? "";
+        return address === ""
+          ? NONE
+          : ask(["property", "rentals", address], rentalPermitsUrl(address), parseRentalPermits);
+      }),
+  },
+  {
+    id: "otherHouses",
+    decide: (_input, before) =>
+      after(before.lot, (lot) => {
+        const mail = lot === null ? null : mailToAskAbout(lot.record);
+        return lot === null || mail === null || mailGoes(mail, lot.record) === "here"
+          ? NONE
+          : ask(
+              ["property", "otherHouses", mail.street, mail.zip],
+              sameMailUrl(mail),
+              parseOtherHouses,
+            );
+      }),
+  },
   atSpot("zoning", zoningUrl, parseZoning),
   atSpot("flood", floodUrl, parseFlood),
   atSpot("landslide", landslideUrl, parseInside),
@@ -235,12 +272,25 @@ export async function loadPropertyData(
   return { inCity: input.inCity, ...(await runPlan(PROPERTY_PLAN, input, fetchJson, signal)) };
 }
 
-/** The county's two rolls once both have settled; null where one could not be had. */
-export function countyRolls(
-  data: Pick<PropertyData, "county" | "countyThen">,
-): { now: CountyRoll | null; then: CountyRoll | null } | null {
-  if (data.county.state === "loading" || data.countyThen.state === "loading") return null;
-  return { now: readyOr(data.county, null), then: readyOr(data.countyThen, null) };
+/** What the "Lived in or rented" part reads beside the lot and its permits; null while any of it is on its way. */
+export function occupancyExtras(
+  data: Pick<PropertyData, "county" | "countyThen" | "rentals" | "otherHouses">,
+): {
+  now: CountyRoll | null;
+  then: CountyRoll | null;
+  rentals: RentalPermit[];
+  otherHouses: number | null;
+} | null {
+  const { county, countyThen, rentals, otherHouses } = data;
+  if ([county, countyThen, rentals, otherHouses].some(({ state }) => state === "loading")) {
+    return null;
+  }
+  return {
+    now: readyOr(county, null),
+    then: readyOr(countyThen, null),
+    rentals: readyOr(rentals, []),
+    otherHouses: readyOr(otherHouses, null),
+  };
 }
 
 /** A value, or `fallback` until it is ready. */

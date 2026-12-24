@@ -132,7 +132,9 @@ function sentenceCase(sentence: string): string {
   return sentence
     .split(/(\s+)/)
     .map((word) => {
-      if (/^\s+$/.test(word)) return word;
+      // A link keeps its letters: another case is another page.
+      if (/^\s+$/.test(word) || /^(https?:\/\/|www\.)|\.(com|me|org|net)\//i.test(word))
+        return word;
       const bare = word.replace(/[^A-Za-z0-9]/g, "");
       let out = word.toLowerCase();
       if (KEEP_UPPER.has(bare) || /^\d+[A-Z]{1,3}$|^[A-Z]{1,3}\d+[A-Z]?$/.test(bare)) out = word;

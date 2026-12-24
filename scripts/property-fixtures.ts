@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { countyRollThenUrl, countyRollUrl } from "../src/lib/property/county";
+import { rentalPermitsUrl } from "../src/lib/property/rentals";
 import {
   buildingsUrl,
   cityLimitsUrl,
@@ -105,6 +106,9 @@ async function main() {
     for (const { attributes } of roll["features"]) Object.assign(attributes, MADE_UP_ROLL);
     save(name, roll);
   }
+  save("rentals", await get(rentalPermitsUrl("2124 NE 36TH AVE")));
+  // The made-up owner's other houses are made up too.
+  save("other-houses", { count: 4 });
   save("buildings", await get(buildingsUrl(stateId)));
   save("permits", await get(permitsUrl(stateId)));
   save("zoning", await get(zoningUrl(HOUSE)));

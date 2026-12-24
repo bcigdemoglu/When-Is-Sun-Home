@@ -87,7 +87,7 @@ import type { Place } from "@/lib/types";
 
 import type { Loadable } from "./plan";
 import type { PropertyData } from "./propertyPlan";
-import { readyOr } from "./propertyPlan";
+import { occupancyExtras } from "./propertyPlan";
 import type { Part } from "./build";
 
 /** Longest piece of the city's free text passed on: longer than any the city has on file. */
@@ -211,6 +211,8 @@ export function propertyPart(
   const record = recordOf(data);
   const lot = data.lot.state === "ready" ? data.lot.value : null;
   const permits = data.permits.state === "ready" ? data.permits.value : null;
+  const extras = occupancyExtras(data);
+  const county = extras?.now ?? null;
   const condo = record ? isCondoCommon(record) : false;
   const split = permits ? splitPermits(permits.permits) : null;
 
@@ -243,14 +245,14 @@ export function propertyPart(
             })),
             livingAreaSqFt: record.buildingSqFt ?? null,
             figures: glanceFigures(record),
-            owner: ownerOf(record).text,
-            ownerIsCompany: ownerOf(record).company,
-            businessRegistry: ownerOf(record).company ? BUSINESS_REGISTRY_URL : null,
+            owner: ownerOf(record, county).text,
+            ownerIsCompany: ownerOf(record, county).company,
+            businessRegistry: ownerOf(record, county).company ? BUSINESS_REGISTRY_URL : null,
             values: valueRows(record),
             notes: [VALUE_NOTE, SALE_LAG_NOTE],
           },
     occupancy:
-      !record || !permits
+      !record || !permits || !extras
         ? null
         : condo
           ? { condo: OCCUPANCY_CONDO_TEXT }
@@ -258,8 +260,8 @@ export function propertyPart(
               occupancyView({
                 record,
                 permits: permits.permits,
-                now: readyOr(data.county, null),
-                then: readyOr(data.countyThen, null),
+                ...extras,
+                brief: !caseText,
                 today,
               }),
             ),
@@ -317,8 +319,9 @@ export function propertyPart(
     notes: [
       NOT_A_REPORT,
       PROPERTY_SOURCES_TEXT,
-      ...(failed(data.permits, data.buildings) || ground.some((row) => row.status === "unavailable")
-        ? ["Some of the city's records could not be loaded just now."]
+      ...(failed(data.permits, data.buildings, data.county) ||
+      ground.some((row) => row.status === "unavailable")
+        ? ["Some of the city's and county's records could not be loaded just now."]
         : []),
     ],
   };

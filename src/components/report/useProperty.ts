@@ -53,6 +53,8 @@ const S = {
   permits: step("permits"),
   county: step("county"),
   countyThen: step("countyThen"),
+  rentals: step("rentals"),
+  otherHouses: step("otherHouses"),
   zoning: step("zoning"),
   flood: step("flood"),
   landslide: step("landslide"),
@@ -82,6 +84,8 @@ export function useProperty(place: Place, enabled: boolean): PropertyData {
   const permits = usePlanStep(S.permits, input, before, go, f);
   const county = usePlanStep(S.county, input, before, go, f);
   const countyThen = usePlanStep(S.countyThen, input, before, go, f);
+  const rentals = usePlanStep(S.rentals, input, before, go, f);
+  const otherHouses = usePlanStep(S.otherHouses, input, before, go, f);
   const zoning = usePlanStep(S.zoning, input, before, go, f);
   const flood = usePlanStep(S.flood, input, before, go, f);
   const landslide = usePlanStep(S.landslide, input, before, go, f);
@@ -101,6 +105,8 @@ export function useProperty(place: Place, enabled: boolean): PropertyData {
     permits,
     county,
     countyThen,
+    rentals,
+    otherHouses,
     zoning,
     flood,
     landslide,
@@ -121,6 +127,8 @@ export function useProperty(place: Place, enabled: boolean): PropertyData {
     permits: permits.state,
     county: county.state,
     countyThen: countyThen.state,
+    rentals: rentals.state,
+    otherHouses: otherHouses.state,
     zoning: zoning.state,
     flood: flood.state,
     landslide: landslide.state,

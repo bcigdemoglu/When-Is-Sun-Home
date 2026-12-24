@@ -67,7 +67,8 @@ import { REPORT_SECTION_IDS } from "./sections";
 import { Failed, Figures, Loaded, Part, Waiting, useOpened } from "./sectionParts";
 import type { Loadable } from "./treesModel";
 import { useProperty, type PropertyData, type PropertyLot } from "./useProperty";
-import { countyRolls } from "@/lib/report/propertyPlan";
+import type { CountyRoll } from "@/lib/property/county";
+import { occupancyExtras, readyOr } from "@/lib/report/propertyPlan";
 
 /** Work records listed before "Show all". */
 const WORK_SHOWN = 6;
@@ -176,12 +177,12 @@ function OccupancyPart({ data, today }: { data: PropertyData; today: string | nu
           ) : (
             <Loaded value={data.permits} what="the city's records" onRetry={data.retry}>
               {({ permits }) => {
-                const rolls = countyRolls(data);
-                return today === null || rolls === null ? (
+                const extras = occupancyExtras(data);
+                return today === null || extras === null ? (
                   <Waiting />
                 ) : (
                   <Occupancy
-                    view={occupancyView({ record: found.record, permits, ...rolls, today })}
+                    view={occupancyView({ record: found.record, permits, ...extras, today })}
                   />
                 );
               }}
@@ -328,7 +329,7 @@ function GlancePart({ data }: { data: PropertyData }) {
           ) : isCondoCommon(found.record) ? (
             <p className="text-[15px]/[22px] text-ink-2">{CONDO_GLANCE_TEXT}</p>
           ) : (
-            <GlanceDetails lot={found} />
+            <GlanceDetails lot={found} county={readyOr(data.county, null)} />
           )
         }
       </Loaded>
@@ -336,9 +337,9 @@ function GlancePart({ data }: { data: PropertyData }) {
   );
 }
 
-function GlanceDetails({ lot }: { lot: PropertyLot }) {
+function GlanceDetails({ lot, county }: { lot: PropertyLot; county: CountyRoll | null }) {
   const { record } = lot;
-  const owner = ownerOf(record);
+  const owner = ownerOf(record, county);
   const company = owner.company;
   return (
     <>

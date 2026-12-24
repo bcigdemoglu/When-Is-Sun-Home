@@ -1,0 +1,38 @@
+{
+  "displayFieldName": "LocationID",
+  "fieldAliases": {
+    "ApplicationID": "ApplicationID",
+    "PermitStatus": "PermitStatus",
+    "CreateDate": "CreateDate",
+    "ExpirationDate": "ExpirationDate",
+    "PortlandMapsLink": "PortlandMapsLink"
+  },
+  "fields": [
+    {
+      "name": "ApplicationID",
+      "type": "esriFieldTypeString",
+      "alias": "ApplicationID",
+      "length": 100
+    },
+    {
+      "name": "PermitStatus",
+      "type": "esriFieldTypeString",
+      "alias": "PermitStatus",
+      "length": 50
+    },
+    { "name": "CreateDate", "type": "esriFieldTypeDate", "alias": "CreateDate", "length": 8 },
+    {
+      "name": "ExpirationDate",
+      "type": "esriFieldTypeDate",
+      "alias": "ExpirationDate",
+      "length": 8
+    },
+    {
+      "name": "PortlandMapsLink",
+      "type": "esriFieldTypeString",
+      "alias": "PortlandMapsLink",
+      "length": 500
+    }
+  ],
+  "features": []
+}

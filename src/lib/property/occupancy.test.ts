@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { parseCountyRoll, shareAName, type CountyRoll } from "./county";
 import { mailGoes, oneSlipApart, readOccupancy, type OccupancyRead } from "./occupancy";
+import {
+  mailToAskAbout,
+  parseOtherHouses,
+  parseRentalPermits,
+  rentalPermitsUrl,
+  sameMailUrl,
+  type RentalPermit,
+} from "./rentals";
 import { parsePermits, parsePropertyRecords, type Permit, type PropertyRecord } from "./portland";
 
 const TODAY = "2026-12-24";
@@ -30,7 +38,11 @@ function house(fields: Record<string, unknown> = {}): PropertyRecord {
   return record;
 }
 const goes = (street: string, zip = "97212") => {
-  const record = house({ OWNERADDR: street, OWNERZIP: zip });
+  const record = house({
+    OWNERADDR: street,
+    OWNERZIP: zip,
+    OWNERCITY: zip === "98101" ? "SEATTLE" : "PORTLAND",
+  });
   return mailGoes(record.ownerMail, record);
 };
 
@@ -64,12 +76,27 @@ describe("where the tax bill goes", () => {
   });
 
   it("knows another address, however alike", () => {
+    expect(goes("2124 N 36TH AVE")).toBe("elsewhere");
+    const vancouver = house({ OWNERCITY: "VANCOUVER", OWNERSTATE: "WA", OWNERZIP: "98660" });
+    expect(mailGoes(vancouver.ownerMail, vancouver)).toBe("elsewhere");
     expect(goes("2126 NE 36TH AVE")).toBe("elsewhere");
     // One block over, in the same ZIP: another house, not a typo.
     expect(goes("2124 NE 35TH AVE")).toBe("elsewhere");
     expect(goes("2124 NE 36TH PL", "97213")).toBe("elsewhere");
     expect(goes("2124 SE MAIN ST")).toBe("elsewhere");
     expect(goes("100 EXAMPLE PLAZA STE 5", "98101")).toBe("elsewhere");
+  });
+
+  it("does not take a missing ZIP or town for another town", () => {
+    for (const blank of [
+      { SITEZIP: "", SITECITY: "" },
+      { OWNERZIP: "", OWNERCITY: "" },
+      // A neighbor's ZIP on the mail, the same town.
+      { OWNERZIP: "97211" },
+    ]) {
+      const record = house(blank);
+      expect(mailGoes(record.ownerMail, record), JSON.stringify(blank)).toBe("here");
+    }
   });
 
   it("reads nothing into a PO box, a blank or another unit of the same house", () => {
@@ -121,12 +148,23 @@ function roll(asOf: string, fields: Record<string, unknown> = {}): CountyRoll {
 const NOW = "2026-12-18";
 const THEN = "2025-08-01";
 
+/** The county's roll agreeing with the city's record, unless a test hands in its own. */
+const agreeing = (fields: Record<string, unknown>) => {
+  const { OWNER1: NAME, OWNERADDR: ADDR1, OWNERZIP: ZIP } = fields;
+  return roll(NOW, {
+    ...(NAME === undefined ? {} : { NAME }),
+    ...(ADDR1 === undefined ? {} : { ADDR1 }),
+    ...(ZIP === undefined ? {} : { ZIP }),
+  });
+};
 const read = (
   permits: readonly Permit[] = [],
   fields: Record<string, unknown> = {},
-  now: CountyRoll | null = roll(NOW),
+  now: CountyRoll | null = agreeing(fields),
   then: CountyRoll | null = null,
-): OccupancyRead => readOccupancy({ record: house(fields), permits, now, then, today: TODAY });
+  rentals: RentalPermit[] = [],
+): OccupancyRead =>
+  readOccupancy({ record: house(fields), permits, now, then, rentals, today: TODAY });
 const cityRecords = (answer: OccupancyRead) =>
   answer.owners.flatMap((span, i) =>
     span.evidence.flatMap((e) => (e.permit === null ? [] : [[e.date, e.says, e.source, i]])),
@@ -184,7 +222,56 @@ describe("who owned it, from when to when", () => {
       [null, null, "2015-06-15", "unknown", null],
     ]);
     // The older copy says where the bill went while the owner before had the house.
-    expect(owners[1]?.lived).toBe("likely_owner_occupied");
+    expect(owners[1]?.evidence.map((e) => [e.date, e.says])).toEqual([[THEN, "owner"]]);
+  });
+
+  it("gives the older bill to the owner it names, even when that copy lags the sale", () => {
+    const july = {
+      ...sold,
+      DEED_DATE: ms("2025-07-20"),
+      SALE_DATE: ms("2025-07-18"),
+      INST_NUM: "2025050000",
+    };
+    const moved = roll(THEN, { ADDR1: "1 FIRST ST", ZIP: "97201" });
+    const answer = read([], { OWNER1: "ROE,SAM" }, roll(NOW, july), moved);
+    expect(answer.owners[0]?.evidence.map((e) => e.date)).toEqual([TODAY]);
+    expect(answer.owners[1]?.evidence.map((e) => [e.date, e.says])).toEqual([[THEN, "not_owner"]]);
+    expect(answer.now).toBe("likely_owner_occupied");
+  });
+
+  it("takes the owner and the bill from the county when the city's copy lags a sale", () => {
+    const answer = read(
+      [],
+      {},
+      roll(NOW, { ...sold, ADDR1: "1 FIRST ST", ZIP: "97201" }),
+      roll(THEN),
+    );
+    expect(answer.owners.map((o) => o.names)).toEqual(["ROE,SAM", "DOE,PAT", null]);
+    expect(answer.now).toBe("likely_not_owner_occupied");
+  });
+
+  it("does not start a new owner at a deed that names an heir, or one recorded again", () => {
+    const heir = {
+      INST_NUM: "2026050000",
+      DEED_TYPE: "TOD",
+      DEED_DATE: ms("2026-06-05"),
+      SALE_DATE: null,
+      SALE_PRICE: 0,
+    };
+    const since = (now: CountyRoll, then: CountyRoll | null) =>
+      read([], { SALEDATE: "01/01/1900" }, now, then).owners.map((o) => [o.names, o.from]);
+    const same = [
+      ["DOE,PAT", "2015-06-15"],
+      [null, null],
+    ];
+    expect(since(roll(NOW, heir), roll(THEN))).toEqual(same);
+    expect(since(roll(NOW, { ...heir, DEED_TYPE: "WD" }), roll(THEN))).toEqual(same);
+    expect(since(roll(NOW, heir), null)).toEqual([["DOE,PAT", null]]);
+  });
+
+  it("believes the recording date over a sale dated years before it", () => {
+    const typo = { ...sold, SALE_DATE: ms("2022-06-01") };
+    expect(read([], {}, roll(NOW, typo)).owners[0]?.from).toBe("2026-06-05");
   });
 
   it("tells a move into a trust from a sale", () => {
@@ -201,7 +288,7 @@ describe("who owned it, from when to when", () => {
     // With no older copy to name anyone, it may be the same owner.
     const alone = read([], {}, roll(NOW, trust)).owners;
     expect(alone.map((o) => [o.names, o.tie])).toEqual([
-      ["DOE,PAT", null],
+      ["DOE FAMILY TRUST", null],
       [null, "maybe_same"],
     ]);
   });
@@ -241,11 +328,26 @@ describe("what the records say about who lived there", () => {
       ["2011-03-04", "rented", "city_label", 1],
       ["2009-07-01", "rented", "city_words", 1],
     ]);
-    expect(answer.owners.map((o) => o.lived)).toEqual([
-      "likely_owner_occupied",
-      // Everyone before may be several owners: listed, not judged.
-      "unknown",
+  });
+
+  it("reads rooms let by an owner as that, and a denial as nothing", () => {
+    const says = (...rows: [string, string, string, string][]) =>
+      cityRecords(read(records(...rows))).map(([, what]) => what);
+    const day = "2020-08-10";
+    expect(
+      says(["Housing", "General", "Owner-occupied house with rental bedrooms", day]).sort(),
+    ).toEqual(["owner", "part_rented"]);
+    expect(says(["Housing", "General", "BASEMENT BEING RENTED AS APT", day])).toEqual([
+      "part_rented",
     ]);
+    for (const text of [
+      "NOT OWNER OCCUPIED",
+      "Non-owner occupied",
+      "Owner lives out of state",
+      "This is not a vacant house",
+    ]) {
+      expect(says(["Housing", "General", text, day]), text).toEqual([]);
+    }
   });
 
   it("does not take a shop's tenant or a vacant lot for the house's", () => {
@@ -270,7 +372,9 @@ describe("what the records say about who lived there", () => {
     expect(read([], box).now).toBe("unknown");
     expect(read(rental, box).now).toBe("likely_not_owner_occupied");
     // An exemption that requires the owner to live there speaks for itself.
-    expect(read([], box, roll(NOW, { EXEMPTION: "18" })).now).toBe("likely_owner_occupied");
+    expect(read([], {}, roll(NOW, { ADDR1: "PO BOX 1", EXEMPTION: "18" })).now).toBe(
+      "likely_owner_occupied",
+    );
     // "Owner Occupied" is what an inspector picks for any lived-in house: shown, never counted.
     const label = records(["Nuisance", "Owner Occupied", "", "2025-06-01"]);
     expect(read(label, box).now).toBe("unknown");
@@ -286,5 +390,50 @@ describe("what the records say about who lived there", () => {
     ).toBe("likely_owner_occupied");
     // A company cannot live in a house, so its mail coming there says nothing.
     expect(read([], { OWNER1: "EXAMPLE HOLDINGS LLC" }).now).toBe("unknown");
+  });
+});
+
+describe("the city's other layers", () => {
+  const attributes = (id: string, from: string, until: string | null) => ({
+    attributes: {
+      ApplicationID: id,
+      PermitStatus: "Active",
+      CreateDate: ms(from),
+      ExpirationDate: until === null ? null : ms(until),
+      PortlandMapsLink: "",
+    },
+  });
+
+  it("lists the short-term-rental permits proper, newest first, in their owner's time", () => {
+    const rentals = parseRentalPermits({
+      features: [
+        attributes("24ASTR-APP-00074", "2024-04-17", null),
+        attributes("24ASTR-PER-00074", "2024-04-18", "2026-04-18"),
+        attributes("26ASTR-PER-00011", "2026-04-20", "2028-04-20"),
+        attributes("17-118035-000-00-HO", "2017-02-08", null),
+      ],
+    });
+    expect(rentals.map(({ id, from, until }) => [id, from, until])).toEqual([
+      ["26ASTR-PER-00011", "2026-04-20", "2028-04-20"],
+      ["24ASTR-PER-00074", "2024-04-18", "2026-04-18"],
+    ]);
+    const answer = read([], {}, roll(NOW), null, rentals);
+    expect(answer.owners[0]?.evidence.filter((e) => e.rental !== null)).toHaveLength(2);
+    // Someone must live there, but a tenant may: it does not settle whether the owner does.
+    expect(answer.now).toBe("likely_owner_occupied");
+    expect(read([], {}, roll(NOW, { ADDR1: "PO BOX 1" }), null, rentals).now).toBe("unknown");
+  });
+
+  it("counts the other houses whose tax bill goes to the same address, not this one", () => {
+    expect(parseOtherHouses({ count: 7 })).toBe(6);
+    expect(parseOtherHouses({ count: 0 })).toBe(0);
+    expect(() => parseOtherHouses({ error: { code: 400 } })).toThrow();
+    const mail = mailToAskAbout(house({ OWNERADDR: "1 O'NEIL ST", OWNERZIP: "97201-1234" }));
+    expect(mailToAskAbout(house({ OWNERZIP: "" }))).toBeNull();
+    const where = new URL(mail === null ? "" : sameMailUrl(mail)).searchParams.get("where");
+    expect(where).toContain("OWNERADDR='1 O''NEIL ST' AND OWNERZIP LIKE '97201%'");
+    expect(new URL(rentalPermitsUrl("1 O'NEIL ST ")).searchParams.get("where")).toBe(
+      "Address = '1 O''NEIL ST'",
+    );
   });
 });

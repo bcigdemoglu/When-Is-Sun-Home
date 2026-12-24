@@ -395,8 +395,16 @@ export const PROPERTY_TAXLOT_URL =
   /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/Taxlots\/MapServer\/0\/query\?.*outFields=[^&]*PROPERTYID/;
 /** The services only the Property section asks, by fixture name (see `src/lib/property/portland.ts`). */
 /** The test house by its lot (the city's records) or its property id (the county's). */
-export const PROPERTY_LOT = /1N1E25DB {2}1900|R291657/;
+export const PROPERTY_LOT = /1N1E25DB {2}1900|R291657|2124 NE 36TH AVE|100 EXAMPLE PLAZA/;
 export const PROPERTY_SERVICES: [RegExp, string][] = [
+  [
+    /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/BDS_Short_Term_Rental_Locations\/MapServer\/7\/query\?/,
+    "rentals",
+  ],
+  [
+    /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/Taxlots\/MapServer\/0\/query\?.*returnCountOnly=true/,
+    "other-houses",
+  ],
   [
     /^https:\/\/www3\.multco\.us\/gisagspublic\/rest\/services\/DART\/Taxlots_Orion_Public\/MapServer\/0\/query\?/,
     "county",

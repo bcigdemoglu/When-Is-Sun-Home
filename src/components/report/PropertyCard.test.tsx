@@ -14,7 +14,8 @@ const fixture = (name: string) => fs.readFileSync(path.join(FIXTURES, `${name}.j
 
 /** The city's answers at the test house, by service. */
 function answerFor(url: string): string {
-  const { pathname } = new URL(url);
+  const { pathname, searchParams } = new URL(url);
+  if (searchParams.get("returnCountOnly") === "true") return fixture("other-houses");
   const table: [RegExp, string][] = [
     [/Taxlots\/MapServer\/0\//, "taxlot"],
     [/COP_OpenData_Property\/MapServer\/184\//, "buildings"],
@@ -31,6 +32,7 @@ function answerFor(url: string): string {
     [/PBOT_Planning\/MapServer\/75\//, "waivers"],
     [/PlanningDevelopment\/MapServer\/22\//, "lids"],
     [/PBOT_Assets\/MapServer\/139\//, "streets"],
+    [/BDS_Short_Term_Rental_Locations\/MapServer\/7\//, "rentals"],
     [/Taxlots_Orion_Public\/MapServer\/0\//, "county"],
     [/Westside_Wildfire\/MapServer\/6\//, "county-then"],
   ];
@@ -76,7 +78,7 @@ describe("PropertyCard", () => {
 
     await open();
     await vi.waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledTimes(17);
+      expect(fetchSpy).toHaveBeenCalledTimes(19);
     });
     for (const [url] of fetchSpy.mock.calls) {
       expect(["www.portlandmaps.com", "www3.multco.us"]).toContain(new URL(url).hostname);
@@ -84,7 +86,8 @@ describe("PropertyCard", () => {
   });
 
   it("keeps its quiet second try while the pin view, which links from the same record, redraws", async () => {
-    const isLot = (url: string) => url.includes("/Taxlots/MapServer/0/");
+    const isLot = (url: string) =>
+      url.includes("/Taxlots/MapServer/0/") && !url.includes("returnCountOnly");
     let lotRequests = 0;
     fetchSpy.mockImplementation((url: string) =>
       isLot(url) && ++lotRequests === 1
