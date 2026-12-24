@@ -9,6 +9,7 @@ import {
   permitDate,
   PORTLAND_TIME_ZONE,
   type Permit,
+  type PropertyRecord,
 } from "@/lib/property/portland";
 import { change, pricePerSqFt } from "@/lib/property/signals";
 import type { Place } from "@/lib/types";
@@ -68,7 +69,7 @@ import { Failed, Figures, Loaded, Part, Waiting, useOpened } from "./sectionPart
 import type { Loadable } from "./treesModel";
 import { useProperty, type PropertyData, type PropertyLot } from "./useProperty";
 import type { CountyRoll } from "@/lib/property/county";
-import { occupancyExtras, readyOr } from "@/lib/report/propertyPlan";
+import { occupancyInputs, readyOr } from "@/lib/report/propertyPlan";
 
 /** Work records listed before "Show all". */
 const WORK_SHOWN = 6;
@@ -175,22 +176,32 @@ function OccupancyPart({ data, today }: { data: PropertyData; today: string | nu
           ) : isCondoCommon(found.record) ? (
             <p className="text-[15px]/[22px] text-ink-2">{OCCUPANCY_CONDO_TEXT}</p>
           ) : (
-            <Loaded value={data.permits} what="the city's records" onRetry={data.retry}>
-              {({ permits }) => {
-                const extras = occupancyExtras(data);
-                return today === null || extras === null ? (
-                  <Waiting />
-                ) : (
-                  <Occupancy
-                    view={occupancyView({ record: found.record, permits, ...extras, today })}
-                  />
-                );
-              }}
-            </Loaded>
+            <OccupancyOnceRead record={found.record} data={data} today={today} />
           )
         }
       </Loaded>
     </Part>
+  );
+}
+
+/** Shown with what could be had: a record that did not come is named in the notes. */
+function OccupancyOnceRead({
+  record,
+  data,
+  today,
+}: {
+  record: PropertyRecord;
+  data: PropertyData;
+  today: string | null;
+}) {
+  const inputs = occupancyInputs(data);
+  return today === null || inputs === null ? (
+    <Waiting />
+  ) : (
+    <>
+      <Occupancy view={occupancyView({ record, ...inputs, today })} />
+      {inputs.cityMissing && <Failed what="all of the city's records" onRetry={data.retry} />}
+    </>
   );
 }
 

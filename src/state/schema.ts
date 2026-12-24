@@ -196,6 +196,13 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type Layers = z.infer<typeof layersSchema>;
 export type LayerKey = keyof Layers;
 
+const layerKeySchema = layersSchema.keyof();
+
+/** True for the name of a layer there is. */
+export function isLayerKey(value: unknown): value is LayerKey {
+  return layerKeySchema.safeParse(value).success;
+}
+
 /**
  * A partial update of `Settings`. Top-level keys that are absent (or
  * `undefined`) mean "leave as is"; `observer` and `layers` are merged leaf by

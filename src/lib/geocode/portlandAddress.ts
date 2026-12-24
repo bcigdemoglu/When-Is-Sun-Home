@@ -37,6 +37,14 @@ const ZIP = /^(.+?)[\s,]+(?:or(?:egon)?[\s,]+)?(972\d{2})(?:-\d{4})?$/i;
  */
 const PLAIN_NUMBER = /^[1-9]\d*\s/;
 
+/**
+ * ZIP codes the county (and so a listing) gives where the city's list says
+ * another, as measured on 5,274 houses in the northeast: 47 and 4 of them. No
+ * other difference is forgiven: "Portland, OR 97222" is a Milwaukie address,
+ * and Milwaukie has a SE Main St of its own.
+ */
+const CITY_ZIP_FOR: Readonly<Record<string, string>> = { "97211": "97212", "97218": "97212" };
+
 export interface PortlandQuery {
   address: StreetAddress;
   postcode: string | null;
@@ -46,11 +54,7 @@ export interface PortlandQuery {
 
 export interface PortlandHouse {
   place: Place;
-  /**
-   * False when the text's ZIP is not the city's for that house. The county and
-   * the city disagree on it for 1 in 100 houses in the northeast (97211 or
-   * 97212), so the house is still the likely one.
-   */
+  /** False when the text's ZIP is the county's for that house, not the city's (`CITY_ZIP_FOR`). */
   zipAgrees: boolean;
 }
 
@@ -97,7 +101,8 @@ export function parsePortlandAddress(answer: unknown, query: PortlandQuery): Por
     if (!sameAddress(parseStreetAddress(full), query.address)) return [];
     const postcode = typeof zip === "string" ? zip.trim() : "";
     const zipAgrees = query.postcode === null || postcode === query.postcode;
-    if (!zipAgrees && !query.inTown) return [];
+    const known = query.inTown && CITY_ZIP_FOR[query.postcode ?? ""] === postcode;
+    if (!zipAgrees && !known) return [];
     if (!inPortland({ lat, lng })) return [];
     const name = `${addressLabel(query.address)}, Portland, OR ${postcode}`.trim();
     return [{ place: { lat, lng, name }, zipAgrees }];

@@ -87,7 +87,7 @@ import type { Place } from "@/lib/types";
 
 import type { Loadable } from "./plan";
 import type { PropertyData } from "./propertyPlan";
-import { occupancyExtras } from "./propertyPlan";
+import { occupancyInputs } from "./propertyPlan";
 import type { Part } from "./build";
 
 /** Longest piece of the city's free text passed on: longer than any the city has on file. */
@@ -211,8 +211,8 @@ export function propertyPart(
   const record = recordOf(data);
   const lot = data.lot.state === "ready" ? data.lot.value : null;
   const permits = data.permits.state === "ready" ? data.permits.value : null;
-  const extras = occupancyExtras(data);
-  const county = extras?.now ?? null;
+  const occupancy = occupancyInputs(data);
+  const county = occupancy?.now ?? null;
   const condo = record ? isCondoCommon(record) : false;
   const split = permits ? splitPermits(permits.permits) : null;
 
@@ -252,15 +252,14 @@ export function propertyPart(
             notes: [VALUE_NOTE, SALE_LAG_NOTE],
           },
     occupancy:
-      !record || !permits || !extras
+      !record || !occupancy
         ? null
         : condo
           ? { condo: OCCUPANCY_CONDO_TEXT }
           : occupancyPart(
               occupancyView({
                 record,
-                permits: permits.permits,
-                ...extras,
+                ...occupancy,
                 brief: !caseText,
                 today,
               }),
@@ -319,7 +318,7 @@ export function propertyPart(
     notes: [
       NOT_A_REPORT,
       PROPERTY_SOURCES_TEXT,
-      ...(failed(data.permits, data.buildings, data.county) ||
+      ...(failed(data.permits, data.buildings, data.county, data.rentals) ||
       ground.some((row) => row.status === "unavailable")
         ? ["Some of the city's and county's records could not be loaded just now."]
         : []),

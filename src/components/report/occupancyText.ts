@@ -35,6 +35,9 @@ const HEADLINES: Record<OccupancyNow, string> = {
   mixed: "The records point both ways on whether the owner lives here.",
   unknown: "The records do not show whether the owner lives here.",
 };
+/** The same when some of the records did not come: only what was read is spoken for. */
+const headlineText = (now: OccupancyNow, cityMissing: boolean): string =>
+  cityMissing ? HEADLINES[now].replace("The records", "The records read so far") : HEADLINES[now];
 
 /** "2124 NE 36th Ave, Portland, OR 97212": an address as the county writes it, made readable. */
 export function mailingAddressText(mail: MailingAddress): string {
@@ -187,8 +190,18 @@ function livedPeriods(span: OwnerSpan): LivedPeriod[] {
   return periods;
 }
 
-function livedText(span: OwnerSpan, periods: readonly LivedPeriod[], today: string): string {
-  if (periods.length === 0) return "Nothing on file says who lived there in that time.";
+function livedText(
+  span: OwnerSpan,
+  periods: readonly LivedPeriod[],
+  today: string,
+  cityMissing: boolean,
+): string {
+  // Without the city's records, "nothing on file" would claim to have looked.
+  if (periods.length === 0) {
+    return cityMissing
+      ? "Who lived there in that time is not known here just now."
+      : "Nothing on file says who lived there in that time.";
+  }
   const said = periods.map(
     ({ years, label, signs }) =>
       `${years.join(", ")}: ${label.toLowerCase()} (${signs.join("; ")}).`,
@@ -196,7 +209,7 @@ function livedText(span: OwnerSpan, periods: readonly LivedPeriod[], today: stri
   const covered = new Set(periods.flatMap(({ years }) => years)).size;
   const last = Number((span.to ?? today).slice(0, 4));
   const whole = span.from !== null && last - Number(span.from.slice(0, 4)) + 1 <= covered;
-  return `${said.join(" ")}${whole ? "" : " No record covers the other years."}`;
+  return `${said.join(" ")}${whole || cityMissing ? "" : " No record covers the other years."}`;
 }
 
 // ─── The dated records ─────────────────────────────────────────────────────
@@ -248,8 +261,14 @@ function evidenceText(item: Evidence, quote: boolean): string {
 
 export const NO_EVIDENCE_TEXT =
   "No dated record on file says who lived here. That is usual: most houses never have such a case or permit.";
+/** Nobody looked, so this does not say that there is none. */
+const NO_TIMELINE_YET_TEXT =
+  "The city’s records could not all be loaded just now, so none can be listed here.";
 export const COUNTY_MISSING_TEXT =
   "No deed record from the county could be read for this house just now, so ownership dates here come from the last recorded sale alone.";
+
+export const CITY_MISSING_TEXT =
+  "The city’s cases, complaints and rental permits for this house could not all be loaded just now, so signs from them may be missing here. Try again shortly.";
 
 export const OCCUPANCY_NOTE =
   "These are signs, not proof. Portland’s landlords must register rentals with the city, but those filings are confidential tax records, so no public site can confirm a rental. The seller can.";
@@ -331,9 +350,11 @@ export function occupancyView(
     otherHouses: number | null;
     /** Leave out the city's own words (a shorter answer). */
     brief?: boolean;
+    /** Some of the city's records did not come. */
+    cityMissing?: boolean;
   },
 ): OccupancyView {
-  const { record, now, today, otherHouses, brief = false } = sources;
+  const { record, now, today, otherHouses, brief = false, cityMissing = false } = sources;
   const read = readOccupancy(sources);
   const timeline = read.owners
     .flatMap(({ evidence }) => evidence)
@@ -350,7 +371,7 @@ export function occupancyView(
     }));
   return {
     now: read.now,
-    headline: HEADLINES[read.now],
+    headline: headlineText(read.now, cityMissing),
     taxBill: {
       goesTo: read.goes,
       address: read.mail ? mailingAddressText(read.mail) : null,
@@ -379,13 +400,14 @@ export function occupancyView(
         tie: span.tie,
         text: ownerText(span, read.owners[i + 1], today),
         lived,
-        livedText: livedText(span, lived, today),
+        livedText: livedText(span, lived, today, cityMissing),
       };
     }),
     trace: { text: traceText(now?.deed.instrument ?? ""), url: RECORDER_URL },
     timeline,
-    noTimeline: timeline.length === 0 ? NO_EVIDENCE_TEXT : null,
+    noTimeline: timeline.length > 0 ? null : cityMissing ? NO_TIMELINE_YET_TEXT : NO_EVIDENCE_TEXT,
     notes: [
+      ...(cityMissing ? [CITY_MISSING_TEXT] : []),
       ...(now === null ? [COUNTY_MISSING_TEXT] : []),
       ...((record.units ?? 1) > 1 ? [unitsText(record.units ?? 1)] : []),
       OCCUPANCY_NOTE,

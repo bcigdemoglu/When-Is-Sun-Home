@@ -144,20 +144,21 @@ const RENTED =
  * denies the heat.
  */
 const DENIED =
-  /(\b(no|not|never|without|denies|unknown|unsure)|n['’]t)(\s+(a|an|any|used|as|be|being|having|currently|longer|the|if|whether|this|that|is|it|sure|house|home|property))*\s*$/i;
+  /(\b(no|not|never|without|denies|unknown|unsure)|n['’]t)(\s+(a|an|any|used|as|be|being|have|has|having|occupied|by|think|believe|currently|longer|the|if|whether|this|that|is|it|sure|house|home|property))*\s*$/i;
 /** "Previous tenant"; or the text itself does not know: "owner/tenant". */
 const FORMER =
   /\b(previous|former|formerly|prior|past|ex|used\s+to\s+be)[\s-]*((a|an|the)\s*)?$|\bowner\s*(\/|or)\s*$/i;
-const GONE = /^\s*((have|had|has|just|recently)\s+)*(moved\s+out|left|vacated)\b/i;
-/** Not yet: "wants to rent out basement". */
+const GONE =
+  /^\s*((have|had|has|was|were|been|got|just|recently|all)\s+)*(moved\s+out|left|vacated|evicted|gone|are\s+gone|no\s+longer|not\s+lived|(have|has)n['’]?t\s+lived)\b/i;
+/** Not yet: "wants to rent out basement", "will be a rental", "remodeling house to rent it out". */
 const PLANNED =
-  /\b(plan(s|ned|ning)?|wants?|wanting|intend(s|ed|ing)?|converting|hop(es|ing)|going|propos\w*|like)\b(?!.*\band\b)[^.;]*$/i;
+  /\b(plan(s|ned|ning)?|wants?|wanting|intend(s|ed|ing)?|converting|hop(es|ing)|going|propos\w*|like)\b(?!.*\band\b)[^.;]*$|(\b(will|would|may|might|could)(\s+(be|soon|also|only|not|then))*|(?<!\bused\s)\bto(\s+be)?)(\s+an?)?\s*$/i;
 /** A rental that is not a house. */
 const THING =
-  /\b(dumpster|trailer|vans?|RV|moving|equipment|tools?|party|toilet|trucks?|cars?|u-?haul|scooter|motorcycle|boat|storage|container|pods?|porta|potty)\b/i;
+  /\b(dumpster|trailer|vans?|RV|moving|equipment|tools?|party|toilet|trucks?|cars?|u-?haul|scooter|motorcycle|boat|storage|container|pods?|porta|potty|bikes?|(lawn\s?)?mowers?|own|signs?)\b/i;
 /** Another house than this one. */
 const ELSEWHERE =
-  /\b(next\s+door|neighbor|neighbour|across\s+(the\s+)?street|adjacent|another\s+(house|home|property)|complainant\s+is)/i;
+  /\b(next\s+door|neighbor|neighbour|across\s+(the\s+)?street|adjacent|another\s+(house|home|property)|(house|home|property|building|rental)\s+(is\s+)?(behind|to\s+the\s+(north|south|east|west|rear))\b|complainant\s+is)/i;
 /** Only part of the house: words that say which. */
 const PART =
   /\b((bed)?rooms?|basement|studio|garage|attic|apartment|apt|ADU|upstairs|downstairs|separate\s+rental)\b/i;
@@ -176,10 +177,10 @@ const FAR_PLACE = [
   "vancouver|seattle|beaverton|gresham|hillsboro|lake oswego|tigard|milwaukie|salem|eugene|bend",
 ].join("|");
 /** "Washington Park", "Virginia St": a place in Portland named after one. */
-const NOT_ITSELF = String.raw`(?!\s+(?:park|st|street|ave|avenue|blvd|rd|road|dr|drive|ct|court)\b)`;
+const NOT_ITSELF = String.raw`(?!\s+(?:park|st|street|ave|avenue|blvd|rd|road|dr|drive|ct|court)\b)(?![^.;]*\b(?:half|part)\b)`;
 /** The owner is somewhere else, in so many words. */
 const AWAY = new RegExp(
-  String.raw`${HOUSE_OWNER}(?:(?:does\s+not|do\s+not|doesn['’]?t|don['’]?t)\s+(?:(?:live|reside)\s+(?:here|there|on[-\s]?site|(?:at|on|in)\s+(?:the\s+|this\s+)?(?:property|house|home|site|residence|address|premises))(?![^.;]*\b(?:but\s+(?:in|at)|lives?\s+in)\b)|occupy\s+(?:the\s+|this\s+)?(?:property|house|home|residence))|(?:lives?|resides?)\s+(?:elsewhere|out\s+of\s+(?:the\s+)?(?:state|town|country|area|city)|in\s+(?:another|a\s+different)\s+(?:house|home|city|state|town|country)|in\s+(?:${FAR_PLACE})\b${NOT_ITSELF}))\b`,
+  String.raw`${HOUSE_OWNER}(?:(?:does\s+not|do\s+not|doesn['’]?t|don['’]?t)\s+(?:(?:live|reside)\s+(?:here|there|on[-\s]?site|(?:at|on|in)\s+(?:the\s+|this\s+)?(?:property|house|home|site|residence|address|premises))(?![^.;]*\b(?:but\s+(?:in|at)|lives?\s+in|full[-\s]?time)\b)|occupy\s+(?:the\s+|this\s+)?(?:property|house|home|residence))|(?:lives?|resides?)\s+(?:elsewhere|out\s+of\s+(?:the\s+)?(?:state|town|country|area|city)|in\s+(?:another|a\s+different)\s+(?:house|home|city|state|town|country)|in\s+(?:${FAR_PLACE})\b${NOT_ITSELF}))\b`,
   "i",
 );
 const EMPTY =
