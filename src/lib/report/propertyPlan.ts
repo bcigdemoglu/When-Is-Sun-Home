@@ -6,8 +6,7 @@
  * schools, …) only inside the city. Run by the browser (`useProperty`) and
  * the server (`loadPropertyData`) alike.
  *
- * Host: www.portlandmaps.com only (see `lib/property/portland.ts`, including
- * the owner-address privacy rule). Never a listing site, never Esri.
+ * Host: www.portlandmaps.com only (see `lib/property/portland.ts`). Never a listing site, never Esri.
  */
 import {
   buildingsUrl,

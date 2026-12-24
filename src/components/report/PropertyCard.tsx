@@ -13,6 +13,7 @@ import {
 import { change, pricePerSqFt } from "@/lib/property/signals";
 import type { Place } from "@/lib/types";
 
+import { formatDate } from "./format";
 import { hasText } from "./guards";
 import { SectionTitle, SkeletonText } from "./parts";
 import {
@@ -60,6 +61,12 @@ import {
   workSummary,
   type SaleMark,
 } from "./propertyView";
+import {
+  OCCUPANCY_CONDO_TEXT,
+  occupancyView,
+  underText,
+  type OccupancyView,
+} from "./occupancyText";
 import { OutLinks } from "./OutLinks";
 import { REPORT_SECTION_IDS } from "./sections";
 import { Failed, Figures, Loaded, Part, Waiting, useOpened } from "./sectionParts";
@@ -68,6 +75,8 @@ import { useProperty, type PropertyData, type PropertyLot } from "./useProperty"
 
 /** Work records listed before "Show all". */
 const WORK_SHOWN = 6;
+/** Dated occupancy records listed before "Show all". */
+const OCCUPANCY_SHOWN = 4;
 
 const LINK =
   "rounded-sm text-ink-2 underline decoration-line underline-offset-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent";
@@ -124,6 +133,7 @@ export function PropertyCard({ place }: PropertyCardProps): JSX.Element {
         <>
           {record && <p className="mt-2 text-xs/4 text-ink-3">{recordLine(record)}</p>}
           <GlancePart data={data} />
+          <OccupancyPart data={data} today={today} />
           <AskPart data={data} today={today} />
           <WorkPart data={data} />
           <CasesPart data={data} />
@@ -153,6 +163,101 @@ export function PropertyCard({ place }: PropertyCardProps): JSX.Element {
         )}
       </p>
     </section>
+  );
+}
+
+// ─── Lived in or rented ────────────────────────────────────────────────────
+
+function OccupancyPart({ data, today }: { data: PropertyData; today: string | null }) {
+  return (
+    <Part title={PROPERTY_PARTS.occupancy.title} caption={PROPERTY_PARTS.occupancy.caption}>
+      <Loaded value={data.lot} what="the county's record" onRetry={data.retry}>
+        {(found) =>
+          !found ? (
+            <p className="text-[15px]/[22px] text-ink-2">{NO_LOT_TEXT}</p>
+          ) : isCondoCommon(found.record) ? (
+            <p className="text-[15px]/[22px] text-ink-2">{OCCUPANCY_CONDO_TEXT}</p>
+          ) : (
+            <Loaded value={data.permits} what="the city's records" onRetry={data.retry}>
+              {({ permits }) =>
+                today === null ? null : (
+                  <Occupancy view={occupancyView(found.record, permits, today)} />
+                )
+              }
+            </Loaded>
+          )
+        }
+      </Loaded>
+    </Part>
+  );
+}
+
+function Occupancy({ view }: { view: OccupancyView }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? view.timeline : view.timeline.slice(0, OCCUPANCY_SHOWN);
+  return (
+    <div className="text-[13px]/5 text-ink-2">
+      <p className="text-[15px]/[22px] font-medium text-ink">{view.headline}</p>
+      <p className="mt-1">{view.taxBill.text}</p>
+      <h4 className="mt-3 font-semibold text-ink">Who owned it</h4>
+      <ul className="mt-1 flex flex-col gap-1">
+        {view.owners.map((owner) => (
+          <li key={owner.text}>{owner.text}</li>
+        ))}
+      </ul>
+      <h4 className="mt-3 font-semibold text-ink">What the records say, and when</h4>
+      {view.noTimeline !== null ? (
+        <p className="mt-1">{view.noTimeline}</p>
+      ) : (
+        <ul className="mt-1">
+          {shown.map((entry) => (
+            <li
+              key={`${entry.date}-${entry.url ?? entry.text}`}
+              className="border-t border-line py-2 first:border-t-0"
+            >
+              <p className="text-ink">
+                <span className="font-semibold tabular-nums">{entry.date.slice(0, 4)}</span>{" "}
+                {entry.label}
+              </p>
+              <p className="line-clamp-4" title={entry.text}>
+                {entry.text}
+              </p>
+              <p className="text-xs/4 text-ink-3">
+                {formatDate(entry.date, { year: true })}
+                {underText(entry.under) !== "" && ` · ${underText(entry.under)}`}
+                {hasText(entry.url) && (
+                  <>
+                    {" · "}
+                    <a href={entry.url} target="_blank" rel="noopener noreferrer" className={LINK}>
+                      Record<span className="sr-only"> (opens PortlandMaps)</span>
+                    </a>
+                  </>
+                )}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.timeline.length > OCCUPANCY_SHOWN && (
+        <button
+          type="button"
+          className="min-h-11 text-[13px]/5 font-medium text-ink underline decoration-line underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
+          aria-expanded={all}
+          onClick={() => {
+            setAll(!all);
+          }}
+        >
+          {all ? "Show fewer" : `Show all ${view.timeline.length}`}
+        </button>
+      )}
+      <p className="mt-3 text-xs/4 text-ink-3">{view.note}</p>
+      <h4 className="mt-3 font-semibold text-ink">To know for certain, ask the seller</h4>
+      <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 marker:text-ink-3">
+        {view.askSeller.map((question) => (
+          <li key={question}>{question}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

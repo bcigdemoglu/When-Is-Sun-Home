@@ -67,7 +67,7 @@ const open = () =>
   });
 
 describe("PropertyCard", () => {
-  it("asks nothing until it is scrolled into view, then only the city, never for the owner's address", async () => {
+  it("asks nothing until it is scrolled into view, then only the city", async () => {
     renderCard({ lat: 45.5382208, lng: -122.6257477, name: "2124 NE 36th Ave, Portland" });
     expect(screen.getByRole("heading", { level: 2, name: "Property" })).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -78,7 +78,6 @@ describe("PropertyCard", () => {
     });
     for (const [url] of fetchSpy.mock.calls) {
       expect(new URL(url).hostname).toBe("www.portlandmaps.com");
-      expect(url).not.toMatch(/OWNERADDR|OWNERCITY|OWNERSTATE|OWNERZIP/);
     }
   });
 
@@ -154,6 +153,7 @@ describe("PropertyCard", () => {
     expect((await screen.findAllByRole("heading", { level: 3 })).map((h) => h.textContent)).toEqual(
       [
         "At a glance",
+        "Lived in or rented",
         "Worth asking about",
         "Work on record",
         "Complaints and code cases",

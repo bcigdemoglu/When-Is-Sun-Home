@@ -29,6 +29,7 @@ import {
   type Signal,
 } from "@/lib/property/signals";
 import type { PropertyData } from "@/lib/report/propertyPlan";
+import { OCCUPANCY_CAPTION, OCCUPANCY_TITLE } from "./occupancyText";
 import { inPortland, parseStreetAddress, titleCase } from "@/lib/trees/portland";
 import { inUnitedStates } from "@/lib/unitedStates";
 import type { Place } from "@/lib/types";
@@ -85,6 +86,7 @@ export const PROPERTY_PARTS = {
     title: "At a glance",
     caption: "The last sale, the county's value and the owner of record",
   },
+  occupancy: { title: OCCUPANCY_TITLE, caption: OCCUPANCY_CAPTION },
   ask: {
     title: "Worth asking about",
     caption: "What the record shows, and the question it raises",

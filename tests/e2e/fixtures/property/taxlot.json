@@ -237,6 +237,10 @@
         "OWNER1": "EXAMPLE HOLDINGS LLC",
         "OWNER2": null,
         "OWNER3": null,
+        "OWNERADDR": "100 EXAMPLE PLAZA STE 5",
+        "OWNERCITY": "SEATTLE",
+        "OWNERSTATE": "WA",
+        "OWNERZIP": "98101",
         "A_T_SQFT": 4950,
         "FRONTAGE": null
       }

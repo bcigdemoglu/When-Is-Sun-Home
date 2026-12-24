@@ -85,12 +85,10 @@ describe("loadPlaceReport", () => {
       expect(["s3.amazonaws.com", "tiles.openfreemap.org", "www.portlandmaps.com"]).toContain(
         new URL(href).host,
       );
-      // The owner's mailing address is never asked for.
-      expect(href).not.toMatch(/OWNERADDR|OWNERCITY|OWNERSTATE|OWNERZIP|FOLDERUSER|CUSTOMER/);
     }
   });
 
-  it("names the owner in the agent's copy but never in the page's", async () => {
+  it("names the owner in both copies", async () => {
     const { report: r } = await report(HOUSE);
     if (r.property.status !== "ok" || !r.property.glance || r.property.glance.condo)
       throw new Error("no glance");
@@ -98,20 +96,18 @@ describe("loadPlaceReport", () => {
     expect(owner).toContain("EXAMPLE HOLDINGS");
     expect(toMarkdown(reportDocument(r, { audience: "agent" }))).toContain(owner);
     const page = JSON.stringify(reportDocument(r, { audience: "page" }));
-    expect(page).not.toContain(owner);
+    expect(page).toContain(owner);
   });
 
-  it("leaves code-case descriptions out unless asked for", async () => {
-    const without = (await report(HOUSE)).report;
-    const withText = (await report(HOUSE, "caseText=1")).report;
+  it("gives the city's words on code cases, unless asked to leave them out", async () => {
+    const whole = (await report(HOUSE)).report;
+    const short = (await report(HOUSE, "caseText=0")).report;
     const cases = (r: PlaceReport) =>
       r.property.status === "ok" && r.property.cases && "cases" in r.property.cases
-        ? r.property.cases.cases
-        : [];
-    expect(cases(without).every((entry) => entry.description === null)).toBe(true);
-    if (cases(withText).length > 0) {
-      expect(cases(withText).some((entry) => entry.description !== null)).toBe(true);
-    }
+        ? r.property.cases
+        : null;
+    if (cases(whole)) expect(cases(whole)?.descriptions).toBe("included");
+    expect(cases(short)?.cases.every((entry) => entry.description === null) ?? true).toBe(true);
   });
 
   it("stays inside the size budgets", async () => {

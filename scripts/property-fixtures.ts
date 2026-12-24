@@ -32,6 +32,12 @@ import {
 const HOUSE = { lat: 45.5382208, lng: -122.6257477 };
 const OUT = path.join(__dirname, "..", "tests", "e2e", "fixtures", "property");
 const MADE_UP_OWNER = "EXAMPLE HOLDINGS LLC";
+const MADE_UP_MAIL = {
+  OWNERADDR: "100 EXAMPLE PLAZA STE 5",
+  OWNERCITY: "SEATTLE",
+  OWNERSTATE: "WA",
+  OWNERZIP: "98101",
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,6 +76,7 @@ async function main() {
     attributes["OWNER1"] = MADE_UP_OWNER;
     attributes["OWNER2"] = null;
     attributes["OWNER3"] = null;
+    Object.assign(attributes, MADE_UP_MAIL);
   }
   save("taxlot", taxlot);
   const stateIdValue = features[0]?.attributes["STATE_ID"];

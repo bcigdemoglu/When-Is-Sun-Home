@@ -76,7 +76,7 @@ export interface ReportRequest {
   minuteOfDay: number | null;
   observer: Observer;
   parts: ReadonlySet<ReportPart>;
-  /** The city's own words on code cases (they can name people): only when asked for. */
+  /** The city's own words on code cases: given, unless `caseText=0` leaves them out (a shorter answer). */
   caseText: boolean;
   /**
    * Where `place.name` came from: the link's own `n` (anyone can write
@@ -195,7 +195,7 @@ export function reportRequestFromParams(
     minuteOfDay: settings.minuteOfDay,
     observer: settings.observer,
     parts,
-    caseText: flag(params.get("caseText")),
+    caseText: !["0", "false", "no"].includes(params.get("caseText")?.toLowerCase() ?? ""),
     labelSource: place.name !== undefined && place.name !== "" ? "link" : null,
     days: flag(params.get("days")),
     settings: canonical,

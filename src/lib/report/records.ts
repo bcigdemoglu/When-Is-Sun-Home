@@ -4,12 +4,16 @@
  * (`propertyView.ts`, `treesView.ts`).
  *
  * The city's own words (permit and case descriptions) are another party's
- * free text: links, emails and phone numbers are cut (`cityText`), invisible
- * and control characters removed, and the length clipped. The descriptions
- * of CODE CASES can name people (tenants, managers), so they are only given
- * when asked for (`caseText=1`).
+ * free text and public record: passed on whole, only made readable
+ * (`cityText`) and without invisible and control characters, which could
+ * hide instructions to an agent.
  */
 import { permitDate, type Permit } from "@/lib/property/portland";
+import {
+  OCCUPANCY_CONDO_TEXT,
+  occupancyView,
+  type OccupancyView,
+} from "@/components/report/occupancyText";
 import {
   NOT_A_REPORT,
   OUTSIDE_PORTLAND_TEXT,
@@ -85,8 +89,8 @@ import type { Loadable } from "./plan";
 import type { PropertyData } from "./propertyPlan";
 import type { Part } from "./build";
 
-/** Longest piece of the city's free text passed on. */
-export const CITY_TEXT_MAX = 300;
+/** Longest piece of the city's free text passed on: longer than any the city has on file. */
+export const CITY_TEXT_MAX = 4000;
 
 /** Bidi controls, zero-width characters, tags and other invisible or control characters. */
 const INVISIBLE =
@@ -162,6 +166,8 @@ export interface PropertyPart {
         notes: string[];
       }
     | null;
+  /** Who owned the house, and what the records say about who lived in it, and when. */
+  occupancy: OccupancyView | { condo: string } | null;
   askAbout: { title: string; fact: string; ask: string }[] | { none: string } | null;
   work:
     | {
@@ -183,6 +189,12 @@ export interface PropertyPart {
   noLot: string | null;
   notes: string[];
 }
+
+/** The city's words in it are another party's: made safe to pass on. */
+const occupancyPart = (view: OccupancyView): OccupancyView => ({
+  ...view,
+  timeline: view.timeline.map((entry) => ({ ...entry, text: safeText(entry.text) })),
+});
 
 export function propertyPart(
   place: Place,
@@ -236,6 +248,12 @@ export function propertyPart(
             values: valueRows(record),
             notes: [VALUE_NOTE, SALE_LAG_NOTE],
           },
+    occupancy:
+      !record || !permits
+        ? null
+        : condo
+          ? { condo: OCCUPANCY_CONDO_TEXT }
+          : occupancyPart(occupancyView(record, permits.permits, today)),
     askAbout:
       !record || !permits
         ? null

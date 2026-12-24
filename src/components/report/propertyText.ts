@@ -105,10 +105,11 @@ const KEEP_UPPER = new Set([
  * runs of asterisks) go, and text in capitals is put in sentence case
  * ("REPLACE OIL FIRED FURNACE" → "Replace oil fired furnace";
  * "200A SERVICE - FOR 100A PANEL" → "200A service - for 100A panel").
- * Text mostly in mixed case keeps its case.
+ * Text mostly in mixed case keeps its case. Nothing the city published is
+ * cut: what it says about people, links and contacts is part of the record.
  */
 export function cityText(raw: string): string {
-  const value = expandShorthand(redact(raw))
+  const value = expandShorthand(raw)
     .replace(/\b(single|full)\s+(pdf|pdox)(\s+batch)?\b\s*[-:,]?/gi, " ")
     .replace(/\*+/g, " ")
     // "¿" stands where the city's system lost a quote or an inch mark.
@@ -147,14 +148,6 @@ const sentenceStart = (text: string) =>
   text.replace(/[a-z]/, (letter, offset: number) =>
     offset === text.search(/[A-Za-z]/) ? letter.toUpperCase() : letter,
   );
-
-/** Web links, email addresses and phone numbers are cut from the city's free text. */
-function redact(text: string): string {
-  return text
-    .replace(/\s*[-–:]?\s*(\bhttps?:\/\/\S+|\bwww\.\S+)/gi, "")
-    .replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, "[email]")
-    .replace(/(\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, "[phone]");
-}
 
 /** The city's shorthand that hides the words that matter. */
 function expandShorthand(text: string): string {

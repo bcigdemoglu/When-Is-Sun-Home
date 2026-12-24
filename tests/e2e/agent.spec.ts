@@ -95,6 +95,8 @@ test.describe("for agents", () => {
     expect(text).toMatch(/h of direct sun on an average day/);
     expect(text).toContain("## Property records");
     expect(text).toContain(OWNER);
+    expect(text).toContain("### Lived in or rented");
+    expect(text).toContain("The records suggest the owner does not live here.");
     expect(text).toContain("### Worth asking about");
     expect(text).toContain("## Trees (never part of the sun hours)");
     expect(text).toContain("© OpenStreetMap contributors");
@@ -121,7 +123,7 @@ test.describe("for agents", () => {
     expect(report.property.glance.owner).toBe(OWNER);
   });
 
-  test("the page itself, fetched without a browser, holds the report as text, without the owner", async ({
+  test("the page itself, fetched without a browser, holds the whole report as text", async ({
     request,
   }) => {
     const html = await (
@@ -130,7 +132,7 @@ test.describe("for agents", () => {
     expect(html).toContain('id="reading-copy"');
     expect(html).toContain("2124 NE 36th Ave: when is the sun home?");
     expect(html).toContain("Property records");
-    expect(html).not.toContain(OWNER);
+    expect(html).toContain(OWNER);
   });
 
   test("a browser opening the page gets the app alone", async ({ page }) => {

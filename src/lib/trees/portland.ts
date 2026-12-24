@@ -13,11 +13,10 @@
  *    200 records per answer; statistics queries for anything bigger.
  *  - Heritage trees: the city's designated Heritage Trees.
  *  - Neighborhoods: the boundaries of the city's neighborhood associations.
- *  - Taxlots: lot lines (Metro RLIS). The Trees section asks only for the
- *    site address and the lot area (`outFields=SITEADDR,A_T_SQFT`). The
- *    Property section (`lib/property/portland.ts`) asks the same layer for the
- *    values, the last sale and the owner's name; PRIVACY: the owner's mailing
- *    address is never requested, stored, logged or shown, by either section.
+ *  - Taxlots: lot lines (Metro RLIS). The Trees section needs only the site
+ *    address and the lot area; the Property section
+ *    (`lib/property/portland.ts`) asks the same layer for the owner, the
+ *    sale and the values.
  *
  * Trees are NEVER part of a sun-hours number: all of this is information.
  */
@@ -48,10 +47,7 @@ export const NEIGHBORHOODS_SERVICE = `${OPEN_DATA}/COP_OpenData_Boundary/MapServ
 export const TAXLOTS_SERVICE =
   "https://www.portlandmaps.com/arcgis/rest/services/Public/Taxlots/MapServer/0/query";
 
-/**
- * The only taxlot fields ever asked for. PRIVACY: never add the owner,
- * mailing-address or sale fields the layer also has.
- */
+/** The taxlot fields the Trees section needs. */
 export const TAXLOT_FIELDS = "SITEADDR,A_T_SQFT";
 
 /** Street trees this close to the pin are looked at for "the nearest" one. */

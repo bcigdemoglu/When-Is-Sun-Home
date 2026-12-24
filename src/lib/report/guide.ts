@@ -86,7 +86,7 @@ export function guideBlocks(origin = SITE_ORIGIN): Block[] {
           `sections: any of ${REPORT_PARTS.join(", ")}, comma-separated (default: all). In the JSON each is a key of the same name, except ${keys}.`,
         ],
         [
-          "caseText=1: include the city's own descriptions of code cases (left out by default: they can name people). days=1: year.dailySunMinutes in the JSON, the direct sun of each day of the year (needs the year section).",
+          "caseText=0: leave out the city's own descriptions of code cases, for a shorter answer. days=1: year.dailySunMinutes in the JSON, the direct sun of each day of the year (needs the year section).",
         ],
         [
           "Nothing is corrected silently: a lat or lng out of range, a d that is not a date or a t that is not a time is answered with an error, not with a report for another place or day.",
@@ -112,9 +112,6 @@ export function guideBlocks(origin = SITE_ORIGIN): Block[] {
         ],
         [
           `An answer is always HTTP 200 with readable words, except when rate-limited: 429 with Retry-After, past ${RATE_LIMIT_PER_MINUTE} reports a minute from one client.`,
-        ],
-        [
-          "The page's plain-HTML copy leaves out the owner of record; the markdown and the JSON have it.",
         ],
         [
           "The property records are the city's and county's public records, not an inspection or an appraisal.",
