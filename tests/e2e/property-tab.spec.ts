@@ -104,8 +104,9 @@ test.describe("Property tab", () => {
     const lived = part(page, "Lived in or rented");
     await expect(lived).toContainText("The records suggest the owner does not live here.");
     await expect(lived).toContainText("100 Example Plaza Ste 5, Seattle, WA 98101");
-    await expect(lived).toContainText("EXAMPLE HOLDINGS LLC: owner now.");
-    await expect(lived).toContainText("No dated record on file says who lived here.");
+    await expect(lived).toContainText("EXAMPLE HOLDINGS LLC: since May 29, 2015");
+    await expect(lived).toContainText("tax bill sent elsewhere (2025, 2026)");
+    await expect(lived).toContainText("this owner’s deed is document 2015063384");
     await expect(lived).toContainText("To know for certain, ask the seller");
     await expect(sale).toContainText("not an appraisal or a sale estimate");
     await sale.getByLabel("Asking price, from the listing").fill("850000");

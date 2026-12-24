@@ -87,6 +87,7 @@ import type { Place } from "@/lib/types";
 
 import type { Loadable } from "./plan";
 import type { PropertyData } from "./propertyPlan";
+import { readyOr } from "./propertyPlan";
 import type { Part } from "./build";
 
 /** Longest piece of the city's free text passed on: longer than any the city has on file. */
@@ -253,7 +254,15 @@ export function propertyPart(
         ? null
         : condo
           ? { condo: OCCUPANCY_CONDO_TEXT }
-          : occupancyPart(occupancyView(record, permits.permits, today)),
+          : occupancyPart(
+              occupancyView({
+                record,
+                permits: permits.permits,
+                now: readyOr(data.county, null),
+                then: readyOr(data.countyThen, null),
+                today,
+              }),
+            ),
     askAbout:
       !record || !permits
         ? null

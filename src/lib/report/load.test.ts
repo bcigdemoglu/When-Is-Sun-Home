@@ -82,9 +82,12 @@ describe("loadPlaceReport", () => {
     expect([...hosts].sort()).toEqual(["s3.amazonaws.com", "tiles.openfreemap.org"]);
     const all = await report(HOUSE);
     for (const href of all.asked) {
-      expect(["s3.amazonaws.com", "tiles.openfreemap.org", "www.portlandmaps.com"]).toContain(
-        new URL(href).host,
-      );
+      expect([
+        "s3.amazonaws.com",
+        "tiles.openfreemap.org",
+        "www.portlandmaps.com",
+        "www3.multco.us",
+      ]).toContain(new URL(href).host);
     }
   });
 

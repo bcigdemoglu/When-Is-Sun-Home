@@ -6,8 +6,15 @@
  * schools, …) only inside the city. Run by the browser (`useProperty`) and
  * the server (`loadPropertyData`) alike.
  *
- * Host: www.portlandmaps.com only (see `lib/property/portland.ts`). Never a listing site, never Esri.
+ * Hosts: www.portlandmaps.com (`lib/property/portland.ts`) and, for the deed, the county's own
+ * www3.multco.us (`lib/property/county.ts`). Never a listing site, never Esri.
  */
+import {
+  countyRollThenUrl,
+  countyRollUrl,
+  parseCountyRoll,
+  type CountyRoll,
+} from "@/lib/property/county";
 import {
   buildingsUrl,
   chooseRecord,
@@ -81,6 +88,10 @@ export interface PropertyRecords {
   lot: PropertyLot | null;
   buildings: Building[];
   permits: { permits: Permit[]; truncated: boolean };
+  /** The county's roll for the house: its latest deed and exemptions. Null: not in it. */
+  county: CountyRoll | null;
+  /** The same as it stood in August 2025, which names the owner before a newer deed. */
+  countyThen: CountyRoll | null;
   zoning: Zoning | null;
   flood: FloodZone | null;
   landslide: boolean;
@@ -155,6 +166,20 @@ function ofLot<K extends keyof PropertyRecords>(
   };
 }
 
+/** The county's roll for the house, by its property id. */
+function ofRoll(id: "county" | "countyThen", url: (propertyId: string) => string) {
+  return {
+    id,
+    decide: (_input: PropertyInput, before: Before): Decision<CountyRoll | null> =>
+      after(before.lot, (lot) => {
+        const propertyId = lot?.record.propertyId ?? null;
+        return propertyId === null
+          ? NONE
+          : ask(["property", id, propertyId], url(propertyId), parseCountyRoll);
+      }),
+  };
+}
+
 /** Where the lot's answer is cached. */
 export const lotKey = ({ spot, wanted }: PropertyInput): (string | number)[] => [
   "property",
@@ -185,6 +210,8 @@ export const PROPERTY_PLAN: Plan<PropertyInput, PropertyRecords> = [
   },
   ofLot("buildings", buildingsUrl, parseBuildings),
   ofLot("permits", permitsUrl, parsePermits),
+  ofRoll("county", countyRollUrl),
+  ofRoll("countyThen", countyRollThenUrl),
   atSpot("zoning", zoningUrl, parseZoning),
   atSpot("flood", floodUrl, parseFlood),
   atSpot("landslide", landslideUrl, parseInside),
@@ -206,6 +233,14 @@ export async function loadPropertyData(
 ): Promise<PropertyData> {
   const input = propertyInput(place);
   return { inCity: input.inCity, ...(await runPlan(PROPERTY_PLAN, input, fetchJson, signal)) };
+}
+
+/** The county's two rolls once both have settled; null where one could not be had. */
+export function countyRolls(
+  data: Pick<PropertyData, "county" | "countyThen">,
+): { now: CountyRoll | null; then: CountyRoll | null } | null {
+  if (data.county.state === "loading" || data.countyThen.state === "loading") return null;
+  return { now: readyOr(data.county, null), then: readyOr(data.countyThen, null) };
 }
 
 /** A value, or `fallback` until it is ready. */

@@ -394,7 +394,17 @@ const propertyJson = (route: Route, name: string) =>
 export const PROPERTY_TAXLOT_URL =
   /^https:\/\/www\.portlandmaps\.com\/arcgis\/rest\/services\/Public\/Taxlots\/MapServer\/0\/query\?.*outFields=[^&]*PROPERTYID/;
 /** The services only the Property section asks, by fixture name (see `src/lib/property/portland.ts`). */
+/** The test house by its lot (the city's records) or its property id (the county's). */
+export const PROPERTY_LOT = /1N1E25DB {2}1900|R291657/;
 export const PROPERTY_SERVICES: [RegExp, string][] = [
+  [
+    /^https:\/\/www3\.multco\.us\/gisagspublic\/rest\/services\/DART\/Taxlots_Orion_Public\/MapServer\/0\/query\?/,
+    "county",
+  ],
+  [
+    /^https:\/\/www3\.multco\.us\/gisagspublic\/rest\/services\/EmergencyManagement\/Westside_Wildfire\/MapServer\/6\/query\?/,
+    "county-then",
+  ],
   [
     /^https:\/\/www\.portlandmaps\.com\/od\/rest\/services\/COP_OpenData_Property\/MapServer\/184\/query\?/,
     "buildings",
@@ -467,7 +477,7 @@ export async function mockPropertyRecords(page: Page): Promise<void> {
   for (const [url, name] of PROPERTY_SERVICES) {
     await page.route(url, (route) => {
       const where = new URL(route.request().url()).searchParams.get("where");
-      if (where !== null && where !== "" && !where.includes("1N1E25DB  1900")) {
+      if (where !== null && where !== "" && !PROPERTY_LOT.test(where)) {
         return noFeatures(route);
       }
       return propertyJson(route, name);

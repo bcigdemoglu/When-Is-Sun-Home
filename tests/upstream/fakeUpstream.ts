@@ -15,6 +15,7 @@ import {
   BUILDING_TILE_URL,
   HERITAGE_TREES_URL,
   NEIGHBORHOODS_URL,
+  PROPERTY_LOT,
   PROPERTY_SERVICES,
   PROPERTY_TAXLOT_URL,
   STREET_TREES_URL,
@@ -87,13 +88,13 @@ export function fakeUpstreamResponse(href: string): Response {
     if (q.includes("pacific")) return json("e2e/fixtures/photon/search-pacific.json");
     return json("e2e/fixtures/photon/empty.json");
   }
-  if (url.host === "www.portlandmaps.com") {
+  if (url.host === "www.portlandmaps.com" || url.host === "www3.multco.us") {
     if (PROPERTY_TAXLOT_URL.test(href))
       return atHouse(url) ? json("e2e/fixtures/property/taxlot.json") : noFeatures();
     for (const [pattern, name] of PROPERTY_SERVICES) {
       if (!pattern.test(href)) continue;
       const where = url.searchParams.get("where");
-      if (where !== null && where !== "" && !where.includes("1N1E25DB  1900")) return noFeatures();
+      if (where !== null && where !== "" && !PROPERTY_LOT.test(where)) return noFeatures();
       return json(`e2e/fixtures/property/${name}.json`);
     }
     if (STREET_TREES_URL.test(href)) {

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Everything the report's Property section asks the City of Portland for,
+ * Everything the report's Property section asks the City of Portland and the county for,
  * fetched only once the section has been opened (`enabled`), each answer
  * cached per place by TanStack Query, every failure quiet (a part says it
  * could not load and offers to try again).
@@ -51,6 +51,8 @@ const S = {
   lot: step("lot"),
   buildings: step("buildings"),
   permits: step("permits"),
+  county: step("county"),
+  countyThen: step("countyThen"),
   zoning: step("zoning"),
   flood: step("flood"),
   landslide: step("landslide"),
@@ -78,6 +80,8 @@ export function useProperty(place: Place, enabled: boolean): PropertyData {
   const before: Partial<PropertyStates> = { city: city.state, lot: lot.state };
   const buildings = usePlanStep(S.buildings, input, before, go, f);
   const permits = usePlanStep(S.permits, input, before, go, f);
+  const county = usePlanStep(S.county, input, before, go, f);
+  const countyThen = usePlanStep(S.countyThen, input, before, go, f);
   const zoning = usePlanStep(S.zoning, input, before, go, f);
   const flood = usePlanStep(S.flood, input, before, go, f);
   const landslide = usePlanStep(S.landslide, input, before, go, f);
@@ -95,6 +99,8 @@ export function useProperty(place: Place, enabled: boolean): PropertyData {
     lot,
     buildings,
     permits,
+    county,
+    countyThen,
     zoning,
     flood,
     landslide,
@@ -113,6 +119,8 @@ export function useProperty(place: Place, enabled: boolean): PropertyData {
     lot: lot.state,
     buildings: buildings.state,
     permits: permits.state,
+    county: county.state,
+    countyThen: countyThen.state,
     zoning: zoning.state,
     flood: flood.state,
     landslide: landslide.state,

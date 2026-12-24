@@ -235,7 +235,10 @@ const positive = (value: unknown) => {
   const n = number(value);
   return n !== null && n > 0 ? n : null;
 };
-const attributesOf = (answer: unknown) => featuresOf(answer).map((f) => f.attributes ?? {});
+/** The rows of an ArcGIS answer; throws on an error answer. */
+export function attributesOf(answer: unknown): Record<string, unknown>[] {
+  return featuresOf(answer).map((f) => f.attributes ?? {});
+}
 
 /** Portland's time zone: the report's dates for the city's records are its wall-clock dates. */
 export const PORTLAND_TIME_ZONE = "America/Los_Angeles";

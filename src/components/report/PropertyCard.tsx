@@ -61,17 +61,13 @@ import {
   workSummary,
   type SaleMark,
 } from "./propertyView";
-import {
-  OCCUPANCY_CONDO_TEXT,
-  occupancyView,
-  underText,
-  type OccupancyView,
-} from "./occupancyText";
+import { OCCUPANCY_CONDO_TEXT, occupancyView, type OccupancyView } from "./occupancyText";
 import { OutLinks } from "./OutLinks";
 import { REPORT_SECTION_IDS } from "./sections";
 import { Failed, Figures, Loaded, Part, Waiting, useOpened } from "./sectionParts";
 import type { Loadable } from "./treesModel";
 import { useProperty, type PropertyData, type PropertyLot } from "./useProperty";
+import { countyRolls } from "@/lib/report/propertyPlan";
 
 /** Work records listed before "Show all". */
 const WORK_SHOWN = 6;
@@ -179,11 +175,16 @@ function OccupancyPart({ data, today }: { data: PropertyData; today: string | nu
             <p className="text-[15px]/[22px] text-ink-2">{OCCUPANCY_CONDO_TEXT}</p>
           ) : (
             <Loaded value={data.permits} what="the city's records" onRetry={data.retry}>
-              {({ permits }) =>
-                today === null ? null : (
-                  <Occupancy view={occupancyView(found.record, permits, today)} />
-                )
-              }
+              {({ permits }) => {
+                const rolls = countyRolls(data);
+                return today === null || rolls === null ? (
+                  <Waiting />
+                ) : (
+                  <Occupancy
+                    view={occupancyView({ record: found.record, permits, ...rolls, today })}
+                  />
+                );
+              }}
             </Loaded>
           )
         }
@@ -199,13 +200,23 @@ function Occupancy({ view }: { view: OccupancyView }) {
     <div className="text-[13px]/5 text-ink-2">
       <p className="text-[15px]/[22px] font-medium text-ink">{view.headline}</p>
       <p className="mt-1">{view.taxBill.text}</p>
+      {view.exemption !== null && <p className="mt-1">{view.exemption}</p>}
       <h4 className="mt-3 font-semibold text-ink">Who owned it</h4>
-      <ul className="mt-1 flex flex-col gap-1">
+      <ol className="mt-1">
         {view.owners.map((owner) => (
-          <li key={owner.text}>{owner.text}</li>
+          <li key={owner.text} className="border-t border-line py-2 first:border-t-0">
+            <p className="text-ink">{owner.text}</p>
+            <p>{owner.livedText}</p>
+          </li>
         ))}
-      </ul>
-      <h4 className="mt-3 font-semibold text-ink">What the records say, and when</h4>
+      </ol>
+      <p className="text-xs/4 text-ink-3">
+        {view.trace.text}{" "}
+        <a href={view.trace.url} target="_blank" rel="noopener noreferrer" className={LINK}>
+          Open the recorder’s search
+        </a>
+      </p>
+      <h4 className="mt-3 font-semibold text-ink">The dated records</h4>
       {view.noTimeline !== null ? (
         <p className="mt-1">{view.noTimeline}</p>
       ) : (
@@ -224,7 +235,6 @@ function Occupancy({ view }: { view: OccupancyView }) {
               </p>
               <p className="text-xs/4 text-ink-3">
                 {formatDate(entry.date, { year: true })}
-                {underText(entry.under) !== "" && ` · ${underText(entry.under)}`}
                 {hasText(entry.url) && (
                   <>
                     {" · "}
@@ -250,7 +260,11 @@ function Occupancy({ view }: { view: OccupancyView }) {
           {all ? "Show fewer" : `Show all ${view.timeline.length}`}
         </button>
       )}
-      <p className="mt-3 text-xs/4 text-ink-3">{view.note}</p>
+      {view.notes.map((note) => (
+        <p key={note} className="mt-3 text-xs/4 text-ink-3">
+          {note}
+        </p>
+      ))}
       <h4 className="mt-3 font-semibold text-ink">To know for certain, ask the seller</h4>
       <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 marker:text-ink-3">
         {view.askSeller.map((question) => (

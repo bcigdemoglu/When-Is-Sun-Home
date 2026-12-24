@@ -10,26 +10,29 @@
  *    complaints and permits say in words (then),
  *  - who owned it from when.
  *
- * Measured on 1,900 Portland houses (December 2026): the tax bill goes to
- * the house for 74% of the houses the city labelled owner occupied within
- * the year, and for 24% of those it labelled rentals. One record is a hint;
- * several that agree are worth more. Pure: no React, no network.
+ * Measured in Portland (December 2026): the tax bill goes elsewhere for 21% of
+ * all houses, for 72% of those the city labelled rentals, and for 21% of
+ * those it labelled owner occupied: that label is what an inspector picks
+ * for any house someone lives in, so it is shown but never counted. One
+ * record is a hint; several that agree are worth more.
+ * Pure: no React, no network.
  */
 import { parseStreetAddress, sameAddress } from "@/lib/trees/portland";
+import { LIVE_IN_EXEMPTIONS, shareAName, type CountyRoll, type Deed } from "./county";
 import { isCompanyName, type MailingAddress, type Permit, type PropertyRecord } from "./portland";
 
 /** What one record says about the house at its date. */
 export type Says = "owner" | "rented" | "short_term_rental" | "vacant" | "not_owner";
 
 export interface Evidence {
-  /** ISO date; null for how things stand now. */
-  date: string | null;
+  /** ISO date. */
+  date: string;
   says: Says;
-  source: "tax_mail" | "city_label" | "rental_permit" | "city_words";
-  /** The city's record it comes from (none for the tax bill). */
+  source: "tax_mail" | "tax_exemption" | "city_label" | "rental_permit" | "city_words";
+  /** Where the tax bill went (`tax_mail` only). */
+  mail: MailingAddress | null;
+  /** The city's record it comes from (none for the county's). */
   permit: Permit | null;
-  /** Which owner it falls under, going by the last recorded sale. */
-  under: "current" | "earlier" | "unknown";
 }
 
 // ─── Where the tax bill goes ───────────────────────────────────────────────
@@ -129,67 +132,211 @@ function saysOf(permit: Permit): Pick<Evidence, "says" | "source"> | null {
   return OWNER.test(text) ? { says: "owner", source: "city_words" } : null;
 }
 
-/** Every dated record that bears on who lived in the house, newest first. */
-export function datedEvidence(permits: readonly Permit[], soldOn: string | null): Evidence[] {
-  return permits
-    .flatMap((permit): Evidence[] => {
-      const says = saysOf(permit);
-      const date = permit.opened ?? permit.issued;
-      if (says === null || date === null) return [];
-      const under = soldOn === null ? "unknown" : date >= soldOn ? "current" : "earlier";
-      return [{ ...says, date, permit, under }];
-    })
-    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+/** Every dated city record that bears on who lived in the house, newest first. */
+function cityEvidence(permits: readonly Permit[]): Evidence[] {
+  return permits.flatMap((permit): Evidence[] => {
+    const says = saysOf(permit);
+    const date = permit.opened ?? permit.issued;
+    return says === null || date === null ? [] : [{ ...says, date, permit, mail: null }];
+  });
+}
+
+// ─── Who owned it, from when to when ───────────────────────────────────────
+
+/** How an owner came by the house: bought, or by a deed without a price (a trust, a family…). */
+export type Acquired = "sale" | "transfer" | "unknown";
+
+/** What the records of a time suggest about the owner living there. */
+export type OccupancyNow =
+  "likely_owner_occupied" | "likely_not_owner_occupied" | "mixed" | "unknown";
+
+export interface OwnerSpan {
+  /** As the county writes them; null for owners the records do not name. */
+  names: string | null;
+  /** ISO dates; `to` is null for the present owner. */
+  from: string | null;
+  to: string | null;
+  acquired: Acquired;
+  deed: Deed | null;
+  /**
+   * "same_name": the owner before shares a name with this one (likely the
+   * same family, or its trust). "maybe_same": nobody is named for this time,
+   * and the deed that ended it had no price, so it may be the same owner.
+   */
+  tie: "same_name" | "maybe_same" | null;
+  /** The dated records that fall in it, newest first. */
+  evidence: Evidence[];
+  lived: OccupancyNow;
+}
+
+function startOf(
+  deed: Deed | null,
+  record: PropertyRecord | null,
+): Pick<OwnerSpan, "from" | "acquired"> {
+  if (deed !== null && deed.priceUsd !== null) {
+    return { from: deed.sold ?? deed.recorded, acquired: "sale" };
+  }
+  const from = deed?.recorded ?? deed?.sold ?? null;
+  if (from !== null) return { from, acquired: "transfer" };
+  const sale = record?.lastSale ?? null;
+  return sale === null
+    ? { from: null, acquired: "unknown" }
+    : { from: sale.date, acquired: "sale" };
+}
+
+/** The records speak for the owner living there, or against it; a short-term rental does neither. */
+function weigh(evidence: readonly Evidence[]): OccupancyNow {
+  const voices = new Set(
+    evidence
+      .filter(({ says, source }) => {
+        // Its permit needs a resident: who may be the owner or a tenant.
+        if (says === "short_term_rental") return false;
+        return !(says === "owner" && source === "city_label");
+      })
+      .map(({ says }) => says === "owner"),
+  );
+  if (voices.size === 0) return "unknown";
+  if (voices.size === 2) return "mixed";
+  return voices.has(true) ? "likely_owner_occupied" : "likely_not_owner_occupied";
+}
+
+/** Where the tax bill went on a day, as evidence; null when that says nothing. */
+function mailEvidence(
+  mail: MailingAddress | null,
+  owner: string,
+  record: PropertyRecord,
+  date: string,
+): Evidence | null {
+  const goes = mailGoes(mail, record);
+  // A company cannot live in a house: its mail coming here says nothing.
+  if (goes === "unclear" || (goes === "here" && isCompanyName(owner))) return null;
+  return {
+    date,
+    says: goes === "here" ? "owner" : "not_owner",
+    source: "tax_mail",
+    mail,
+    permit: null,
+  };
 }
 
 // ─── Put together ──────────────────────────────────────────────────────────
 
-export type OccupancyNow =
-  "likely_owner_occupied" | "likely_not_owner_occupied" | "mixed" | "unknown";
+export interface OccupancySources {
+  record: PropertyRecord;
+  permits: readonly Permit[];
+  /** The county's roll now, and as it stood in August 2025 (null: not to be had). */
+  now: CountyRoll | null;
+  then: CountyRoll | null;
+  /** ISO date at the place. */
+  today: string;
+}
 
 export interface OccupancyRead {
   now: OccupancyNow;
   mail: MailGoes;
   company: boolean;
-  /** The last recorded sale: the present owner's start, as far as the record goes. */
-  ownedSince: string | null;
-  /** Dated records, newest first (the tax bill is `mail`). */
-  evidence: Evidence[];
+  /** Exemption codes that require the owner to live there. */
+  exemptions: string[];
+  /** Newest first; the last may stand for everyone before the records begin. */
+  owners: OwnerSpan[];
 }
 
 /** A dated record speaks for "now" this long, years (and only if it is the present owner's). */
 const RECENT_YEARS = 3;
 
-export function readOccupancy(
-  record: PropertyRecord,
-  permits: readonly Permit[],
-  today: string,
-): OccupancyRead {
-  const ownedSince = record.lastSale?.date ?? null;
-  const evidence = datedEvidence(permits, ownedSince);
+export function readOccupancy({
+  record,
+  permits,
+  now,
+  then,
+  today,
+}: OccupancySources): OccupancyRead {
+  const names = record.owners.length > 0 ? record.owners.join(" & ") : (now?.owner ?? "");
+  const company = isCompanyName(names);
   const mail = mailGoes(record.ownerMail, record);
-  const company = record.owners.some(isCompanyName);
-  const since = `${String(Number(today.slice(0, 4)) - RECENT_YEARS)}${today.slice(4)}`;
-  const latest = evidence.find(
-    (item) => item.under !== "earlier" && item.date !== null && item.date >= since,
+  const exemptions = (now?.exemptions ?? []).filter((code) => LIVE_IN_EXEMPTIONS.has(code));
+
+  // The older copy counts only while it IS older (it may be refreshed any day).
+  const thenDay = then?.asOf ?? null;
+  const past =
+    then !== null && now !== null && thenDay !== null && thenDay < (now.asOf ?? today)
+      ? { roll: then, day: thenDay, newDeed: then.deed.instrument !== now.deed.instrument }
+      : null;
+  const thenMail = past ? mailEvidence(past.roll.mail, past.roll.owner, record, past.day) : null;
+  const nowEvidence = [
+    mailEvidence(record.ownerMail, names, record, today),
+    ...exemptions.slice(0, 1).map((): Evidence => ({
+      date: today,
+      says: "owner",
+      source: "tax_exemption",
+      mail: null,
+      permit: null,
+    })),
+  ].filter((item) => item !== null);
+  const evidence = [...nowEvidence, ...(thenMail ? [thenMail] : []), ...cityEvidence(permits)].sort(
+    (a, b) => b.date.localeCompare(a.date),
   );
-  // A company cannot live in a house: its mail coming here says nothing.
-  const byMail = mail === "elsewhere" ? "not_owner" : mail === "here" && !company ? "owner" : null;
-  // A short-term-rental permit needs a resident: it does not speak against one.
-  const byCity =
-    latest === undefined || latest.says === "short_term_rental"
-      ? null
-      : latest.says === "owner"
-        ? "owner"
-        : "not_owner";
-  const voices = new Set([byMail, byCity].filter((voice) => voice !== null));
-  const now: OccupancyNow =
-    voices.size === 0
-      ? "unknown"
-      : voices.size === 2
-        ? "mixed"
-        : voices.has("owner")
-          ? "likely_owner_occupied"
-          : "likely_not_owner_occupied";
-  return { now, mail, company, ownedSince, evidence };
+
+  // The deed has changed since the older copy: that copy names the owner before.
+  const before = past?.newDeed === true && past.roll.deed.instrument !== "" ? past.roll : null;
+  const owners: OwnerSpan[] = [];
+  const add = (span: Pick<OwnerSpan, "names" | "from" | "to" | "acquired" | "deed" | "tie">) => {
+    const within = evidence.filter(
+      ({ date }) =>
+        (span.from === null || date >= span.from) && (span.to === null || date < span.to),
+    );
+    // "Everyone before" may be several owners over decades: no one reading fits them.
+    owners.push({
+      ...span,
+      evidence: within,
+      lived: span.names === null && span.to !== null ? "unknown" : weigh(within),
+    });
+  };
+
+  const current = startOf(now?.deed ?? null, record);
+  add({
+    names: names === "" ? null : names,
+    ...current,
+    to: null,
+    deed: now?.deed ?? null,
+    // Between a buyer and a seller, a shared (first) name is a coincidence.
+    tie:
+      before !== null && current.acquired !== "sale" && shareAName(names, before.owner)
+        ? "same_name"
+        : null,
+  });
+  let earliest = current;
+  if (before !== null && current.from !== null) {
+    const start = startOf(before.deed, null);
+    // A copy that lags its own deed cannot date the owner before it.
+    const from = start.from !== null && start.from < current.from ? start.from : null;
+    earliest = { from, acquired: from === null ? "unknown" : start.acquired };
+    add({
+      names: before.owner === "" ? null : before.owner,
+      ...earliest,
+      to: current.from,
+      deed: before.deed,
+      tie: null,
+    });
+  }
+  if (earliest.from !== null) {
+    add({
+      names: null,
+      from: null,
+      to: earliest.from,
+      acquired: "unknown",
+      deed: null,
+      // After a deed without a price, the owner before may be the same one.
+      tie: earliest.acquired === "transfer" ? "maybe_same" : null,
+    });
+  }
+
+  const since = `${String(Number(today.slice(0, 4)) - RECENT_YEARS)}${today.slice(4)}`;
+  return {
+    now: weigh((owners[0]?.evidence ?? []).filter(({ date }) => date >= since)),
+    mail,
+    company,
+    exemptions,
+    owners,
+  };
 }

@@ -45,7 +45,7 @@ export function guideBlocks(origin = SITE_ORIGIN): Block[] {
     {
       kind: "paragraph",
       parts: [
-        "The property records (City of Portland only) are what the city and county have on file: the last sale, the county's values, the owner of record, permits and code cases, hazards, zoning, schools and street trees.",
+        "The property records (City of Portland only) are what the city and county have on file: the last sale, the county's values, the owner of record, who owned it before and since when, what the records suggest about whether the owner lived there or rented it out (and in which years), permits and code cases, hazards, zoning, schools and street trees.",
       ],
     },
     { kind: "heading", level: 2, text: "For AI agents and scripts" },
@@ -115,6 +115,7 @@ export function guideBlocks(origin = SITE_ORIGIN): Block[] {
         ],
         [
           "The property records are the city's and county's public records, not an inspection or an appraisal.",
+          "Whether a house was lived in by its owner or rented is read from signs (where the tax bill goes, exemptions, city cases and permits), each with its date. No public record proves it: pass it on as what the records suggest.",
         ],
       ],
     },

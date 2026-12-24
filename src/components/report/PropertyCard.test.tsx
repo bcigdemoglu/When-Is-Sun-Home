@@ -31,6 +31,8 @@ function answerFor(url: string): string {
     [/PBOT_Planning\/MapServer\/75\//, "waivers"],
     [/PlanningDevelopment\/MapServer\/22\//, "lids"],
     [/PBOT_Assets\/MapServer\/139\//, "streets"],
+    [/Taxlots_Orion_Public\/MapServer\/0\//, "county"],
+    [/Westside_Wildfire\/MapServer\/6\//, "county-then"],
   ];
   const name = table.find(([pattern]) => pattern.test(pathname))?.[1];
   if (name === undefined) throw new Error(`unexpected request ${url}`);
@@ -67,17 +69,17 @@ const open = () =>
   });
 
 describe("PropertyCard", () => {
-  it("asks nothing until it is scrolled into view, then only the city", async () => {
+  it("asks nothing until it is scrolled into view, then only the city and the county", async () => {
     renderCard({ lat: 45.5382208, lng: -122.6257477, name: "2124 NE 36th Ave, Portland" });
     expect(screen.getByRole("heading", { level: 2, name: "Property" })).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
 
     await open();
     await vi.waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledTimes(15);
+      expect(fetchSpy).toHaveBeenCalledTimes(17);
     });
     for (const [url] of fetchSpy.mock.calls) {
-      expect(new URL(url).hostname).toBe("www.portlandmaps.com");
+      expect(["www.portlandmaps.com", "www3.multco.us"]).toContain(new URL(url).hostname);
     }
   });
 

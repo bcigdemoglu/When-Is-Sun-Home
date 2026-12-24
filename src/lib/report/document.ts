@@ -8,7 +8,7 @@
  * Both say the same about the place; the page's copy (`audience: "page"`)
  * differs only in its links.
  */
-import { underText, type OccupancyView } from "@/components/report/occupancyText";
+import type { OccupancyView } from "@/components/report/occupancyText";
 import { PROPERTY_PARTS } from "@/components/report/propertyView";
 
 import { normalizeQuery } from "./resolve";
@@ -527,22 +527,20 @@ function formatMinutes(minutes: number): string {
 
 function occupancyBlocks(view: OccupancyView): Block[] {
   return [
-    p(`${view.headline} ${view.taxBill.text}`),
-    p("Who owned it:"),
-    list(view.owners.map((owner) => [owner.text])),
-    p("What the records say, and when:"),
+    p([view.headline, view.taxBill.text, view.exemption].filter(filled).join(" ")),
+    p("Who owned it, and what the records of that time say:"),
+    list(view.owners.map((owner) => [`${owner.text} ${owner.livedText}`])),
+    p(`${view.trace.text} `, link("County recorder", view.trace.url)),
+    p("The dated records:"),
     view.noTimeline !== null
       ? p(view.noTimeline)
       : list(
-          view.timeline.map((entry) => {
-            const under = underText(entry.under);
-            return [
-              `${entry.date} ${entry.label}${under !== "" ? ` (${under})` : ""}: ${entry.text}`,
-              ...(filled(entry.url) ? [" · ", link("record", entry.url)] : []),
-            ];
-          }),
+          view.timeline.map((entry) => [
+            `${entry.date} ${entry.label}: ${entry.text}`,
+            ...(filled(entry.url) ? [" · ", link("record", entry.url)] : []),
+          ]),
         ),
-    p(view.note),
+    ...view.notes.map((note) => p(note)),
     p("To know for certain, ask the seller:"),
     list(view.askSeller.map((question) => [question])),
   ];

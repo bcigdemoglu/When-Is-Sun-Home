@@ -267,7 +267,7 @@ export function glanceFigures(record: PropertyRecord): Figure[] {
   ];
 }
 
-/** The owner of record (the NAME only: the mailing address is never asked for). */
+/** The owner of record (where their tax bill goes: `occupancyText.ts`). */
 export function ownerOf(record: PropertyRecord): { text: string; company: boolean } {
   return {
     text: record.owners.length > 0 ? record.owners.join(" & ") : "not on file",

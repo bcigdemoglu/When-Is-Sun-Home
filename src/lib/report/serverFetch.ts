@@ -33,6 +33,7 @@ export const UPSTREAM_HOSTS: Readonly<Record<string, HostRule>> = {
   "overpass-api.de": { parallel: 1, revalidateS: 0 },
   "overpass.private.coffee": { parallel: 1, revalidateS: 0 },
   "www.portlandmaps.com": { parallel: 2, revalidateS: DAY_S },
+  "www3.multco.us": { parallel: 2, revalidateS: DAY_S },
   "photon.komoot.io": { parallel: 1, revalidateS: DAY_S },
 };
 
