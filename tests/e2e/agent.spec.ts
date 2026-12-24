@@ -100,7 +100,10 @@ test.describe("for agents", () => {
     expect(text).toContain("The records suggest the owner does not live here.");
     expect(text).toContain("### Worth asking about");
     expect(text).toContain("## Trees (never part of the sun hours)");
-    expect(text).toContain("© OpenStreetMap contributors");
+    // The credit the building data requires, whoever looked the address up.
+    expect(text).toContain(
+      "Building data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)",
+    );
   });
 
   test("an address the city's list was not asked for is said to be the lookup's first match", async ({
