@@ -40,11 +40,24 @@ const PLAIN_NUMBER = /^[1-9]\d*\s/;
 export interface PortlandQuery {
   address: StreetAddress;
   postcode: string | null;
+  /** The text names Portland right after the street, so the ZIP is not all that places it. */
+  inTown: boolean;
+}
+
+export interface PortlandHouse {
+  place: Place;
+  /**
+   * False when the text's ZIP is not the city's for that house. The county and
+   * the city disagree on it for 1 in 100 houses in the northeast (97211 or
+   * 97212), so the house is still the likely one.
+   */
+  zipAgrees: boolean;
 }
 
 /** The Portland house a text names, or null when it names none for certain. */
 export function portlandAddressIn(text: string): PortlandQuery | null {
-  const match = CITY.exec(text.trim()) ?? ZIP.exec(text.trim());
+  const named = CITY.exec(text.trim());
+  const match = named ?? ZIP.exec(text.trim());
   const [, head = "", postcode = null] = match ?? [];
   const [street = "", ...between] = head
     .replace(UNIT, "")
@@ -53,9 +66,10 @@ export function portlandAddressIn(text: string): PortlandQuery | null {
   if (!PLAIN_NUMBER.test(street)) return null;
   // Something between street and city may be a neighborhood, or another town
   // ("…, Vancouver, WA near Portland"): then only a ZIP can settle it.
-  if (between.some((part) => part !== "") && postcode === null) return null;
+  const direct = between.every((part) => part === "");
+  if (!direct && postcode === null) return null;
   const address = parseStreetAddress(street);
-  return address ? { address, postcode } : null;
+  return address ? { address, postcode, inTown: named !== null && direct } : null;
 }
 
 export function portlandAddressUrl({ number, street }: StreetAddress): URL {
@@ -72,22 +86,23 @@ export function portlandAddressUrl({ number, street }: StreetAddress): URL {
 }
 
 /** The one house the city's answer gives for the query, or null. */
-export function parsePortlandAddress(answer: unknown, query: PortlandQuery): Place | null {
+export function parsePortlandAddress(answer: unknown, query: PortlandQuery): PortlandHouse | null {
   const features = isRecord(answer) ? answer["features"] : undefined;
   if (!Array.isArray(features)) return null;
-  const places = features.flatMap((feature: unknown): Place[] => {
+  const houses = features.flatMap((feature: unknown): PortlandHouse[] => {
     const row = isRecord(feature) ? feature["attributes"] : undefined;
     if (!isRecord(row) || row["JURISDICTION_NAME"] !== "PORTLAND") return [];
     const { ADDRESS_FULL: full, ZIP_CODE: zip, LATITUDE: lat, LONGITUDE: lng } = row;
     if (typeof full !== "string" || typeof lat !== "number" || typeof lng !== "number") return [];
     if (!sameAddress(parseStreetAddress(full), query.address)) return [];
     const postcode = typeof zip === "string" ? zip.trim() : "";
-    if (query.postcode !== null && postcode !== query.postcode) return [];
+    const zipAgrees = query.postcode === null || postcode === query.postcode;
+    if (!zipAgrees && !query.inTown) return [];
     if (!inPortland({ lat, lng })) return [];
     const name = `${addressLabel(query.address)}, Portland, OR ${postcode}`.trim();
-    return [{ lat, lng, name }];
+    return [{ place: { lat, lng, name }, zipAgrees }];
   });
-  return places.length === 1 ? (places[0] ?? null) : null;
+  return houses.length === 1 ? (houses[0] ?? null) : null;
 }
 
 /** The house, or null when the city does not know it or does not answer. */
@@ -95,7 +110,7 @@ export async function findPortlandAddress(
   text: string,
   fetchImpl: typeof fetch,
   signal?: AbortSignal,
-): Promise<Place | null> {
+): Promise<PortlandHouse | null> {
   const query = portlandAddressIn(text);
   if (!query) return null;
   try {
