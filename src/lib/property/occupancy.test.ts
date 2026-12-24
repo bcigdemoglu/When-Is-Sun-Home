@@ -330,6 +330,24 @@ describe("what the records say about who lived there", () => {
     ]);
   });
 
+  it("reads the city's other labels, and an owner said to live elsewhere", () => {
+    const says = (kind: string, type: string, text: string) =>
+      cityRecords(read(records([kind, type, text, "2020-08-10"]))).map(([, what]) => what);
+    expect(says("Nuisance", "Occupied Building", "TRASH")).toEqual(["occupied"]);
+    expect(says("Housing", "Garbage Service", "NO SERVICE")).toEqual(["rented"]);
+    expect(says("Nuisance", "Occupied Building", "THIS MAYBE A RENTAL").sort()).toEqual([
+      "occupied",
+      "rented",
+    ]);
+    expect(says("Housing", "General", "Owner lives in California")).toEqual(["not_owner"]);
+    expect(says("Zoning", "Zoning", "Owner does not live on property")).toEqual([]);
+    expect(says("Code Compliance", "Zoning", "Owner does not live on property")).toEqual([
+      "not_owner",
+    ]);
+    expect(says("Housing", "General", "Owner lives in the basement")).toEqual(["owner"]);
+    expect(says("Housing", "General", "HOUSE NOW VACANT")).toEqual(["vacant"]);
+  });
+
   it("reads rooms let by an owner as that, and a denial as nothing", () => {
     const says = (...rows: [string, string, string, string][]) =>
       cityRecords(read(records(...rows))).map(([, what]) => what);
@@ -343,8 +361,9 @@ describe("what the records say about who lived there", () => {
     for (const text of [
       "NOT OWNER OCCUPIED",
       "Non-owner occupied",
-      "Owner lives out of state",
       "This is not a vacant house",
+      "This is not a rental",
+      "Left by a rental truck",
     ]) {
       expect(says(["Housing", "General", text, day]), text).toEqual([]);
     }

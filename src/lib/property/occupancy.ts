@@ -120,20 +120,26 @@ export function mailGoes(mail: MailingAddress | null, record: PropertyRecord): M
 
 const LABELS: Record<string, Says> = {
   "owner occupied": "occupied",
+  "occupied building": "occupied",
   "residential rental": "rented",
+  // City Code 29.30.140: a landlord must provide it (the bill goes to the house for 34%, not the usual 81%).
+  "garbage service": "rented",
   vacant: "vacant",
 };
 const SHORT_TERM = /air\s?-?b\s?(n|and)\s?-?b\b|\bvrbo\b|short[-\s]?term\s+rent|\bASTR\b/i;
 const RENTED =
-  /\b(tenants?|renters?|land\s?lord|rental\s+(house|home|property|unit|bedrooms?|rooms?)|separate\s+rental|(is|being|been|was)\s+rented|rent(s|ing|ed)?\s+(it|out|to|the|rooms?))\b/i;
+  /\b(tenants?|renters?|land\s?lord|rental\s+(house|home|property|unit|bedrooms?|rooms?|with|w\/o|has|is|does)|(?<!\bnot\s)(is|be|a|occupied|residential)\s+rental(?!\s+(car|truck|equip|tool))|renting\s+(the\s+)?(basement|garage|attic|house|home)|separate\s+rental|(is|being|been|was)\s+rented|rent(s|ing|ed)?\s+(it|out|to|the|rooms?))\b/i;
 /** Only part of the house: words that say which. */
 const PART =
   /\b((bed)?rooms?|basement|studio|garage|attic|apartment|apt|ADU|upstairs|downstairs|separate\s+rental)\b/i;
 /** "Owner lives out of state" and "not owner occupied" say the opposite. */
 const OWNER =
   /(?<!\bnot\s)(?<!\bnon[-\s])\bowner[-\s]occupied\b|\bowner\s+(lives|resides)\s+(here|there|on[-\s]?site|in\s+(the\s+)?(house|home|basement|residence))\b|\bhome\s?owner\s+(is\s+)?doing\b/i;
+/** The owner is somewhere else, in so many words. */
+const AWAY =
+  /\bowners?\s+(does\s+not|do\s+not|doesn['’]?t|don['’]?t)\s+(live|reside|occupy)\b|\bowners?\s+lives?\s+(out\s+of|elsewhere|in\s+(?!(the\s+)?(house|home|basement|residence|garage)\b))/i;
 const EMPTY =
-  /(?<!\bnot\s)(?<!\bnot\sa\s)\b(vacant|unoccupied|abandoned|empty)\s+(house|home|property|residence|building|dwelling|SFR)\b|\b(house|home|property|residence|SFR)\s+(is\s+|currently\s+|appears\s+)*(vacant|unoccupied|abandoned|empty)\b|\bforeclosed\b/i;
+  /(?<!\bnot\s)(?<!\bnot\sa\s)\b(vacant|unoccupied|abandoned|empty)\s+(house|home|property|residence|building|structure|dwelling|SFR)\b|\b(house|home|property|residence|SFR)\s+(is\s+|now\s+|currently\s+|appears\s+)*(vacant|unoccupied|abandoned|empty)\b|\bforeclosed\b/i;
 
 type Finding = Pick<Evidence, "says" | "source">;
 
@@ -157,6 +163,7 @@ function findingsIn(permit: Permit): Finding[] {
     else if (EMPTY.test(text)) add("vacant", "city_words");
   }
   if (OWNER.test(text)) add("owner", "city_words");
+  if (permit.category === "enforcement" && AWAY.test(text)) add("not_owner", "city_words");
   return findings;
 }
 
