@@ -194,6 +194,24 @@ describe("PropertyCard", () => {
     expect(ground).toHaveTextContent("Not on a mapped past landslide");
   });
 
+  it("without the city's permits, shows the county's half and offers another try", async () => {
+    fetchSpy.mockImplementation((url) =>
+      Promise.resolve(
+        url.includes("/BDS_Permit/")
+          ? new Response("busy", { status: 400 })
+          : new Response(answerFor(url), { status: 200 }),
+      ),
+    );
+    renderCard({ lat: 45.5382208, lng: -122.6257477, name: "2124 NE 36th Ave, Portland" });
+    await open();
+    const part = await screen.findByRole("region", { name: "Lived in or rented" });
+    await within(part).findByText(/^The records read so far/, undefined, { timeout: 8_000 });
+    expect(part).toHaveTextContent("EXAMPLE HOLDINGS LLC: since");
+    expect(part).toHaveTextContent("could not all be loaded just now");
+    expect(within(part).getByRole("button", { name: "Try again" })).toBeVisible();
+    // The questions are asked again, quietly, before the card gives up on them.
+  }, 10_000);
+
   it("in a suburb inside the box (Milwaukie): asks the city limits only, and says so", async () => {
     fetchSpy.mockImplementation((url: string) =>
       Promise.resolve(

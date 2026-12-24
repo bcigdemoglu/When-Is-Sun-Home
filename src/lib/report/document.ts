@@ -36,18 +36,22 @@ export interface Lookup {
   query: string;
   /**
    * How the place was found: typed coordinates, an address (or a listing
-   * link's) that matched a result exactly, or the address lookup's first match (not
-   * checked against the query: see `note` and `others`).
+   * link's) that matched a result exactly, one that matched in all but the ZIP code
+   * (the county and the city disagree on a few), or the address lookup's first
+   * match (not checked against the query: see `note` and `others`).
    */
-  how: "coordinates" | "address_match" | "listing_match" | "best_guess";
+  how: "coordinates" | "address_match" | "listing_match" | "zip_differs" | "best_guess";
   /** What to know about the match, said before anything else; null when nothing. */
   note: string | null;
   others: { label: string; url: string }[];
   attribution: string;
 }
 
-/** The lookup's `note`: a first match is named as such, with what to do if it is not the place. */
+/** The lookup's `note`: a match that is not exact is named as such, with what to do if it is not the place. */
 export function lookupNote(lookup: Pick<Lookup, "query" | "how">, name: string): string | null {
+  if (lookup.how === "zip_differs") {
+    return `Looked up “${normalizeQuery(lookup.query)}”: this report is for ${name}, which the city lists under another ZIP code than the one given. If that is not the place meant, pass lat and lng.`;
+  }
   return lookup.how === "best_guess"
     ? `Looked up “${normalizeQuery(lookup.query)}”: this report is for the first match, ${name}. If that is not the place meant, see the other matches below or pass lat and lng.`
     : null;

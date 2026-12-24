@@ -407,6 +407,24 @@ describe("what the records say about who lived there", () => {
       "Is this a rental?",
       "Tenants moved out last year",
       "House is for sale, formerly a rental",
+      "Doesn't have any tenants",
+      "Do not have tenants",
+      "Not occupied by tenants",
+      "Do not think it is a rental",
+      "Owner will rent it out",
+      "Remodeling house to rent it out",
+      "Will be a rental",
+      "Owner may rent the basement",
+      "Tenants have not lived here since 2019",
+      "Tenants evicted",
+      "House behind is a rental",
+      "Rental property to the north",
+      "Complainant rents the house behind",
+      "Owner doesn't live here full time",
+      "Owner lives in Seattle half the year",
+      "Bike rental",
+      "Lawnmower is rented",
+      "Rent to own sign",
     ]) {
       expect(says(text), text).toEqual([]);
     }
@@ -431,6 +449,9 @@ describe("what the records say about who lived there", () => {
       "Not safe for tenants",
       "Yard used by tenants for dumping",
       "Is there no heat? Tenants say so",
+      "Owner will not fix leak, tenants have no heat",
+      "Unsafe wiring, tenants are being evicted",
+      "House used to rent to students",
     ]) {
       expect(says(text), text).toEqual(["rented"]);
     }

@@ -71,7 +71,7 @@ export async function resolvePlaceQuery(
     return {
       kind: "place",
       place: house.place,
-      how: listing ? "listing_match" : house.zipAgrees ? "address_match" : "best_guess",
+      how: !house.zipAgrees ? "zip_differs" : listing ? "listing_match" : "address_match",
       attribution: PORTLAND_ADDRESS_ATTRIBUTION,
       others: [],
     };

@@ -272,24 +272,31 @@ export async function loadPropertyData(
   return { inCity: input.inCity, ...(await runPlan(PROPERTY_PLAN, input, fetchJson, signal)) };
 }
 
-/** What the "Lived in or rented" part reads beside the lot and its permits; null while any of it is on its way. */
-export function occupancyExtras(
-  data: Pick<PropertyData, "county" | "countyThen" | "rentals" | "otherHouses">,
+/**
+ * What the "Lived in or rented" part reads beside the lot; null while any of
+ * it is on its way. An answer that failed does not hold back the others: the
+ * part says what is missing.
+ */
+export function occupancyInputs(
+  data: Pick<PropertyData, "permits" | "county" | "countyThen" | "rentals" | "otherHouses">,
 ): {
+  permits: Permit[];
   now: CountyRoll | null;
   then: CountyRoll | null;
   rentals: RentalPermit[];
   otherHouses: number | null;
+  cityMissing: boolean;
 } | null {
-  const { county, countyThen, rentals, otherHouses } = data;
-  if ([county, countyThen, rentals, otherHouses].some(({ state }) => state === "loading")) {
-    return null;
-  }
+  const { permits, county, countyThen, rentals, otherHouses } = data;
+  const all = [permits, county, countyThen, rentals, otherHouses];
+  if (all.some(({ state }) => state === "loading")) return null;
   return {
+    permits: readyOr(permits, { permits: [], truncated: false }).permits,
     now: readyOr(county, null),
     then: readyOr(countyThen, null),
     rentals: readyOr(rentals, []),
     otherHouses: readyOr(otherHouses, null),
+    cityMissing: permits.state === "error" || rentals.state === "error",
   };
 }
 
