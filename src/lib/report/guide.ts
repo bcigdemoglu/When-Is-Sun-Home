@@ -6,6 +6,8 @@
 import { AGENT_FORMATS, FORMAT_PARAM, agentLink } from "./agentAccess";
 import { SUNRISE_CONVENTION } from "@/components/report/words";
 
+import { SACRED_NOTE } from "@/lib/sacredPlaces/words";
+
 import type { Block } from "./document";
 import { SCHEMA_PATH, SITE_ORIGIN } from "./load";
 import { REPORT_PARTS } from "./request";
@@ -122,7 +124,13 @@ export function guideBlocks(origin = SITE_ORIGIN): Block[] {
     { kind: "heading", level: 2, text: "Optional" },
     {
       kind: "list",
-      items: [[link("The app itself", `${origin}/`), ": the same report, with the map."]],
+      items: [
+        [link("The app itself", `${origin}/`), ": the same report, with the map."],
+        [
+          link("Indigenous sacred places", `${origin}/sacred-places.md`),
+          ` (also ${origin}/sacred-places.json): the few that a government or a tribe's own government publicly calls sacred, drawn as a layer on the app's map. ${SACRED_NOTE} It is not part of any report: draw no conclusion about an address from it.`,
+        ],
+      ],
     },
   ];
 }

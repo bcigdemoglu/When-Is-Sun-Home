@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SATELLITE_STORAGE_KEY, readSatelliteChoice, useMapUi } from "./mapUi";
+import { SACRED_STORAGE_KEY, SATELLITE_STORAGE_KEY, readSatelliteChoice, useMapUi } from "./mapUi";
 
 beforeEach(() => {
   useMapUi.setState({
@@ -7,6 +7,8 @@ beforeEach(() => {
     tilted: false,
     wantsTilt: true,
     satellite: false,
+    sacredPlaces: false,
+    away: false,
     bearing: 0,
     command: null,
     commandSeq: 0,
@@ -142,6 +144,24 @@ describe("the Satellite choice", () => {
     }).not.toThrow();
     vi.stubGlobal("localStorage", fakeStorage({ [SATELLITE_STORAGE_KEY]: "yes" }));
     expect(readSatelliteChoice()).toBe(false);
+  });
+
+  it("a command is taken once: a map made anew does not repeat it", () => {
+    useMapUi.getState().send({ type: "look", at: { lat: 45, lng: -122 }, zoom: 10 });
+    expect(useMapUi.getState().away).toBe(true);
+    expect(useMapUi.getState().take()).toMatchObject({ type: "look" });
+    expect(useMapUi.getState().take()).toBeNull();
+  });
+
+  it("the sacred places are remembered the same way, on their own", () => {
+    const storage = fakeStorage();
+    vi.stubGlobal("localStorage", storage);
+    useMapUi.getState().setSacredPlaces(true);
+    expect(storage.items.get(SACRED_STORAGE_KEY)).toBe("1");
+    useMapUi.setState({ sacredPlaces: false });
+    useMapUi.getState().hydrate();
+    expect(useMapUi.getState().sacredPlaces).toBe(true);
+    expect(useMapUi.getState().satellite).toBe(false);
   });
 
   it("does not notify when the choice did not change", () => {

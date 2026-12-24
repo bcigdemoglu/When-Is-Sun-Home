@@ -6,6 +6,7 @@ import {
   type FilterSpecification,
   type Marker as MapLibreMarker,
 } from "maplibre-gl";
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import MapGL, {
   AttributionControl,
@@ -57,7 +58,10 @@ import {
   labelAnchorId,
   untaggedHeightM,
 } from "./mapData";
+import { ErrorBoundary } from "@/components/app/ErrorBoundary";
+import { showToast } from "@/components/ui/toast";
 import { useMapUi } from "./mapUi";
+import { makePresentational } from "./marker";
 import {
   PLACE_PITCH,
   PLACE_ZOOM,
@@ -65,6 +69,7 @@ import {
   createClickGate,
   offsetByMeters,
   wrapLng,
+  sameSpot,
 } from "./pinMove";
 import { SunCompass } from "./SunCompass";
 import { createTileRefreshWatch, type TileRefreshWatch } from "./tileRefresh";
@@ -155,6 +160,8 @@ const PIN_BUILDING_FILTER: FilterSpecification = ["==", ["get", "pin"], true];
 const BLOCKER_FILTER: FilterSpecification = ["==", ["get", "blocker"], true];
 const MAP_STYLE = { width: "100%", height: "100%" };
 const COMPASS_MARKER_STYLE = { pointerEvents: "none" as const };
+/** Above every other mark, whichever was added last. */
+const PIN_MARKER_STYLE = { zIndex: 1 };
 
 export interface SunMapProps {
   place: Place | null;
@@ -188,12 +195,19 @@ interface MapErrorEvent {
   error: unknown;
 }
 
-/** Strip the "Map marker" button semantics MapLibre gives every marker wrapper. */
-function makePresentational(element: HTMLElement | undefined) {
-  if (!element) return;
-  element.removeAttribute("aria-label");
-  element.setAttribute("role", "presentation");
-}
+/**
+ * The list and its words come only when they are wanted. The empty `loading`
+ * is what gives it a Suspense boundary of its own: without one, the map
+ * around it is hidden while it loads, and the map library destroys a hidden map.
+ */
+const SacredPlacesLayer = dynamic(
+  () => import("./SacredPlacesLayer").then((module) => module.SacredPlacesLayer),
+  { loading: () => null },
+);
+
+const sacredPlacesFailed = () => {
+  showToast("The sacred places couldn’t be loaded. Reload the page to try again.");
+};
 
 export default function SunMap({
   place,
@@ -273,6 +287,8 @@ export default function SunMap({
   // buttons around the map, which wait for that.
   const [centerHasTrees, setCenterHasTrees] = useState(false);
   const trees = ready && layers.trees && (hasPlace ? hasTreeHeights({ lat, lng }) : centerHasTrees);
+  const legendCorner = isDesktop ? "bottom-left" : "top-left";
+  const sacredPlaces = useMapUi((state) => state.sacredPlaces);
   const look = treeLook(imagery, isDark);
   const treeTiles = useMemo(() => [treeTileTemplate(look)], [look]);
 
@@ -319,6 +335,8 @@ export default function SunMap({
       inView,
       reducedMotion,
     });
+    // Another place was chosen: it is looked at now, or in view.
+    if (!sameSpot(next, handledPlace.current)) useMapUi.getState().report({ away: false });
     handledPlace.current = next;
     if (!next || move.type === "none") return;
 
@@ -370,8 +388,9 @@ export default function SunMap({
   // ── Commands from the buttons around the map ────────────────────────────
   useEffect(() => {
     const map = mapRef.current;
-    const { command } = useMapUi.getState();
-    if (!ready || !map || !command) return;
+    if (!ready || !map) return;
+    const command = useMapUi.getState().take();
+    if (!command) return;
     const animate = !reducedMotion;
     switch (command.type) {
       case "zoom":
@@ -385,14 +404,28 @@ export default function SunMap({
         map.easeTo({ pitch, duration: animate ? 500 : 0 });
         break;
       }
+      case "look": {
+        const { at, zoom } = command;
+        const center: [number, number] = [at.lng, at.lat];
+        const options = { center, zoom, pitch: 0, bearing: 0 };
+        if (animate) {
+          map.flyTo({ ...options, duration: 1800, essential: true });
+          flight.current = options;
+        } else map.jumpTo(options);
+        break;
+      }
       case "recenter": {
         const spot = useSettings.getState().place;
         if (!spot) break;
+        const { away, wantsTilt, satellite: wantsPhotos, report } = useMapUi.getState();
         const center: [number, number] = [spot.lng, spot.lat];
         const options = {
           center,
           zoom: Math.max(map.getZoom(), PLACE_ZOOM - 1),
+          // `look` laid the camera flat: the person's own 2D / 3D choice comes back.
+          ...(away && { pitch: cameraPitch(wantsTilt, showsImagery(wantsPhotos, spot, null)) }),
         };
+        report({ away: false });
         if (animate) map.flyTo({ ...options, duration: 900, essential: true });
         else map.jumpTo(options);
         break;
@@ -434,7 +467,8 @@ export default function SunMap({
 
   useEffect(
     () => () => {
-      useMapUi.getState().report({ ready: false });
+      // A map made anew starts at the pin.
+      useMapUi.getState().report({ ready: false, away: false });
     },
     [],
   );
@@ -851,8 +885,8 @@ export default function SunMap({
         </Source>
         {trees && (
           <TreeLegend
-            key={isDesktop ? "desktop" : "phone"}
-            corner={isDesktop ? "bottom-left" : "top-left"}
+            key={legendCorner}
+            corner={legendCorner}
             look={look}
             place={hasPlace ? { lat, lng } : null}
           />
@@ -1018,6 +1052,17 @@ export default function SunMap({
           />
         </Source>
 
+        {ready && sacredPlaces && (
+          // A layer that did not load (offline, a new version) must not take the map with it.
+          <ErrorBoundary fallback={() => null} onError={sacredPlacesFailed}>
+            <SacredPlacesLayer
+              key={`sacred-${legendCorner}`}
+              corner={legendCorner}
+              hasPin={hasPlace}
+            />
+          </ErrorBoundary>
+        )}
+
         {pin && (
           <Marker
             ref={compassMarkerRef}
@@ -1044,6 +1089,7 @@ export default function SunMap({
             longitude={pin.lng}
             latitude={pin.lat}
             anchor="bottom"
+            style={PIN_MARKER_STYLE}
             draggable
             onDragStart={onDrag}
             onDrag={onDrag}

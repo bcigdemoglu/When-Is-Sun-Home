@@ -32,6 +32,7 @@ export function Dialog({
   children,
 }: DialogProps): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
 
   useEffect(() => {
@@ -55,6 +56,16 @@ export function Dialog({
       else dialog.removeAttribute("open");
     }
   }, [open, anchorRef]);
+
+  // New content in an open dialog can take the focused button away with it:
+  // go on from the title, unless the content has put the focus somewhere.
+  useEffect(() => {
+    const heading = headingRef.current;
+    if (!open || !heading || ref.current?.contains(document.activeElement) !== false) return;
+    // Only now: a title that can always take the focus would get it at every opening.
+    heading.tabIndex = -1;
+    heading.focus();
+  }, [open, title]);
 
   return (
     <dialog
@@ -80,7 +91,7 @@ export function Dialog({
             className="mx-auto mb-2 h-[5px] w-9 rounded-full bg-line lg:hidden"
           />
           <div className="mb-2 flex items-center justify-between gap-3">
-            <h2 id={titleId} className="type-title text-ink">
+            <h2 id={titleId} ref={headingRef} className="type-title text-ink">
               {title}
             </h2>
             <button

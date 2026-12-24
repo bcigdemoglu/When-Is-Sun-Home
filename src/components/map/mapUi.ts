@@ -6,14 +6,21 @@
  * They meet here: buttons send commands, the map reports what it shows.
  */
 import { create } from "zustand";
+import type { LatLng } from "@/lib/types";
 
 /** localStorage key that remembers the Satellite choice in this browser. */
 export const SATELLITE_STORAGE_KEY = "sun-home:map-satellite:v1";
 
-/** The remembered Satellite choice; off when there is none or storage cannot be read. */
-export function readSatelliteChoice(): boolean {
+/**
+ * localStorage key that remembers the "Indigenous sacred places" choice. Like
+ * Satellite it is never in a link: a link to a house says nothing about them.
+ */
+export const SACRED_STORAGE_KEY = "sun-home:map-sacred-places:v1";
+
+/** A remembered choice; off when there is none or storage cannot be read. */
+function readChoice(key: string): boolean {
   try {
-    return localStorage.getItem(SATELLITE_STORAGE_KEY) === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
     // Private mode, storage disabled, no storage at all (the server): there
     // is simply nothing remembered.
@@ -21,18 +28,25 @@ export function readSatelliteChoice(): boolean {
   }
 }
 
-function writeSatelliteChoice(on: boolean): void {
+function writeChoice(key: string, on: boolean): void {
   try {
-    localStorage.setItem(SATELLITE_STORAGE_KEY, on ? "1" : "0");
+    localStorage.setItem(key, on ? "1" : "0");
   } catch {
     // No storage (private mode, the server): the choice still holds for this visit.
   }
 }
 
+export const readSatelliteChoice = (): boolean => readChoice(SATELLITE_STORAGE_KEY);
+const writeSatelliteChoice = (on: boolean): void => {
+  writeChoice(SATELLITE_STORAGE_KEY, on);
+};
+
 export type MapCommand =
   | { type: "zoom"; delta: number }
   | { type: "north" }
   | { type: "recenter" }
+  /** Look somewhere else; the pin stays where it is. */
+  | { type: "look"; at: LatLng; zoom: number }
   | { type: "tilt"; tilted: boolean };
 
 /** Space (px) on each side of the map that other things cover. */
@@ -54,20 +68,28 @@ interface MapUiState {
    * draws photos also depends on where it is: see `showsImagery`.
    */
   satellite: boolean;
+  /** Whether the "Indigenous sacred places" are marked; remembered like Satellite. */
+  sacredPlaces: boolean;
+  /** Whether the map was sent to look at something else than the pin (`look`). */
+  away: boolean;
   /** Compass bearing of "up" on the map, whole degrees; 0 = north up. */
   bearing: number;
-  /** The latest command and a counter that changes with every one. */
+  /** The command waiting for the map, and a counter that changes with every one. */
   command: MapCommand | null;
   commandSeq: number;
   insets: MapInsets;
   send: (command: MapCommand) => void;
+  /** For the map only: the waiting command, once. A map made anew must not repeat an old one. */
+  take: () => MapCommand | null;
   setInsets: (insets: MapInsets) => void;
   /** Choose or leave the Satellite view, and remember it. */
   setSatellite: (on: boolean) => void;
+  /** Show or hide the "Indigenous sacred places", and remember it. */
+  setSacredPlaces: (on: boolean) => void;
   /** Read what this browser remembers. Call once, after the page has mounted. */
   hydrate: () => void;
   /** For the map only. */
-  report: (view: Partial<Pick<MapUiState, "ready" | "tilted" | "bearing">>) => void;
+  report: (view: Partial<Pick<MapUiState, "ready" | "tilted" | "bearing" | "away">>) => void;
 }
 
 export const useMapUi = create<MapUiState>((set, get) => ({
@@ -75,6 +97,8 @@ export const useMapUi = create<MapUiState>((set, get) => ({
   tilted: false,
   wantsTilt: true,
   satellite: false,
+  sacredPlaces: false,
+  away: false,
   bearing: 0,
   command: null,
   commandSeq: 0,
@@ -87,16 +111,29 @@ export const useMapUi = create<MapUiState>((set, get) => ({
       command,
       commandSeq: get().commandSeq + 1,
       ...(command.type === "tilt" ? { wantsTilt: command.tilted } : {}),
+      ...(command.type === "look" ? { away: true } : {}),
       ...(leavesSatellite ? { satellite: false } : {}),
     });
+  },
+  take: () => {
+    const { command } = get();
+    if (command) set({ command: null });
+    return command;
   },
   setSatellite: (on) => {
     writeSatelliteChoice(on);
     if (get().satellite !== on) set({ satellite: on });
   },
+  setSacredPlaces: (on) => {
+    writeChoice(SACRED_STORAGE_KEY, on);
+    if (get().sacredPlaces !== on) set({ sacredPlaces: on });
+  },
   hydrate: () => {
     const satellite = readSatelliteChoice();
-    if (get().satellite !== satellite) set({ satellite });
+    const sacredPlaces = readChoice(SACRED_STORAGE_KEY);
+    if (get().satellite !== satellite || get().sacredPlaces !== sacredPlaces) {
+      set({ satellite, sacredPlaces });
+    }
   },
   setInsets: (insets) => {
     const current = get().insets;
@@ -104,7 +141,7 @@ export const useMapUi = create<MapUiState>((set, get) => ({
   },
   report: (view) => {
     const current = get();
-    const changed = (["ready", "tilted", "bearing"] as const).some(
+    const changed = (["ready", "tilted", "bearing", "away"] as const).some(
       (key) => view[key] !== undefined && view[key] !== current[key],
     );
     if (changed) set(view);

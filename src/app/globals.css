@@ -709,7 +709,8 @@ dialog.app-dialog[data-variant="prompt"] {
  * smallest phone (360 px) even when a notice has pushed it down beside it;
  * the survey's name wraps.
  */
-.maplibregl-ctrl.tree-legend {
+.maplibregl-ctrl.tree-legend,
+.maplibregl-ctrl.sacred-legend {
   box-sizing: border-box;
   width: 142px;
   padding: 6px 8px 5px;
@@ -739,6 +740,37 @@ dialog.app-dialog[data-variant="prompt"] {
   margin-top: 1px;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
+}
+/* The sacred places' box is the same, with text to press. */
+.sacred-legend-button {
+  display: block;
+  min-height: 32px;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+/*
+ * A sacred place: a plain ring, in the ink of the text (amber is the sun,
+ * blue is shade, red is danger), with a 44 px target.
+ */
+.sacred-mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}
+.sacred-mark::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border: 4px solid var(--ink);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--surface);
 }
 /* The compass lies on the ground under the pin and never takes input. */
 .sun-compass-marker,
