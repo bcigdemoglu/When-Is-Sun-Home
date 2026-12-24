@@ -324,9 +324,46 @@ describe("resolvePlaceQuery", () => {
       kind: "place",
       how: "coordinates",
     });
-    const found = await resolvePlaceQuery("2124 NE 36th Ave, Portland", upstream.fetch);
+    const found = await resolvePlaceQuery("2124 NE 36th Ave", upstream.fetch);
     expect(found).toMatchObject({ kind: "place", how: "best_guess", place: { lat: 45.5382208 } });
     expect(upstream.asked.every((href) => new URL(href).host === "photon.komoot.io")).toBe(true);
+  });
+
+  it("finds a Portland house in the city's own list, with nobody else answering", async () => {
+    const upstream = createFakeUpstream();
+    const cityOnly: typeof fetch = (input, init) =>
+      upstream.fetch(input, init).then((response) => {
+        if (upstream.asked.at(-1)?.includes("photon") === true) throw new TypeError("fetch failed");
+        return response;
+      });
+    for (const text of [
+      "2124 NE 36th Ave, Portland",
+      "2124 Northeast 36th Avenue, Portland, Oregon 97212, United States",
+      "2124 ne 36th ave #B portland or 97212-1234",
+      "2124 NE 36th Ave, 97212",
+    ]) {
+      expect(await resolvePlaceQuery(text, cityOnly), text).toMatchObject({
+        kind: "place",
+        how: "address_match",
+        place: { lat: 45.5382, lng: -122.62571, name: "2124 NE 36th Ave, Portland, OR 97212" },
+      });
+    }
+    expect(
+      await resolvePlaceQuery(
+        "https://www.zillow.com/homedetails/2124-NE-36th-Ave-Portland-OR-97212/1_zpid/",
+        cityOnly,
+      ),
+    ).toMatchObject({ kind: "place", how: "listing_match" });
+    expect(upstream.asked.every((href) => href.includes("/BDS_Address/"))).toBe(true);
+
+    // Another town's Portland, another ZIP, a house it does not know: the usual lookup.
+    for (const text of [
+      "2124 NE 36th Ave, Portland, ME 04101",
+      "2124 NE 36th Ave, Portland, OR 97229",
+      "9 NE 36th Ave, Portland, OR",
+    ]) {
+      expect((await resolvePlaceQuery(text, cityOnly)).kind, text).toBe("unavailable");
+    }
   });
 
   it("never asks a listing site, and says when a link has no address", async () => {

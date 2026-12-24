@@ -73,7 +73,7 @@ export function guideBlocks(origin = SITE_ORIGIN): Block[] {
       kind: "list",
       items: [
         [
-          'q: an address, "lat, lng", or a Zillow / Redfin / Realtor.com / Trulia listing link (only the address in the link\'s own text is read; listing sites are never contacted). The first match is used and the others are listed; lookup.how and lookup.note say how sure the match is.',
+          "q: an address, \"lat, lng\", or a Zillow / Redfin / Realtor.com / Trulia listing link (only the address in the link's own text is read; listing sites are never contacted). A Portland, Oregon, address is matched exactly in the city's own list; for any other, the first match is used and the others are listed; lookup.how and lookup.note say how sure the match is.",
         ],
         ["lat, lng: the spot, in decimal degrees (instead of q). n: a name for it."],
         [

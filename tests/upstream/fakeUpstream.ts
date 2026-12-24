@@ -66,6 +66,21 @@ const HOUSE_LOOKUP = {
   ],
 };
 
+/** The same house in the city's address list. */
+const CITY_ADDRESS = {
+  features: [
+    {
+      attributes: {
+        ADDRESS_FULL: "2124 NE 36TH AVE",
+        ZIP_CODE: "97212",
+        LATITUDE: 45.5382,
+        LONGITUDE: -122.62571,
+        JURISDICTION_NAME: "PORTLAND",
+      },
+    },
+  ],
+};
+
 export function fakeUpstreamResponse(href: string): Response {
   const url = new URL(href);
   if (TILEJSON_URL.test(href)) return json("fixtures/openfreemap/planet.json");
@@ -87,6 +102,12 @@ export function fakeUpstreamResponse(href: string): Response {
     if (q.includes("36th")) return serve(JSON.stringify(HOUSE_LOOKUP), "application/json");
     if (q.includes("pacific")) return json("e2e/fixtures/photon/search-pacific.json");
     return json("e2e/fixtures/photon/empty.json");
+  }
+  if (href.includes("/BDS_Address/MapServer/0/query")) {
+    const where = url.searchParams.get("where") ?? "";
+    return where === "ADDRESS_FULL='2124 NE 36TH AVE'"
+      ? serve(JSON.stringify(CITY_ADDRESS), "application/json")
+      : noFeatures();
   }
   if (url.host === "www.portlandmaps.com" || url.host === "www3.multco.us") {
     if (PROPERTY_TAXLOT_URL.test(href))

@@ -2,14 +2,17 @@
  * `q=`: an address, "lat, lng", or a listing link, turned into a spot for the
  * report. A listing link is only READ for the address in its own text
  * (`parseListingLink`): nothing is ever asked of a listing site. Addresses
- * are looked up with Photon (OpenStreetMap) only — never Nominatim, whose
- * policy does not allow a server to geocode on behalf of others.
+ * are looked up in the City of Portland's own list when they are in Portland
+ * (`portlandAddress.ts`), and else with Photon (OpenStreetMap) — never
+ * Nominatim, whose policy does not allow a server to geocode for others.
  */
 import { parseListingLink } from "@/lib/geocode/listingLink";
 import { findListingMatch } from "@/lib/geocode/listingMatch";
 import { parseCoordinates, searchPlaces } from "@/lib/geocode/photon";
+import { findPortlandAddress, PORTLAND_ADDRESS_ATTRIBUTION } from "@/lib/geocode/portlandAddress";
 import type { PlaceSuggestion } from "@/lib/geocode/types";
 import type { Place } from "@/lib/types";
+import type { Lookup } from "./document";
 
 /** Longest query passed on to the geocoder. */
 export const QUERY_MAX = 200;
@@ -20,8 +23,10 @@ export type Resolution =
   | {
       kind: "place";
       place: Place;
-      /** How sure: a listing link matched exactly, typed coordinates, or the geocoder's first answer. */
-      how: "coordinates" | "listing_match" | "best_guess";
+      /** How sure: an exact match (a listing link's address, or the text's), typed coordinates, or the geocoder's first answer. */
+      how: Lookup["how"];
+      /** Whose lookup found it; "" when nobody was asked. */
+      attribution: string;
       /** The other answers the geocoder gave, nearest-ranked first. */
       others: PlaceSuggestion[];
     }
@@ -42,7 +47,15 @@ export async function resolvePlaceQuery(
   if (q === "") return { kind: "not-found", reason: "The query is empty." };
 
   const coordinates = parseCoordinates(q);
-  if (coordinates) return { kind: "place", place: coordinates, how: "coordinates", others: [] };
+  if (coordinates) {
+    return {
+      kind: "place",
+      place: coordinates,
+      how: "coordinates",
+      attribution: "",
+      others: [],
+    };
+  }
 
   const listing = parseListingLink(q);
   if (listing?.kind === "no-address") {
@@ -52,9 +65,21 @@ export async function resolvePlaceQuery(
     };
   }
 
+  const wanted = listing ? listing.query : q;
+  const house = await findPortlandAddress(wanted, fetchImpl, signal);
+  if (house) {
+    return {
+      kind: "place",
+      place: house,
+      how: listing ? "listing_match" : "address_match",
+      attribution: PORTLAND_ADDRESS_ATTRIBUTION,
+      others: [],
+    };
+  }
+
   let suggestions: PlaceSuggestion[];
   try {
-    suggestions = await searchPlaces(listing ? listing.query : q, {
+    suggestions = await searchPlaces(wanted, {
       fetchImpl,
       signal,
       limit: CANDIDATES_MAX + 1,
@@ -81,6 +106,7 @@ export async function resolvePlaceQuery(
         kind: "place",
         place: { lat: match.lat, lng: match.lng, name: listing.address },
         how: "listing_match",
+        attribution: GEOCODER_ATTRIBUTION,
         others: [],
       };
     }
@@ -99,6 +125,7 @@ export async function resolvePlaceQuery(
       ...(first.name !== undefined ? { name: first.name } : {}),
     },
     how: "best_guess",
+    attribution: GEOCODER_ATTRIBUTION,
     others: rest.slice(0, CANDIDATES_MAX - 1),
   };
 }

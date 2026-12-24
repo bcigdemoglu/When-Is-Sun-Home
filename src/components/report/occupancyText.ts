@@ -209,6 +209,7 @@ function labelText(type: string): string {
   if (/^owner occupied$/i.test(type)) {
     return " Inspectors use that label for any house someone lives in, rented or not.";
   }
+  if (/^occupied building$/i.test(type)) return " The label does not say who lived there.";
   return /^garbage service$/i.test(type)
     ? " City rules make a landlord provide it, so such a case suggests a rental."
     : "";

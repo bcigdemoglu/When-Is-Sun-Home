@@ -35,11 +35,11 @@ export interface DocumentOptions {
 export interface Lookup {
   query: string;
   /**
-   * How the place was found: typed coordinates, a listing link whose address
-   * matched a result exactly, or the address lookup's first match (not
+   * How the place was found: typed coordinates, an address (or a listing
+   * link's) that matched a result exactly, or the address lookup's first match (not
    * checked against the query: see `note` and `others`).
    */
-  how: "coordinates" | "listing_match" | "best_guess";
+  how: "coordinates" | "address_match" | "listing_match" | "best_guess";
   /** What to know about the match, said before anything else; null when nothing. */
   note: string | null;
   others: { label: string; url: string }[];

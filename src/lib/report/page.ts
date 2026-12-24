@@ -8,7 +8,7 @@
 import { lookupNote, reportDocument, type Block, type Lookup } from "./document";
 import { guideBlocks, guideHowTo } from "./guide";
 import { loadPlaceReport, SITE_ORIGIN } from "./load";
-import { GEOCODER_ATTRIBUTION, resolvePlaceQuery } from "./resolve";
+import { resolvePlaceQuery } from "./resolve";
 import { isProblem, reportRequestFromParams } from "./request";
 import { clientOf, overLimit } from "./http";
 import { serverFetch } from "./serverFetch";
@@ -85,7 +85,7 @@ export async function readingCopyFor(
       query: q,
       how: resolution.how,
       note: null,
-      attribution: GEOCODER_ATTRIBUTION,
+      attribution: resolution.attribution,
       others: [],
     };
   }
