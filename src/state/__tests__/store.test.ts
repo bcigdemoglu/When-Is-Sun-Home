@@ -263,6 +263,15 @@ describe("actions", () => {
     expect(settingsOf(m).place).toEqual(PARIS);
   });
 
+  test("a layer that does not exist changes nothing, even one that cannot be a key", async () => {
+    const m = await loadStore();
+    const before = settingsOf(m);
+    for (const key of [Object.create(null), { toString: null, valueOf: null }, "roads", null]) {
+      callUntyped(m.useSettings.getState().setLayer, key, true);
+      expect(settingsOf(m)).toEqual(before);
+    }
+  });
+
   test("the store can never hold invalid settings, whatever the actions are fed", async () => {
     const m = await loadStore();
     const s = () => m.useSettings.getState();

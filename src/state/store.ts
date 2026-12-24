@@ -24,6 +24,7 @@ import { persist } from "zustand/middleware";
 import type { Observer, Place } from "@/lib/types";
 import {
   defaultSettings,
+  isLayerKey,
   mergeSettings,
   sanitizeSettings,
   type LayerKey,
@@ -186,7 +187,8 @@ export const useSettings = create<SettingsStore>()(
           apply({ observer: patch });
         },
         setLayer: (key, value) => {
-          apply({ layers: { [key]: value } });
+          // Checked before it is used as a key: not every value can be one.
+          if (isLayerKey(key)) apply({ layers: { [key]: value } });
         },
         reset: (options) => {
           commit({ ...defaultSettings(), place: options?.keepPlace === true ? get().place : null });
