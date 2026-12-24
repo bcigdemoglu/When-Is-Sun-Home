@@ -7,8 +7,10 @@ import { MinusIcon, PlusIcon, ResetIcon, WarningIcon } from "@/components/ui/ico
 import { Segmented } from "@/components/ui/Segmented";
 import { Slider } from "@/components/ui/Slider";
 import { Switch } from "@/components/ui/Switch";
+import { useMapUi } from "@/components/map/mapUi";
 import { TREES_SWITCH_LABEL, treesSwitchHint } from "@/components/map/trees";
 import type { JSX } from "react";
+import { SACRED_LABEL, SACRED_NOTE } from "@/lib/sacredPlaces/words";
 import type { Observer, ObserverMode } from "@/lib/types";
 import {
   DEFAULT_OBSERVER,
@@ -68,6 +70,7 @@ export function ViewpointControls({
   const observer = useSettings(selectObserver);
   const layers = useSettings(selectLayers);
   const place = useSettings(selectPlace);
+  const sacredPlaces = useMapUi((state) => state.sacredPlaces);
 
   const { mode, heightM, facingDeg, fovDeg } = observer;
   const presets = [
@@ -286,6 +289,12 @@ export function ViewpointControls({
           onChange={(value) => {
             setLayer("trees", value);
           }}
+        />
+        <Switch
+          label={SACRED_LABEL}
+          hint={SACRED_NOTE}
+          checked={sacredPlaces}
+          onChange={useMapUi.getState().setSacredPlaces}
         />
       </div>
 
