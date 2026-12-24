@@ -345,7 +345,7 @@ export async function handleReportRequest(
       query: q,
       how: resolution.how,
       note: null,
-      attribution: resolution.how === "coordinates" ? "" : GEOCODER_ATTRIBUTION,
+      attribution: resolution.attribution,
       others: resolution.others.map((other) => {
         const otherParams = new URLSearchParams(params);
         otherParams.set("lat", other.lat.toFixed(5));

@@ -204,6 +204,17 @@ function livedText(span: OwnerSpan, periods: readonly LivedPeriod[], today: stri
 const SHORT_STAYS =
   "A city permit to rent out rooms for short stays. It requires someone, the owner or a tenant, to live in the house at least 270 days a year.";
 
+/** What a case's label does and does not show. */
+function labelText(type: string): string {
+  if (/^owner occupied$/i.test(type)) {
+    return " Inspectors use that label for any house someone lives in, rented or not.";
+  }
+  if (/^occupied building$/i.test(type)) return " The label does not say who lived there.";
+  return /^garbage service$/i.test(type)
+    ? " City rules make a landlord provide it, so such a case suggests a rental."
+    : "";
+}
+
 /** What the record behind a piece of evidence is, and what it says (`quote`: the city's own words too). */
 function evidenceText(item: Evidence, quote: boolean): string {
   const { source, says, permit, mail, rental } = item;
@@ -223,7 +234,7 @@ function evidenceText(item: Evidence, quote: boolean): string {
   const note = words !== "" ? ` Its note: “${words}”` : "";
   switch (source) {
     case "city_label":
-      return `The city filed a nuisance case here as “${permit.type}”.${says === "occupied" ? " Inspectors use that label for any house someone lives in, rented or not." : ""}${note}`;
+      return `The city filed a case here as “${permit.type}”.${labelText(permit.type)}${note}`;
     case "rental_permit":
       return `${SHORT_STAYS}${note}`;
     case "city_words": {

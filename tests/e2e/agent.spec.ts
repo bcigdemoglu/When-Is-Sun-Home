@@ -89,9 +89,10 @@ test.describe("for agents", () => {
     expect(response.status()).toBe(200);
     expect(response.headers()["x-robots-tag"]).toBe("noindex, noarchive");
     const text = await response.text();
-    // The county's address of the lot leads; that it was the lookup's first match is said first.
     expect(text).toMatch(/^# 2124 NE 36th Ave: when is the sun home\?/);
-    expect(text).toContain("this report is for the first match");
+    // An address in Portland is matched exactly, in the city's own list.
+    expect(text).not.toContain("this report is for the first match");
+    expect(text).toContain("Address lookup: City of Portland");
     expect(text).toMatch(/h of direct sun on an average day/);
     expect(text).toContain("## Property records");
     expect(text).toContain(OWNER);
@@ -99,7 +100,20 @@ test.describe("for agents", () => {
     expect(text).toContain("The records suggest the owner does not live here.");
     expect(text).toContain("### Worth asking about");
     expect(text).toContain("## Trees (never part of the sun hours)");
-    expect(text).toContain("© OpenStreetMap contributors");
+    // The credit the building data requires, whoever looked the address up.
+    expect(text).toContain(
+      "Building data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)",
+    );
+  });
+
+  test("an address the city's list was not asked for is said to be the lookup's first match", async ({
+    request,
+  }) => {
+    const text = await (
+      await request.get(`/api/report.md?q=${encodeURIComponent("2124 NE 36th Ave")}&d=2026-06-21`)
+    ).text();
+    expect(text).toMatch(/^# 2124 NE 36th Ave: when is the sun home\?/);
+    expect(text).toContain("this report is for the first match");
   });
 
   test("a link to the app answers in markdown when asked for it, and is not kept by caches", async ({

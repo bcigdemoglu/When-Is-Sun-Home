@@ -81,7 +81,7 @@ const STREET_ENDINGS: ReadonlySet<string> = new Set(
   ).split(" "),
 );
 
-const STATE_NAMES: Readonly<Record<string, string>> = {
+export const STATE_NAMES: Readonly<Record<string, string>> = {
   AL: "alabama",
   AK: "alaska",
   AZ: "arizona",
