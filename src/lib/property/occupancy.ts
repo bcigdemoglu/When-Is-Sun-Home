@@ -125,7 +125,7 @@ const LABELS: Record<string, Says> = {
   "residential rental": "rented",
   // City Code 29.30.140.C: the owner of a rental of up to four units must
   // provide it. Citywide, 34% of these houses (1,978, no sale since) get the
-  // tax bill at the house, against 81% of all houses.
+  // tax bill at the house, against about 80% of all houses.
   "garbage service": "rented",
   vacant: "vacant",
 };
@@ -138,23 +138,36 @@ const SHORT_TERM = /air\s?-?b\s?(n|and)\s?-?b\b|\bvrbo\b|short[-\s]?term\s+rent|
  */
 const RENTED =
   /\b(tenants?|renters?|land\s?lord|rental\s+(house|home|property|unit|bedrooms?|rooms?|with|w\/o|has|is|does)|(is|be|a|occupied|residential|separate)\s+rental|renting\s+(the\s+)?(basement|garage|attic|house|home)|(is|being|been|was)\s+rented|rent(s|ing|ed)?\s+(it|out|to|the|rooms?))\b/gi;
-/** Just before it: "never a rental", "unknown if this is a rental", "previous tenant", "owner/tenant". */
-const NOT_SO =
-  /(\b(not?|never|unknown|unsure|used|previous|former|prior|ex)\b|n['’]t\b|\b(past|without)\s+(any\s+)?$)(?!.*\b(and|but)\b)[^.;,]*$|\bowner\s*(\/|or)\s*$/i;
+/**
+ * Said of the rental word itself, with only small words between: "never a
+ * rental", "not sure whether the house is rented". "No heat in rental house"
+ * denies the heat.
+ */
+const DENIED =
+  /(\b(no|not|never|without|denies|unknown|unsure)|n['’]t)(\s+(a|an|any|used|as|be|being|having|currently|longer|the|if|whether|this|that|is|it|sure|house|home|property))*\s*$/i;
+/** "Previous tenant"; or the text itself does not know: "owner/tenant". */
+const FORMER =
+  /\b(previous|former|formerly|prior|past|ex|used\s+to\s+be)[\s-]*((a|an|the)\s*)?$|\bowner\s*(\/|or)\s*$/i;
+const GONE = /^\s*((have|had|has|just|recently)\s+)*(moved\s+out|left|vacated)\b/i;
+/** Not yet: "wants to rent out basement". */
+const PLANNED =
+  /\b(plan(s|ned|ning)?|wants?|wanting|intend(s|ed|ing)?|converting|hop(es|ing)|going|propos\w*|like)\b(?!.*\band\b)[^.;]*$/i;
 /** A rental that is not a house. */
 const THING =
-  /\b(dumpster|trailer|vans?|RV|moving|equipment|tools?|party|toilet|trucks?|cars?|u-?haul|scooter)\b/i;
-const NEIGHBOR = /\b(next\s+door|neighbor|neighbour)/i;
+  /\b(dumpster|trailer|vans?|RV|moving|equipment|tools?|party|toilet|trucks?|cars?|u-?haul|scooter|motorcycle|boat|storage|container|pods?|porta|potty)\b/i;
+/** Another house than this one. */
+const ELSEWHERE =
+  /\b(next\s+door|neighbor|neighbour|across\s+(the\s+)?street|adjacent|another\s+(house|home|property)|complainant\s+is)/i;
 /** Only part of the house: words that say which. */
 const PART =
   /\b((bed)?rooms?|basement|studio|garage|attic|apartment|apt|ADU|upstairs|downstairs|separate\s+rental)\b/i;
 /** That part itself is what is let, so nothing is said of the rest. */
 const PART_LET =
   /\brent(s|ing|ed)?\s+(out\s+)?(the\s+|a\s+)?((bed)?rooms?|basement|studio|garage|attic|ADU|upstairs|downstairs)\b|\b((bed)?rooms?|basement|studio|garage|attic|ADU|upstairs|downstairs)\s+(is\s+|are\s+|being\s+)*rented\b/i;
-/** Whose owner, when it is not the house's of that day. */
-const HOUSE_OWNER = String.raw`(?<!\b(?:dog|cat|pet|animal|car|vehicle|truck|trailer|RV|boat|business|company|previous|former|prior|past)(?:['’]s)?\s)\b(?:home\s?)?owners?\s+`;
+/** The house's owner: nothing, or a word for the house, before it ("tree owner" is another). */
+const HOUSE_OWNER = String.raw`(?:^|[.;:,!?/()]\s*|\s[-–]\s*|\b(?:the|this|property|house|building|and|but|says|states|that)\s+)(?:home\s?)?owners?\s+`;
 const OWNER = new RegExp(
-  String.raw`(?<!\bnot\s)(?<!\bnon[-\s])\bowner[-\s]occupied\b|${HOUSE_OWNER}(?:lives|resides)\s+(?:here|there|on[-\s]?site|in\s+(?:(?:the|this|his|her|their|main)\s+)*(?:house|home|basement|residence))\b|\bhome\s?owner\s+(?:is\s+)?doing\b`,
+  String.raw`(?<!\bnot\s)(?<!\bnon[-\s])\bowner[-\s]occupied\b|${HOUSE_OWNER}(?:lives|resides)\s+(?:here|there|on[-\s]?site|in\s+(?:(?:the|this|main)\s+)*(?:house|home|basement|residence)(?!\s+(?:in|across|behind|next|on|at|down)\b))\b|\bhome\s?owner\s+(?:is\s+)?doing\b`,
   "i",
 );
 /** Another state, or a town that is not Portland: "in" alone could be "in this house". */
@@ -162,9 +175,11 @@ const FAR_PLACE = [
   ...Object.values(STATE_NAMES).filter((name) => name !== "oregon"),
   "vancouver|seattle|beaverton|gresham|hillsboro|lake oswego|tigard|milwaukie|salem|eugene|bend",
 ].join("|");
+/** "Washington Park", "Virginia St": a place in Portland named after one. */
+const NOT_ITSELF = String.raw`(?!\s+(?:park|st|street|ave|avenue|blvd|rd|road|dr|drive|ct|court)\b)`;
 /** The owner is somewhere else, in so many words. */
 const AWAY = new RegExp(
-  String.raw`${HOUSE_OWNER}(?:(?:does\s+not|do\s+not|doesn['’]?t|don['’]?t)\s+(?:(?:live|reside)\s+(?:here|there|on[-\s]?site|(?:at|on|in)\s+(?:the\s+|this\s+)?(?:property|house|home|site|residence|address|premises))|occupy\s+(?:the\s+|this\s+)?(?:property|house|home|residence))|(?:lives?|resides?)\s+(?:elsewhere|out\s+of\s+(?:the\s+)?(?:state|town|country|area|city)|in\s+(?:another|a\s+different)\s+(?:house|home|city|state|town|country)|in\s+(?:${FAR_PLACE})))\b`,
+  String.raw`${HOUSE_OWNER}(?:(?:does\s+not|do\s+not|doesn['’]?t|don['’]?t)\s+(?:(?:live|reside)\s+(?:here|there|on[-\s]?site|(?:at|on|in)\s+(?:the\s+|this\s+)?(?:property|house|home|site|residence|address|premises))(?![^.;]*\b(?:but\s+(?:in|at)|lives?\s+in)\b)|occupy\s+(?:the\s+|this\s+)?(?:property|house|home|residence))|(?:lives?|resides?)\s+(?:elsewhere|out\s+of\s+(?:the\s+)?(?:state|town|country|area|city)|in\s+(?:another|a\s+different)\s+(?:house|home|city|state|town|country)|in\s+(?:${FAR_PLACE})\b${NOT_ITSELF}))\b`,
   "i",
 );
 const EMPTY =
@@ -175,18 +190,28 @@ const OUTBUILDING =
 /** What a garbage-service case has to be about to count as one. */
 const GARBAGE = /garbage|trash|refuse|recycl|debris|service|\bcans?\b|rent|tenant/i;
 
-/** The words speak of tenants or a rental: this house's, now, or not. */
+/** The words speak of tenants or a rental (`said`), and mean this house, now (`so`). */
 function rentedIn(text: string): { said: boolean; so: boolean } {
   const matches = [...text.matchAll(RENTED)];
   const so = matches.some((match) => {
-    const before = text.slice(0, match.index);
-    const after = text.slice(match.index + match[0].length);
-    const lastWords = (count: number) => before.trimEnd().split(/\s+/).slice(-count).join(" ");
-    if (NOT_SO.test(`${lastWords(4)} `)) return false;
-    const aThing = `${lastWords(2)} ${after.trimStart().split(/\s+/).slice(0, 2).join(" ")}`;
-    if (/rental/i.test(match[0]) && THING.test(aThing)) return false;
-    const sentence = `${before.split(/[.;!?]/).at(-1) ?? ""}${match[0]}${after.split(/[.;!?]/)[0] ?? ""}`;
-    return !NEIGHBOR.test(sentence);
+    const [words] = match;
+    const before =
+      text
+        .slice(0, match.index)
+        .split(/[.;!?]/)
+        .at(-1) ?? "";
+    const rest = text.slice(match.index + words.length);
+    const after = rest.split(/[.;!?]/)[0] ?? "";
+    if ([DENIED, FORMER, PLANNED].some((pattern) => pattern.test(before))) return false;
+    // "Tenants moved out", "Is this a rental?"
+    if (GONE.test(after) || rest.startsWith("?", after.length)) return false;
+    const twoWords = [
+      ...before.trim().split(/\s+/).slice(-2),
+      ...after.trim().split(/\s+/).slice(0, 2),
+    ].join(" ");
+    // A tenant may own a truck; a truck may be rented.
+    if (!/tenant|renter|land/i.test(words) && THING.test(twoWords)) return false;
+    return !ELSEWHERE.test(`${before}${words}${after}`);
   });
   return { said: matches.length > 0, so };
 }
@@ -207,11 +232,13 @@ function findingsIn(permit: Permit): Finding[] {
   const type = permit.type.toLowerCase();
   const enforcement = permit.category === "enforcement";
   const rented = rentedIn(text);
-  const ownerThere = OWNER.test(text) && !NEIGHBOR.test(text);
+  const ownerThere = OWNER.test(text) && !ELSEWHERE.test(text);
   const partLet = enforcement && rented.so && PART_LET.test(text);
 
   const label = LABELS[type];
-  // The case's own words overrule its label: another subject, a denial, or only a part let.
+  // The case's own words overrule a rental label when only a part is let, and
+  // a garbage case's also when they are about something else or deny it (an
+  // inspector's "Residential Rental" stands).
   const labelHolds =
     label === "rented"
       ? !partLet &&
@@ -225,10 +252,11 @@ function findingsIn(permit: Permit): Finding[] {
   // In a building permit "tenant" is a shop's: only complaints and cases are read for renters.
   else if (enforcement) {
     if (rented.so) add(PART.test(text) ? "part_rented" : "rented", "city_words");
-    else if (EMPTY.test(text) && !OUTBUILDING.test(text)) add("vacant", "city_words");
+    else if (EMPTY.test(text) && !OUTBUILDING.test(text) && !ELSEWHERE.test(text))
+      add("vacant", "city_words");
   }
   if (ownerThere) add("owner", "city_words");
-  if (enforcement && AWAY.test(text) && !NEIGHBOR.test(text)) add("not_owner", "city_words");
+  if (enforcement && AWAY.test(text) && !ELSEWHERE.test(text)) add("not_owner", "city_words");
   return findings;
 }
 

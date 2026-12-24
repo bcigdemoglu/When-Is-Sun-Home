@@ -380,6 +380,33 @@ describe("what the records say about who lived there", () => {
       "House next door is a rental",
       "Owner/tenant taking pallets apart",
       "Abandoned structure behind garage",
+      "Vacant house next door",
+      "Van owner doesn't live here",
+      "Tree owner lives in Seattle",
+      "Ex-owner lives in Texas",
+      "The adjacent lot's owner lives in California",
+      "Owner does not live in the house, lives in the ADU",
+      "Owner does not live there but in the basement",
+      "Owner lives in his house in Seattle",
+      "Owner lives in house across street",
+      "Owner lives in Washington Park area",
+      "Plans to rent it out",
+      "Wants to rent out basement",
+      "Converting garage to be a rental",
+      "Intends for ADU to be a rental",
+      "House across the street is a rental",
+      "Complainant is a tenant at 2130",
+      "Owner is landlord of another property",
+      "Truck being rented",
+      "Trailer is rented",
+      "Storage pod rental is blocking the street",
+      "A rental storage container in driveway",
+      "porta-potty rental is in ROW",
+      "Owner denies having tenants",
+      "Not sure whether the house is rented",
+      "Is this a rental?",
+      "Tenants moved out last year",
+      "House is for sale, formerly a rental",
     ]) {
       expect(says(text), text).toEqual([]);
     }
@@ -400,6 +427,10 @@ describe("what the records say about who lived there", () => {
       "House is a rental with no heat",
       "Tenant says no heat",
       "It is being rented",
+      "No hot water in rental house",
+      "Not safe for tenants",
+      "Yard used by tenants for dumping",
+      "Is there no heat? Tenants say so",
     ]) {
       expect(says(text), text).toEqual(["rented"]);
     }
@@ -418,7 +449,14 @@ describe("what the records say about who lived there", () => {
   it("lets a case's own words overrule its label", () => {
     const says = (type: string, text: string) =>
       cityRecords(read(records(["Housing", type, text, "2020-08-10"]))).map(([, what]) => what);
-    expect(says("Garbage Service", "")).toEqual(["rented"]);
+    for (const text of [
+      "",
+      "NO GARBAGE SERVICE FOR RENTAL HOUSE",
+      "No garbage service for tenants",
+      "NO SERVICE AT RENTAL PROPERTY",
+    ]) {
+      expect(says("Garbage Service", text), text).toEqual(["rented"]);
+    }
     expect(says("Garbage Service", "Roofing damaged, scaffolding there for 2 years")).toEqual([]);
     expect(says("Garbage Service", "OWNER OCCUPIED - NO GARBAGE SERVICE")).toEqual(["owner"]);
     expect(says("Garbage Service", "NOT A RENTAL, NO GARBAGE SERVICE")).toEqual([]);

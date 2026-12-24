@@ -11,6 +11,7 @@
 import { isRecord } from "@/lib/guards";
 import {
   addressLabel,
+  inPortland,
   parseStreetAddress,
   sameAddress,
   type StreetAddress,
@@ -24,23 +25,37 @@ export const PORTLAND_ADDRESS_ATTRIBUTION = "Address lookup: City of Portland (P
 /** Short: Photon is still to be asked when this does not answer. */
 const TIMEOUT_MS = 4000;
 
-const UNIT = /\s*(#|\b(unit|apt|apartment|suite|ste)\b).*$/i;
+const UNIT = /[\s,]*(#|\b(unit|apt|apartment|suite|ste)\b)[^,]*/i;
 /** "…, Portland, OR 97212, USA": the last "Portland" is the city (there is an N Portland Blvd). */
 const CITY =
   /^(.+)\bportland\b[\s,]*(?:or(?:egon)?\b)?[\s,]*(97\d{3})?(?:-\d{4})?[\s,]*(?:usa?|united states(?: of america)?)?$/i;
 /** "3032 NE Hancock St, OR 97212", with no city. */
 const ZIP = /^(.+?)[\s,]+(?:or(?:egon)?[\s,]+)?(972\d{2})(?:-\d{4})?$/i;
+/**
+ * A plain house number. Until 2020 "0615 SW" was another house than "615 SW"
+ * (it is 615 S today), and "2124A" may be a building of its own.
+ */
+const PLAIN_NUMBER = /^[1-9]\d*\s/;
 
 export interface PortlandQuery {
   address: StreetAddress;
   postcode: string | null;
 }
 
-/** The Portland house a text names, or null when it names none. */
+/** The Portland house a text names, or null when it names none for certain. */
 export function portlandAddressIn(text: string): PortlandQuery | null {
   const match = CITY.exec(text.trim()) ?? ZIP.exec(text.trim());
-  const address = parseStreetAddress(match?.[1]?.replace(UNIT, ""));
-  return address ? { address, postcode: match?.[2] ?? null } : null;
+  const [, head = "", postcode = null] = match ?? [];
+  const [street = "", ...between] = head
+    .replace(UNIT, "")
+    .split(",")
+    .map((part) => part.trim());
+  if (!PLAIN_NUMBER.test(street)) return null;
+  // Something between street and city may be a neighborhood, or another town
+  // ("…, Vancouver, WA near Portland"): then only a ZIP can settle it.
+  if (between.some((part) => part !== "") && postcode === null) return null;
+  const address = parseStreetAddress(street);
+  return address ? { address, postcode } : null;
 }
 
 export function portlandAddressUrl({ number, street }: StreetAddress): URL {
@@ -67,7 +82,8 @@ export function parsePortlandAddress(answer: unknown, query: PortlandQuery): Pla
     if (typeof full !== "string" || typeof lat !== "number" || typeof lng !== "number") return [];
     if (!sameAddress(parseStreetAddress(full), query.address)) return [];
     const postcode = typeof zip === "string" ? zip.trim() : "";
-    if (query.postcode !== null && postcode !== "" && postcode !== query.postcode) return [];
+    if (query.postcode !== null && postcode !== query.postcode) return [];
+    if (!inPortland({ lat, lng })) return [];
     const name = `${addressLabel(query.address)}, Portland, OR ${postcode}`.trim();
     return [{ lat, lng, name }];
   });

@@ -341,6 +341,7 @@ describe("resolvePlaceQuery", () => {
       "2124 Northeast 36th Avenue, Portland, Oregon 97212, United States",
       "2124 ne 36th ave #B portland or 97212-1234",
       "2124 NE 36th Ave, 97212",
+      "2124 NE 36th Ave, Unit B, Grant Park, Portland, OR 97212",
     ]) {
       expect(await resolvePlaceQuery(text, cityOnly), text).toMatchObject({
         kind: "place",
@@ -361,6 +362,12 @@ describe("resolvePlaceQuery", () => {
       "2124 NE 36th Ave, Portland, ME 04101",
       "2124 NE 36th Ave, Portland, OR 97229",
       "9 NE 36th Ave, Portland, OR",
+      "02124 NE 36th Ave, Portland, OR 97212",
+      "2124A NE 36th Ave, Portland, OR 97212",
+      "2124 NE 36th Ave, Vancouver, WA near Portland",
+      "2124 NE 36th Ave, Vancouver, WA 98661 to Portland",
+      "2124 NE 36th Ave, Hillsboro, Portland, OR",
+      "2124 NE 36th Ave, New Portland",
     ]) {
       expect((await resolvePlaceQuery(text, cityOnly)).kind, text).toBe("unavailable");
     }
