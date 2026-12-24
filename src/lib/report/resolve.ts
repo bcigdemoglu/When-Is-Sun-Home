@@ -70,8 +70,8 @@ export async function resolvePlaceQuery(
   if (house) {
     return {
       kind: "place",
-      place: house,
-      how: listing ? "listing_match" : "address_match",
+      place: house.place,
+      how: listing ? "listing_match" : house.zipAgrees ? "address_match" : "best_guess",
       attribution: PORTLAND_ADDRESS_ATTRIBUTION,
       others: [],
     };

@@ -357,10 +357,16 @@ describe("resolvePlaceQuery", () => {
     ).toMatchObject({ kind: "place", how: "listing_match" });
     expect(upstream.asked.every((href) => href.includes("/BDS_Address/"))).toBe(true);
 
+    // The county and the city do not always agree on a ZIP: found, and said to be a first match.
+    expect(await resolvePlaceQuery("2124 NE 36th Ave, Portland, OR 97211", cityOnly)).toMatchObject(
+      { kind: "place", how: "best_guess", place: { lat: 45.5382 } },
+    );
+
     // Another town's Portland, another ZIP, a house it does not know: the usual lookup.
     for (const text of [
       "2124 NE 36th Ave, Portland, ME 04101",
-      "2124 NE 36th Ave, Portland, OR 97229",
+      "2124 NE 36th Ave, OR 97229",
+      "2124 NE 36th Ave, Hillsboro, Portland, OR 97229",
       "9 NE 36th Ave, Portland, OR",
       "02124 NE 36th Ave, Portland, OR 97212",
       "2124A NE 36th Ave, Portland, OR 97212",
