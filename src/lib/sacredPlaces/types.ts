@@ -6,9 +6,10 @@
  * a short list checked by hand, and a place is in it only when ALL of these
  * hold (the product owner's rule: "only public and official, none else"):
  *
- *  1. A government, or a tribe's own government, says in its own voice that
- *     the place is sacred or used for prayer or ceremony, and for whom. Not a
- *     public comment it repeats, not news, a museum, a charity or a wiki.
+ *  1. A government (federal, state, county or city), or a tribe's own
+ *     government, says in its own voice that the place is sacred or used for
+ *     prayer or ceremony, and for whom. Not a public comment it repeats, not
+ *     news, a museum, a charity or a wiki.
  *     The word is "sacred" (or "holy"): "spiritual" or "important" is not enough.
  *  2. The same kind of source shows the public where it is. Never work a
  *     location out from several sources, or be more precise than they are.

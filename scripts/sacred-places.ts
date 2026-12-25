@@ -9,7 +9,7 @@
  *  changed     the page is there, the words are not: read it, update or remove
  *  gone        404 or 410: remove the place. Never use an archived copy: the
  *              words may have been withdrawn to protect it
- *  unreadable  refused, a robot check, not answering or a PDF: read it by eye; proves nothing
+ *  unreadable  refused, a robot check, an empty page, not answering or a PDF: read it by eye; proves nothing
  */
 import { SACRED_PLACES } from "../src/lib/sacredPlaces/places";
 
@@ -31,15 +31,30 @@ function plain(html: string): string {
     .replace(/&[lr]dquo;|[\u201C\u201D]/g, '"')
     .replace(/&[mn]dash;|[\u2010-\u2015]/g, "-")
     .replace(/&([a-z]+);/gi, (all, name: string) => ENTITIES[name.toLowerCase()] ?? all)
-    .replace(/[\u200B…]/g, "")
+    .replace(/\u200B/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Every part of a quote cut with "…" stands on the page, in the quote's order. */
+function has(page: string, words: string): boolean {
+  let from = 0;
+  for (const part of words.split("…").map(plain)) {
+    const at = page.indexOf(part, from);
+    if (at === -1) return false;
+    from = at + part.length;
+  }
+  return true;
 }
 
 async function check(url: string, words: string): Promise<string> {
   try {
     const answer = await fetch(url, {
-      headers: { "user-agent": "when-is-sun-home (source check)" },
+      headers: {
+        "user-agent": "when-is-sun-home (source check)",
+        // nps.gov sends a compressed page without its text.
+        "accept-encoding": "identity",
+      },
       signal: AbortSignal.timeout(30_000),
     });
     if (answer.status === 404 || answer.status === 410) return "gone";
@@ -47,7 +62,10 @@ async function check(url: string, words: string): Promise<string> {
     // Not only errors: a "prove you are human" page is a 202.
     if (answer.status !== 200 || !/html|text/.test(type))
       return `unreadable (${answer.status} ${type})`;
-    return plain(await answer.text()).includes(plain(words)) ? "found" : "changed";
+    const page = plain(await answer.text());
+    // Some sites send a script a page with nothing in it.
+    if (page.length < 500) return "unreadable (an empty page)";
+    return has(page, words) ? "found" : "changed";
   } catch (error) {
     return `unreadable (${String(error)})`;
   }
