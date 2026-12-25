@@ -6,6 +6,7 @@
  *     pnpm exec tsx scripts/sacred-places.ts
  *
  *  found       nothing to do (set `checked` to today when all are)
+ *  answers     an arrival's page is there; whether it still says so is read by eye
  *  changed     the page is there, the words are not: read it, update or remove
  *  gone        404 or 410: remove the place. Never use an archived copy: the
  *              words may have been withdrawn to protect it
@@ -72,11 +73,19 @@ async function check(url: string, words: string): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  for (const { name, quotes, visiting } of SACRED_PLACES) {
+  for (const { name, quotes, visiting, arrival } of SACRED_PLACES) {
     const checks = quotes.map(({ url, text }) => ({ what: "quote", url, text }));
     if (visiting) checks.push({ what: "visiting", ...visiting });
+    if (!("none" in arrival)) {
+      const { source, pointSource, notes } = arrival;
+      // No quote to look for: only whether the page still answers.
+      checks.push({ what: "arrival", url: source, text: "" });
+      if (pointSource !== null) checks.push({ what: "arrival point", url: pointSource, text: "" });
+      for (const note of notes) checks.push({ what: "before you go", ...note });
+    }
     for (const { what, url, text } of checks) {
-      const result = await check(url, text);
+      const answer = await check(url, text);
+      const result = text === "" && answer === "found" ? "answers" : answer;
       console.log(`${result.padEnd(10)} ${name}, ${what}: ${url}`);
       if (result === "gone" || result === "changed") process.exitCode = 1;
     }

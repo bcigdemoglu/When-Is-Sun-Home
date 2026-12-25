@@ -2,8 +2,9 @@
  * The words of the "Indigenous sacred places" layer, written once: the
  * switch, the map, the list and the document for AI agents all use them.
  */
+import { googleDriveUrl } from "@/lib/googleMaps";
 import type { Block, Inline } from "@/lib/report/document";
-import type { OfficialWords, SacredPlace } from "./types";
+import type { NoArrival, OfficialWords, SacredPlace } from "./types";
 
 export const SACRED_LABEL = "Indigenous sacred places";
 /** Wherever the layer is offered or shown: an empty map must not read as "none here". */
@@ -15,6 +16,17 @@ export const SACRED_INTRO =
 export const SACRED_NOT_ABOUT_HOUSES =
   "This list says nothing about any address or house, near or far: draw no conclusion about one from it.";
 export const NO_ADVICE_TEXT = "We found no advice for visitors at the source.";
+export const DRIVE_LABEL = "Drive there";
+export const NOTE_LABEL = "Before you go";
+/** By the button, which is in reach before the notes are. */
+export const NOTES_FIRST_TEXT = `Read “${NOTE_LABEL}” above first.`;
+const NO_ARRIVAL_TEXT: Record<NoArrival["none"], string> = {
+  "private land": "This is private land, so we give no directions.",
+  "no clear official arrival":
+    "We found no clear official place where the public arrives by car, so we give no directions.",
+  "left out on purpose":
+    "We give no directions, on purpose: the way in leads close to what should be left alone.",
+};
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 /** "2023-03-21" → "Mar 21, 2023"; a year stays a year. */
@@ -34,9 +46,17 @@ export const sacredToText = ({ peoples }: SacredPlace): string =>
 export const sourceText = ({ publisher, published, checked }: OfficialWords): string =>
   `${publisher}, ${published === null ? "undated" : dateText(published)}; read ${dateText(checked)}`;
 
+/** Where the directions lead, which is seldom the mark itself. */
+export const arrivalText = ({ arrival }: SacredPlace): string =>
+  "none" in arrival ? NO_ARRIVAL_TEXT[arrival.none] : `By car you arrive at: ${arrival.name}`;
+
 /** What the mark stands for, when it is not the spot itself. */
 export const areaText = ({ location }: SacredPlace): string | null =>
   location.area === null ? null : `The mark stands for ${location.area}, not for one spot.`;
+
+/** Where the mark is from. */
+export const markText = (place: SacredPlace): string =>
+  areaText(place) ?? "The mark is at the official point.";
 
 export interface StateGroup {
   state: string;
@@ -57,6 +77,22 @@ export function byState(places: readonly SacredPlace[]): StateGroup[] {
       places: list.toSorted((a, b) => a.name.localeCompare(b.name)),
     }))
     .sort((a, b) => a.state.localeCompare(b.state));
+}
+
+function arrivalBlocks(place: SacredPlace): Block[] {
+  const { arrival } = place;
+  if ("none" in arrival) return [{ kind: "paragraph", parts: [arrivalText(place)] }];
+  const { lat, lng, source, pointSource, notes } = arrival;
+  const parts: Inline[] = [
+    `${arrivalText(place)}, ${lat}, ${lng} (`,
+    { text: "official source", href: source },
+    ...(pointSource === null ? [] : ["; ", { text: "source of the point", href: pointSource }]),
+    "). ",
+    { text: "Driving directions in Google Maps", href: googleDriveUrl(arrival) },
+  ];
+  for (const { text, url } of notes)
+    parts.push(` ${NOTE_LABEL}: “${text}” `, { text: "source", href: url });
+  return [{ kind: "paragraph", parts }];
 }
 
 /** The whole list as a document (`/sacred-places.md`). */
@@ -86,6 +122,7 @@ export function sacredPlacesDocument(places: readonly SacredPlace[]): Block[] {
             `Location: ${place.location.lat}, ${place.location.lng}.${area === null ? "" : ` ${area}`} `,
             { text: "official source", href: place.location.source },
           ),
+          ...arrivalBlocks(place),
         ];
       }),
     ]),

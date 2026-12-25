@@ -60,7 +60,7 @@ test.describe("Indigenous sacred places", () => {
     await place.getByRole("button", { name: "All places" }).click();
     await expect(entry).toBeFocused();
     await entry.click();
-    await place.getByRole("button", { name: "Show on the map" }).click();
+    await place.getByRole("button", { name: "Show on map" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
     // Its mark opens it again, and a press on it does not move the pin.
@@ -84,6 +84,40 @@ test.describe("Indigenous sacred places", () => {
     // Remembered in this browser only.
     await page.reload();
     await expect(legend(page)).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("“Drive there” leads to where the public arrives, and is not offered for private land", async ({
+    app,
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("sun-home:map-sacred-places:v1", "1");
+    });
+    await app.openPlace(PORTLAND);
+    await legend(page)
+      .getByRole("button", { name: /^See all/ })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: /^Elizabeth Caruthers Park/ }).click();
+    await expect(dialog).toContainText("By car you arrive at: ");
+    const drive = dialog.getByRole("link", { name: /^Drive there: directions to .* Google Maps$/ });
+    await expect(drive).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=45\.\d+%2C-122\.\d+&travelmode=driving$/,
+    );
+    await expect(drive).toHaveAttribute("target", "_blank");
+
+    // A long entry: the button is in reach at once, and points to what to read first.
+    await dialog.getByRole("button", { name: "All places" }).click();
+    await dialog.getByRole("button", { name: /^Mount Rainier/ }).click();
+    await expect(drive).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByText("Read “Before you go” above first.")).toBeInViewport();
+    await expect(dialog.getByText("Before you go:").first()).toBeAttached();
+
+    await dialog.getByRole("button", { name: "All places" }).click();
+    await dialog.getByRole("button", { name: /Spirit Mountain/ }).click();
+    await expect(dialog).toContainText("This is private land, so we give no directions.");
+    await expect(dialog.getByRole("link", { name: /^Drive there/ })).toHaveCount(0);
   });
 
   test("if its code does not load, the map stays", async ({ app, viewpoint, page, errorGuard }) => {
@@ -125,7 +159,7 @@ test.describe("Indigenous sacred places", () => {
       .getByRole("dialog")
       .getByRole("button", { name: /^Willamette Falls/ })
       .click();
-    await page.getByRole("button", { name: "Show on the map" }).click();
+    await page.getByRole("button", { name: "Show on map" }).click();
     await expect(legend(page).getByRole("button", { name: "Back to the pin" })).toBeVisible();
     await expect(page.locator(".tree-legend")).toBeVisible();
     const bottom = await legend(page).evaluate((box) => box.getBoundingClientRect().bottom);

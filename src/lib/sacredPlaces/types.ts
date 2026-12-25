@@ -60,4 +60,44 @@ export interface SacredPlace {
   };
   /** What the people or the agency ask of visitors, in their words. */
   visiting: { text: string; url: string } | null;
+  /** Where "Drive there" leads, or why there is no such button. */
+  arrival: Arrival | NoArrival;
+}
+
+/**
+ * The standard for every "Drive there" link (Google Maps, driving directions):
+ * the one point where an official source receives the PUBLIC by car, a visitor
+ * center, entrance, car park or viewpoint. Never the mark, which is often the
+ * middle of a mountain.
+ *
+ *  - Within about 100 m of a public car park or entrance road, looked up on a
+ *    map: never on a business or a house. An address found by a geocoder can be
+ *    hundreds of metres off, and even an official "GPS" may be the campground's.
+ *  - It goes against nothing in `visiting`, and leads past nothing to be left alone.
+ *  - Any doubt: no directions (`NoArrival`).
+ */
+export interface Arrival {
+  /** As the official source calls it, clear on its own. */
+  name: string;
+  lat: number;
+  lng: number;
+  /** The official page for people that names it and says how to get there, or where it is. */
+  source: string;
+  /**
+   * Where the point itself is from, when that is another official page or
+   * service. null: the same page, or an official service without a public page.
+   */
+  pointSource: string | null;
+  /** The day the point and the page were last looked at. */
+  checked: string;
+  /**
+   * What a driver must know first, in the official words. Only what holds from
+   * year to year (a winter closure, a reservation, a road to avoid): nobody
+   * takes down today's alert when it is over.
+   */
+  notes: { text: string; url: string }[];
+}
+
+export interface NoArrival {
+  none: "private land" | "no clear official arrival" | "left out on purpose";
 }
