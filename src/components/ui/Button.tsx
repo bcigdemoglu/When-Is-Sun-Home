@@ -37,6 +37,14 @@ const SIZES: Record<Size, { box: string; icon: string; pad: string }> = {
   lg: { box: "h-14 text-base", icon: "w-14", pad: "px-6" },
 };
 
+/** A button's looks, also for a link that should read as one. */
+export const buttonClass = (variant: Variant, size: Size = "md", iconOnly = false): string => {
+  const { box, icon, pad } = SIZES[size];
+  return `inline-flex shrink-0 items-center justify-center gap-2 rounded-full border font-medium whitespace-nowrap transition-[background-color,opacity,filter] select-none disabled:cursor-not-allowed disabled:opacity-50 ${box} ${
+    iconOnly ? icon : pad
+  } ${VARIANTS[variant]}`;
+};
+
 /** Every button in the app: a pill, at least 44 px tall so it is easy to hit on a phone. */
 export function Button({
   variant = "tonal",
@@ -47,13 +55,10 @@ export function Button({
   children,
   ...props
 }: ButtonProps): JSX.Element {
-  const s = SIZES[size];
   return (
     <button
       type={type}
-      className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-full border font-medium whitespace-nowrap transition-[background-color,opacity,filter] select-none disabled:cursor-not-allowed disabled:opacity-50 ${s.box} ${
-        iconOnly ? s.icon : s.pad
-      } ${VARIANTS[variant]} ${className}`}
+      className={`${buttonClass(variant, size, iconOnly)} ${className}`}
       {...props}
     >
       {children}

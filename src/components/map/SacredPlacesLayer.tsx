@@ -3,14 +3,19 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 import { createPortal } from "react-dom";
 import { Marker, useControl } from "react-map-gl/maplibre";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClass } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
+import { googleDriveUrl } from "@/lib/googleMaps";
 import { SACRED_PLACES } from "@/lib/sacredPlaces/places";
 import type { SacredPlace } from "@/lib/sacredPlaces/types";
 import {
-  areaText,
+  arrivalText,
   byState,
+  DRIVE_LABEL,
+  markText,
   NO_ADVICE_TEXT,
+  NOTE_LABEL,
+  NOTES_FIRST_TEXT,
   SACRED_INTRO,
   SACRED_LABEL,
   SACRED_NOTE,
@@ -24,7 +29,7 @@ import { makePresentational } from "./marker";
 /** Close enough to see where a place is, never closer than its region. */
 const LOOK_ZOOM = 10;
 const LINK =
-  "font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-ink";
+  "scroll-mb-28 font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-ink";
 
 interface SacredPlacesLayerProps {
   /** Fixed for the life of the component: give it a new `key` to move it (as `TreeLegend`). */
@@ -216,8 +221,8 @@ function PlaceDetail({
   onList: () => void;
   onLook: () => void;
 }): JSX.Element {
-  const area = areaText(place);
-  const { quotes, visiting } = place;
+  const { location, quotes, visiting } = place;
+  const arrival = "none" in place.arrival ? null : place.arrival;
   return (
     <div className="space-y-3 text-[15px]/[22px] text-ink-2">
       <p className="text-ink">{sacredToText(place)}</p>
@@ -234,26 +239,89 @@ function PlaceDetail({
       ))}
       <p>
         <span className="font-medium text-ink">Visiting: </span>
-        {visiting === null ? (
-          NO_ADVICE_TEXT
-        ) : (
+        {visiting === null ? NO_ADVICE_TEXT : <Quoted {...visiting} of="the advice for visitors" />}
+      </p>
+      <p>
+        {arrivalText(place)}
+        {arrival !== null && (
           <>
-            “{visiting.text}”{" "}
-            <a href={visiting.url} target="_blank" rel="noopener noreferrer" className={LINK}>
-              Source
-            </a>
+            . <Source url={arrival.source} of="the place of arrival" />
+            {arrival.pointSource !== null && (
+              <>
+                {" "}
+                <Source
+                  url={arrival.pointSource}
+                  of="where the exact point is from"
+                  label="Its point"
+                />
+              </>
+            )}
           </>
         )}
       </p>
-      {area !== null && <p>{area}</p>}
-      <div className="flex flex-wrap gap-2">
+      {arrival?.notes.map((note) => (
+        <p key={note.text}>
+          <span className="font-medium text-ink">{NOTE_LABEL}: </span>
+          <Quoted {...note} of="what to know before you go" />
+        </p>
+      ))}
+      <p className="type-footnote">
+        {markText(place)} <Source url={location.source} of="the mark on the map" />
+      </p>
+      {/* Always in reach, however long the words above are. */}
+      <div className="sticky bottom-0 -mx-4 mb-[calc(-16px-var(--safe-bottom))] flex flex-wrap gap-x-1 gap-y-2 border-t border-line bg-surface px-4 pt-3 pb-[calc(12px+var(--safe-bottom))] lg:-mx-5 lg:mb-[calc(-20px-var(--safe-bottom))] lg:px-5">
+        {arrival !== null && arrival.notes.length > 0 && (
+          <p className="type-footnote w-full">{NOTES_FIRST_TEXT}</p>
+        )}
+        {arrival !== null && (
+          <a
+            href={googleDriveUrl(arrival)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`${DRIVE_LABEL}: directions to ${arrival.name} in Google Maps`}
+            className={buttonClass("primary")}
+          >
+            {DRIVE_LABEL} <span aria-hidden="true">↗</span>
+          </a>
+        )}
         <Button variant="tonal" onClick={onLook}>
-          Show on the map
+          Show on map
         </Button>
         <Button variant="ghost" onClick={onList}>
           All places
         </Button>
       </div>
     </div>
+  );
+}
+
+/** `of` tells the links apart where only their names are read out. */
+function Source({
+  url,
+  of,
+  label = "Source",
+}: {
+  url: string;
+  of: string;
+  label?: string;
+}): JSX.Element {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${label}: ${of}`}
+      className={LINK}
+    >
+      {label}
+    </a>
+  );
+}
+
+function Quoted({ text, url, of }: { text: string; url: string; of: string }): JSX.Element {
+  return (
+    <>
+      “{text}” <Source url={url} of={of} />
+    </>
   );
 }

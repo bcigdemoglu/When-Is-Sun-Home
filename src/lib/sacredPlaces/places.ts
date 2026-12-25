@@ -37,6 +37,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: null,
     },
     visiting: null,
+    arrival: {
+      name: "Willamette Falls Scenic Viewpoint",
+      lat: 45.35183,
+      lng: -122.61424,
+      source: "https://www.nps.gov/places/willamette-falls.htm",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "elizabeth-caruthers-park",
@@ -61,6 +70,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: null,
     },
     visiting: null,
+    arrival: {
+      name: "Elizabeth Caruthers Park main entrance",
+      lat: 45.49714,
+      lng: -122.67135,
+      source: "https://www.portland.gov/parks/elizabeth-caruthers-park",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "mount-hood",
@@ -94,6 +112,21 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: {
+      name: "Timberline Lodge",
+      lat: 45.33052,
+      lng: -121.70908,
+      source:
+        "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer/0/query?where=RECAREAID%3D53628&outFields=*&returnGeometry=false&f=html",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Oregon Sno-Park permits are required November 1st to April 30th annually at all Sno-Parks, including all Timberline ski area parking lots…",
+          url: "https://www.recreation.gov/activitypass/AP21894",
+        },
+      ],
+    },
   },
   {
     id: "spirit-mountain",
@@ -122,6 +155,7 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "The mountain is still owned by Stimson Lumber Company… with access granted to the tribe by Stimson.",
       url: "https://www.grandronde.org/media/ejsla45u/1ss-spirit-mountain-lesson-plan.pdf",
     },
+    arrival: { none: "private land" },
   },
   {
     id: "celilo-falls",
@@ -161,6 +195,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "…nearby Celilo Park provides public viewing and interpretation of the area from the Oregon side of the river.",
       url: "https://www.nps.gov/places/celilo-falls-portage.htm",
     },
+    arrival: {
+      name: "Celilo Park",
+      lat: 45.65064,
+      lng: -120.96057,
+      source: "https://www.nps.gov/places/000/celilo-park.htm",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "marys-peak",
@@ -189,6 +232,21 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: {
+      name: "Marys Peak Day Use",
+      lat: 44.5106,
+      lng: -123.55066,
+      source:
+        "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer/0/query?where=RECAREAID%3D42319&outFields=*&returnGeometry=false&f=html",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "…the road is not maintained for winter travel and caution is advised.",
+          url: "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer/0/query?where=RECAREAID%3D42319&outFields=*&returnGeometry=false&f=html",
+        },
+      ],
+    },
   },
   {
     id: "mount-st-helens",
@@ -214,6 +272,21 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: {
+      name: "Castle Lake Viewpoint",
+      lat: 46.29685,
+      lng: -122.29945,
+      source:
+        "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_InfraRecreationSites_01/MapServer/0/query?where=site_cn%3D%2710944010274%27&outFields=*&returnGeometry=false&f=html",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Castle Lake Viewpoint is open year-round, but may occassionally be inaccessible due to lack of snow-plowing.",
+          url: "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer/0/query?where=RECAREAID%3D40397&outFields=*&returnGeometry=false&f=html",
+        },
+      ],
+    },
   },
   {
     id: "mount-jefferson",
@@ -239,6 +312,7 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: { none: "no clear official arrival" },
   },
   {
     id: "mount-rainier",
@@ -296,6 +370,29 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: {
+      name: "Henry M. Jackson Memorial Visitor Center, Paradise",
+      lat: 46.78586,
+      lng: -121.73671,
+      source: "https://www.nps.gov/mora/planyourvisit/paradise.htm",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/31/query?where=permanent_identifier%3D%27894e7953-0490-4b19-af71-ebf89c022e89%27&outFields=name&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Vehicle access to Mount Rainier in the winter is only available from the Nisqually Entrance, in the southwest corner of the park on the way to Paradise.",
+          url: "https://www.nps.gov/mora/planyourvisit/hours.htm",
+        },
+        {
+          text: "All vehicles are required to carry tire chains when traveling in the park during the winter season: November 1 - May 1.",
+          url: "https://www.nps.gov/mora/planyourvisit/road-status.htm",
+        },
+        {
+          text: "The road from Longmire to Paradise closes nightly from November 1 through winter. It reopens the following morning dependent upon snow removal and current conditions.",
+          url: "https://www.nps.gov/mora/planyourvisit/directions.htm",
+        },
+      ],
+    },
   },
   {
     id: "mount-adams",
@@ -330,6 +427,21 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: {
+      name: "Mount Adams Ranger Station, Trout Lake (information office, about 14 miles south of the summit)",
+      lat: 45.99988,
+      lng: -121.54188,
+      source:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/32/query?where=permanent_identifier%3D%2729e145db-e560-4531-ace7-9373e61b97cb%27&outFields=name,address&outSR=4326&f=html",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "The portion of the mountain on Yakama Nation lands is largely closed to recreation.",
+          url: "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer/0/query?where=RECAREAID%3D80023&outFields=*&returnGeometry=false&f=html",
+        },
+      ],
+    },
   },
   {
     id: "nisqually-river",
@@ -363,6 +475,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole river, marked at its mouth",
     },
     visiting: null,
+    arrival: {
+      name: "Billy Frank Jr. Nisqually National Wildlife Refuge, Norm Dicks Visitor Center",
+      lat: 47.07284,
+      lng: -122.71282,
+      source: "https://www.fws.gov/locations/billy-frank-jr-nisqually-national-wildlife-refuge",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "licton-springs",
@@ -403,6 +524,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: null,
     },
     visiting: null,
+    arrival: {
+      name: "Licton Springs Park",
+      lat: 47.69813,
+      lng: -122.33962,
+      source: "https://www.seattle.gov/parks/allparks/licton-springs-park",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "snoqualmie-falls",
@@ -430,6 +560,21 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
     visiting: {
       text: "Treat the lands with the respect they deserve, by picking up your own trash, and that of others that you see, properly disposing of pet waste, and staying on designated trails.",
       url: "https://snoqualmietribe.us/snoqualmie-tribe-ancestral-lands-movement/",
+    },
+    arrival: {
+      name: "Snoqualmie Falls Park, by the gift shop",
+      lat: 47.54381,
+      lng: -121.83733,
+      source: "https://www.snoqualmiewa.gov/378/Snoqualmie-Falls",
+      pointSource:
+        "https://gismaps.kingcounty.gov/arcgis/rest/services/Address/KingCo_AddressPoints/MapServer/0/query?where=ADDR_FULL%3D%276351+RAILROAD+AVE+SE%27&outFields=*&returnGeometry=false&f=html",
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Free upper parking lot with access over sky bridge",
+          url: "https://www.snoqualmiewa.gov/378/Snoqualmie-Falls",
+        },
+      ],
     },
   },
   {
@@ -463,6 +608,25 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole lake",
     },
     visiting: null,
+    arrival: {
+      name: "Rim Village",
+      lat: 42.91117,
+      lng: -122.14353,
+      source: "https://www.nps.gov/crla/planyourvisit/directions.htm",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/31/query?where=permanent_identifier%3D%277498269c-74c1-4efe-96df-e1cc23cf7017%27&outFields=name,address&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "The North Entrance is closed for about 7 months each year beginning November 1 (or earlier, if there is significant snowfall)",
+          url: "https://www.nps.gov/crla/planyourvisit/directions.htm",
+        },
+        {
+          text: "Even on a clear day when the lake is visible, a prior snowstorm or icy conditions could delay opening the gate for uphill traffic to Rim Village and lake views.",
+          url: "https://www.nps.gov/crla/planyourvisit/winter-activities.htm",
+        },
+      ],
+    },
   },
   {
     id: "heart-of-the-monster",
@@ -490,6 +654,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "As visitors to a spiritual place for the Nez Perce, we ask you treat Heart of the Monster with the same respect and honor you would show to any other sacred or religious site. Resist the tempation to approach, climb upon, or deface the rock features.",
       url: "https://www.nps.gov/nepe/planyourvisit/visit-the-heart-of-the-monster.htm",
     },
+    arrival: {
+      name: "Heart of the Monster parking lot, U.S. 12",
+      lat: 46.2108,
+      lng: -116.0059,
+      source: "https://www.nps.gov/nepe/planyourvisit/visit-the-heart-of-the-monster.htm",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "mount-shasta",
@@ -515,6 +688,16 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: {
+      name: "Bunny Flat Trailhead",
+      lat: 41.35444,
+      lng: -122.23289,
+      source:
+        "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_InfraRecreationSites_01/MapServer/0/query?where=site_cn%3D%276492.004291%27&outFields=*&returnGeometry=false&f=html",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "burney-falls",
@@ -540,6 +723,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: null,
     },
     visiting: null,
+    arrival: {
+      name: "McArthur-Burney Falls Memorial State Park",
+      lat: 41.01104,
+      lng: -121.64965,
+      source: "https://www.parks.ca.gov/?page_id=455",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "molok-luyuk",
@@ -565,6 +757,7 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole 11-mile ridge",
     },
     visiting: null,
+    arrival: { none: "no clear official arrival" },
   },
   {
     id: "mount-diablo",
@@ -590,6 +783,21 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: {
+      name: "Summit Visitor Center",
+      lat: 37.88181,
+      lng: -121.91421,
+      source: "https://www.parks.ca.gov/?page_id=517",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/31/query?where=permanent_identifier%3D%27fe6ef4ca-0a8b-402a-90c7-b39e88173a9a%27&outFields=name,address&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Gates open 8:00am and close at sunset. Visitors should plan to be in their vehicles by sunset and headed out to avoid being locked in.",
+          url: "https://www.parks.ca.gov/?page_id=517",
+        },
+      ],
+    },
   },
   {
     id: "devils-tower",
@@ -626,6 +834,16 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "Throughout June, the park asks visitors to voluntarily refrain from climbing on the Tower or scrambling inside of the Tower Trail loop.",
       url: "https://www.nps.gov/deto/planyourvisit/climbing.htm",
     },
+    arrival: {
+      name: "Devils Tower National Monument Visitor Center",
+      lat: 44.5905,
+      lng: -104.7201,
+      source: "https://www.nps.gov/deto/planyourvisit/visitorcenters.htm",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/31/query?where=permanent_identifier%3D%275b62cc21-1179-4a7c-a940-c118866d3e12%27&outFields=name&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "bear-butte",
@@ -654,6 +872,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "Please stay on the trail and respect those participating in religious activities. Do not disturb or photograph prayer cloths and tobacco ties.",
       url: "https://gfp.sd.gov/parks/detail/bear-butte-state-park/",
     },
+    arrival: {
+      name: "Education Center, Bear Butte State Park",
+      lat: 44.4676,
+      lng: -103.4218,
+      source: "https://gfp.sd.gov/userdocs/bear_butte_trails.pdf",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "spirit-mound",
@@ -679,6 +906,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole hill",
     },
     visiting: null,
+    arrival: {
+      name: "Spirit Mound Historic Prairie, entrance on SD Highway 19",
+      lat: 42.86761,
+      lng: -96.95443,
+      source: "https://gfp.sd.gov/parks/detail/spirit-mound-historic-prairie/",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "pipestone",
@@ -703,6 +939,16 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole monument",
     },
     visiting: null,
+    arrival: {
+      name: "Pipestone National Monument Visitor Center",
+      lat: 44.0134,
+      lng: -96.3254,
+      source: "https://www.nps.gov/pipe/planyourvisit/directions.htm",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/31/query?where=permanent_identifier%3D%273a60d0e3-c359-4664-9c66-e7c2ad9f2eb1%27&outFields=name&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "bdote",
@@ -727,6 +973,21 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "Pike Island, where the rivers meet",
     },
     visiting: null,
+    arrival: {
+      name: "Pike Island Trailhead, by the Thomas C. Savage Visitor Center, Fort Snelling State Park",
+      lat: 44.88984,
+      lng: -93.18107,
+      source: "https://www.dnr.state.mn.us/state-parks/fort-snelling/field-trips.html",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/26/query?where=permanent_identifier%3D%2726b22fd7-95b3-4bc8-a214-2979e8d9b851%27&outFields=name&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Do not follow the signs to Historic Fort Snelling – this is a different site!",
+          url: "https://www.dnr.state.mn.us/state-parks/fort-snelling/field-trips.html",
+        },
+      ],
+    },
   },
   {
     id: "effigy-mounds",
@@ -753,6 +1014,16 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
     visiting: {
       text: "Affiliated Tribal authorities have conveyed that walking on the mounds is disrespectful. Mounds and rock shelters are therefore closed to foot travel.",
       url: "https://www.nps.gov/efmo/learn/management/superintendent-compendium.htm",
+    },
+    arrival: {
+      name: "Effigy Mounds National Monument Visitor Center",
+      lat: 43.0889,
+      lng: -91.1856,
+      source: "https://www.nps.gov/efmo/planyourvisit/directions.htm",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/31/query?where=permanent_identifier%3D%277557b939-9540-4051-a9a9-170439e9434a%27&outFields=name&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [],
     },
   },
   {
@@ -781,6 +1052,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "Keep off the mound slopes. At no time are climbing the mounds allowed while visiting the park. There are stairs to access the top of the Great Temple Mound.",
       url: "https://www.nps.gov/ocmu/planyourvisit/safety.htm",
     },
+    arrival: {
+      name: "Ocmulgee Mounds Visitor Center",
+      lat: 32.84262,
+      lng: -83.60382,
+      source: "https://www.nps.gov/ocmu/planyourvisit/conditions.htm",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "kuwohi",
@@ -806,6 +1086,21 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: {
+      name: "Kuwohi parking area and visitor center",
+      lat: 35.5575,
+      lng: -83.4962,
+      source: "https://www.nps.gov/thingstodo/kuwohi.htm",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/31/query?where=permanent_identifier%3D%27e6247592-a6ef-4e5b-9ff3-e9819fa6ad48%27&outFields=name&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Kuwohi Road (formerly known as Clingmans Dome Road) is closed in winter.",
+          url: "https://www.nps.gov/thingstodo/kuwohi.htm",
+        },
+      ],
+    },
   },
   {
     id: "katahdin",
@@ -830,6 +1125,24 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole mountain",
     },
     visiting: null,
+    arrival: {
+      name: "Togue Pond Gate, Baxter State Park",
+      lat: 45.8283,
+      lng: -68.8905,
+      source: "https://baxterstatepark.org/day-hikes/",
+      pointSource: "https://baxterstatepark.org/wp-content/uploads/2024/11/Winter-use-map-2022.pdf",
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Park roads are not plowed in winter.",
+          url: "https://baxterstatepark.org/winter-basics/",
+        },
+        {
+          text: "We do this by limiting vehicles at the three roadside Katahdin trailheads. You can reserve a parking spot at these trailheads through our reservation system.",
+          url: "https://baxterstatepark.org/general-info/",
+        },
+      ],
+    },
   },
   {
     id: "katahdin-woods-and-waters",
@@ -854,6 +1167,24 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole monument",
     },
     visiting: null,
+    arrival: {
+      name: "Tekαkαpimək Contact Station",
+      lat: 45.91681,
+      lng: -68.6014,
+      source: "https://www.nps.gov/kaww/planyourvisit/visitorcenters.htm",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Most of the monument is unable to be reached by vehicles during the winter. The only plowed and maintained parking area is at the North Gate.",
+          url: "https://www.nps.gov/kaww/planyourvisit/conditions.htm",
+        },
+        {
+          text: "Some GPS or cell phones might direct travelers to Stacyville Road. Stacyville Road is not suitable for most vehicles.",
+          url: "https://www.nps.gov/kaww/planyourvisit/directions.htm",
+        },
+      ],
+    },
   },
   {
     id: "grand-canyon",
@@ -878,6 +1209,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole canyon",
     },
     visiting: null,
+    arrival: {
+      name: "Grand Canyon Visitor Center, South Rim",
+      lat: 36.0589,
+      lng: -112.1092,
+      source: "https://www.nps.gov/grca/planyourvisit/directions.htm",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "canyon-de-chelly",
@@ -905,6 +1245,20 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "Visitors are prohibited from entering the canyons of Canyon de Chelly National Monument unless accompanied by National Park Service employees or by authorized guides…",
       url: "https://www.nps.gov/cach/learn/management/compendium.htm",
     },
+    arrival: {
+      name: "Canyon de Chelly Welcome Center",
+      lat: 36.15316,
+      lng: -109.53904,
+      source: "https://www.nps.gov/cach/planyourvisit/directions.htm",
+      pointSource: "https://www.nps.gov/cach/planyourvisit/conditions.htm",
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "DO NOT use Route 7 from the EAST to enter the park. This road is unpaved and unmaintained between Sawmill and the Spider Rock turnoff.",
+          url: "https://www.nps.gov/cach/planyourvisit/directions.htm",
+        },
+      ],
+    },
   },
   {
     id: "petroglyph",
@@ -931,6 +1285,20 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
     visiting: {
       text: "Please respect local cultural beliefs and also help protect these unique volcanoes by not hiking to their tops.",
       url: "https://www.nps.gov/petr/planyourvisit/volcanoes.htm",
+    },
+    arrival: {
+      name: "Volcanoes Day Use Area",
+      lat: 35.1306,
+      lng: -106.7803,
+      source: "https://www.nps.gov/petr/planyourvisit/directions.htm",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "Volcanoes Day Use Area: parking lot open 9:00 AM to 5:00 PM daily.",
+          url: "https://www.nps.gov/petr/planyourvisit/hours.htm",
+        },
+      ],
     },
   },
   {
@@ -960,6 +1328,25 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "Please leave natural resources and cultural artifacts, rocks, and structures alone. Please be quiet and respectful.",
       url: "https://www.nps.gov/hale/planyourvisit/summit-district.htm",
     },
+    arrival: {
+      name: "Haleakalā Visitor Center",
+      lat: 20.7151,
+      lng: -156.2499,
+      source: "https://www.nps.gov/hale/planyourvisit/visitorcenters.htm",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/31/query?where=permanent_identifier%3D%27bc88de40-9366-4f4f-a354-5131f896f2dc%27&outFields=name&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [
+        {
+          text: "…Haleakalā Sunrise Reservations required from 3 am to 7 am HST.",
+          url: "https://www.nps.gov/hale/planyourvisit/conditions.htm",
+        },
+        {
+          text: "Visitors without a sunrise reservation will not be admitted to the park and no reservations will be issued at the entrance station.",
+          url: "https://www.nps.gov/hale/planyourvisit/conditions.htm",
+        },
+      ],
+    },
   },
   {
     id: "hawaii-volcanoes",
@@ -984,6 +1371,16 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole park",
     },
     visiting: null,
+    arrival: {
+      name: "Kīlauea Visitor Center",
+      lat: 19.4297,
+      lng: -155.2572,
+      source: "https://www.nps.gov/havo/planyourvisit/hours.htm",
+      pointSource:
+        "https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer/31/query?where=permanent_identifier%3D%27e9103868-add6-4be8-be0d-535e641d1a13%27&outFields=name&outSR=4326&f=html",
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "puuhonua-o-honaunau",
@@ -1019,6 +1416,15 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "…stay on the marked trails and paths, and take only photographs.",
       url: "https://www.nps.gov/puho/learn/historyculture/index.htm",
     },
+    arrival: {
+      name: "Puʻuhonua o Hōnaunau National Historical Park entrance",
+      lat: 19.42275,
+      lng: -155.90987,
+      source: "https://www.nps.gov/puho/planyourvisit/directions.htm",
+      pointSource: null,
+      checked: "2026-12-25",
+      notes: [],
+    },
   },
   {
     id: "hikiau-heiau",
@@ -1047,6 +1453,7 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       text: "…you are asked not to go onto the heiau.",
       url: "https://dlnr.hawaii.gov/dsp/parks/hawaii/kealakekua-bay-state-historical-park/",
     },
+    arrival: { none: "left out on purpose" },
   },
   {
     id: "chuckwalla",
@@ -1071,5 +1478,6 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       area: "the whole monument",
     },
     visiting: null,
+    arrival: { none: "left out on purpose" },
   },
 ];
