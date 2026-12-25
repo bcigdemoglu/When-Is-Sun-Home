@@ -12,10 +12,13 @@ const OFFICIAL_HOSTS = new Set([
   "snoqualmietribe.us",
   "warmsprings-nsn.gov",
   "www.grandronde.org",
+  "www.nisqually-nsn.gov",
+  "www.yakama.com",
   // The United States
   "carto.nationalmap.gov",
   "npgallery.nps.gov",
   "parkplanning.nps.gov",
+  "pubs.usgs.gov",
   "www.achp.gov",
   "www.blm.gov",
   "www.govinfo.gov",
@@ -27,6 +30,13 @@ const OFFICIAL_HOSTS = new Set([
   "gfp.sd.gov",
   "www.oregon.gov",
   "www.parks.ca.gov",
+  // Counties and cities
+  "data.seattle.gov",
+  "dochub.clackamas.us",
+  "www.clackamas.us",
+  "www.corvallisoregon.gov",
+  "www.portland.gov",
+  "www.seattle.gov",
 ]);
 
 const host = (url: string) => {

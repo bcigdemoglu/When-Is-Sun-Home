@@ -39,6 +39,158 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
     visiting: null,
   },
   {
+    id: "elizabeth-caruthers-park",
+    name: "Elizabeth Caruthers Park",
+    indigenousName: null,
+    state: "Oregon",
+    peoples: ["Portland’s Native communities, in the words of the City of Portland"],
+    quotes: [
+      {
+        text: "…the South Waterfront area became a relocation camp for Native Americans who were removed from other parts of the city. This is one of many greenspaces within our park system that are sacred and important sites to our Native communities.",
+        publisher: "City of Portland, Parks & Recreation",
+        title: "Elizabeth Caruthers Park",
+        url: "https://www.portland.gov/parks/elizabeth-caruthers-park",
+        published: null,
+        checked: "2026-12-25",
+      },
+    ],
+    location: {
+      lat: 45.4971,
+      lng: -122.6714,
+      source: "https://www.portland.gov/parks/elizabeth-caruthers-park",
+      area: null,
+    },
+    visiting: null,
+  },
+  {
+    id: "mount-hood",
+    name: "Mount Hood",
+    indigenousName: null,
+    state: "Oregon",
+    peoples: ["many Native Americans, in the words of Clackamas County"],
+    quotes: [
+      {
+        text: "We recognize Mt. Hood (Wy'east) and Willamette Falls (Hyas Tyee Tumwater) as sacred places and honor those who maintain their connection to them.",
+        publisher: "Clackamas County",
+        title: "About Clackamas County",
+        url: "https://www.clackamas.us/pga/about.html",
+        published: null,
+        checked: "2026-12-25",
+      },
+      {
+        text: "We respectfully acknowledge Wy’east, also known as Mount Hood, and Hyas Tyee Tumwater, also known as Willamette Falls, as sacred sites for many Native Americans.",
+        publisher: "Clackamas County",
+        title: "Clackamas County Financial Condition, Report Number 2025-01",
+        url: "https://dochub.clackamas.us/documents/drupal/d92a28d6-35f3-4701-a10a-c60c5b135900",
+        published: "2025",
+        checked: "2026-12-25",
+      },
+    ],
+    location: {
+      lat: 45.37,
+      lng: -121.7,
+      source:
+        "https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer/5/query?where=gaz_id%3D1143711&outFields=gaz_name&f=html",
+      area: "the whole mountain",
+    },
+    visiting: null,
+  },
+  {
+    id: "spirit-mountain",
+    name: "Spirit Mountain",
+    indigenousName: "dji’ntu",
+    state: "Oregon",
+    peoples: ["Confederated Tribes of Grand Ronde"],
+    quotes: [
+      {
+        text: "Spirit Mountain, whose Yamel (Yamhill) Kalapuya name is dji’ntu, is a sacred site to the Confederated Tribes of Grand Ronde.",
+        publisher: "Confederated Tribes of Grand Ronde",
+        title: "Spirit Mountain, lesson plan",
+        url: "https://www.grandronde.org/media/ejsla45u/1ss-spirit-mountain-lesson-plan.pdf",
+        published: null,
+        checked: "2026-12-25",
+      },
+    ],
+    location: {
+      lat: 45.11,
+      lng: -123.6,
+      source:
+        "https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer/5/query?where=gaz_id%3D1150130&outFields=gaz_name&f=html",
+      area: "the whole mountain",
+    },
+    visiting: {
+      text: "The mountain is still owned by Stimson Lumber Company… with access granted to the tribe by Stimson.",
+      url: "https://www.grandronde.org/media/ejsla45u/1ss-spirit-mountain-lesson-plan.pdf",
+    },
+  },
+  {
+    id: "celilo-falls",
+    name: "Celilo Falls",
+    indigenousName: null,
+    state: "Oregon",
+    peoples: [
+      "Confederated Tribes and Bands of the Yakama Nation",
+      "many people, in the words of the National Park Service",
+    ],
+    quotes: [
+      {
+        text: "The entirety of the falls and rapids are now under water. Celilo Falls remains a sacred space for many people.",
+        publisher: "National Park Service",
+        title: "Dams on the Columbia River",
+        url: "https://www.nps.gov/articles/000/dams-on-the-columbia-river.htm",
+        published: "2023-11-28",
+        checked: "2026-12-25",
+      },
+      {
+        text: "Celilo Falls, located on the Columbia river east of The Dalles, Oregon, was a well known trading area & sacred fishing grounds of the Yakama Nation.",
+        publisher: "Confederated Tribes and Bands of the Yakama Nation",
+        title: "Yakama Nation, home page",
+        url: "https://www.yakama.com/",
+        published: null,
+        checked: "2026-12-25",
+      },
+    ],
+    location: {
+      lat: 45.6499,
+      lng: -120.979,
+      source:
+        "https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer/13/query?where=gaz_id%3D1161648&outFields=gaz_name&f=html",
+      area: null,
+    },
+    visiting: {
+      text: "…nearby Celilo Park provides public viewing and interpretation of the area from the Oregon side of the river.",
+      url: "https://www.nps.gov/places/celilo-falls-portage.htm",
+    },
+  },
+  {
+    id: "marys-peak",
+    name: "Marys Peak",
+    indigenousName: null,
+    state: "Oregon",
+    peoples: [
+      "Kalapuya, in the words of the Confederated Tribes of Grand Ronde’s historic preservation officer",
+    ],
+    quotes: [
+      {
+        text: "These names will help hold place for the Kalapuya on the slopes of this sacred mountain in a way that can be shared with the public…",
+        publisher:
+          "Grand Ronde Tribal Historic Preservation Officer, in a City of Corvallis release",
+        title: "New Signs Identify Indigenous Creek Names in Rock Creek Watershed",
+        url: "https://www.corvallisoregon.gov/publicworks/page/new-signs-identify-indigenous-creek-names-rock-creek-watershed",
+        published: "2025-06-06",
+        checked: "2026-12-25",
+      },
+    ],
+    location: {
+      lat: 44.5,
+      lng: -123.55,
+      source:
+        "https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer/5/query?where=gaz_id%3D1145860&outFields=gaz_name&f=html",
+      area: "the whole mountain",
+    },
+    visiting: null,
+  },
+  {
     id: "mount-st-helens",
     name: "Mount St. Helens",
     indigenousName: "Lawetlat’la",
@@ -119,6 +271,22 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
         published: "2024-07-24",
         checked: "2026-12-24",
       },
+      {
+        text: "We draw strength from Ta-co-bet our sacred mountain, our sacred river, and the natural world for our sustenance.",
+        publisher: "Nisqually Indian Tribe",
+        title: "Vision",
+        url: "https://www.nisqually-nsn.gov/heritage/vision",
+        published: null,
+        checked: "2026-12-25",
+      },
+      {
+        text: "Each of the tribes associated with the mountain have their own names for this iconic peak: Tahoma, Takhoma, Tacoma, Ta-co-bet, Taqo ma, Tkobed, Taqo bid, Tkomen, Nutselip, Pshwawanoapami-tahoma, and others.",
+        publisher: "National Park Service",
+        title: "Mount Rainier History",
+        url: "https://www.nps.gov/mora/learn/historyculture/mount-rainier-history.htm",
+        published: "2024-08-19",
+        checked: "2026-12-25",
+      },
     ],
     location: {
       lat: 46.85,
@@ -126,6 +294,113 @@ export const SACRED_PLACES: readonly SacredPlace[] = [
       source:
         "https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer/5/query?where=gaz_id%3D1533614&outFields=gaz_name&f=html",
       area: "the whole mountain",
+    },
+    visiting: null,
+  },
+  {
+    id: "mount-adams",
+    name: "Mount Adams",
+    indigenousName: "Pah-to",
+    state: "Washington",
+    peoples: ["Confederated Tribes and Bands of the Yakama Nation"],
+    quotes: [
+      {
+        text: "Mount Adams is an impressive mountain that lies partly within the reservation. This mountain is sacred to the Yakama.",
+        publisher: "Confederated Tribes and Bands of the Yakama Nation",
+        title: "Yakama Nation, home page",
+        url: "https://www.yakama.com/",
+        published: null,
+        checked: "2026-12-25",
+      },
+      {
+        text: "The icecapped 3742-m (12,276') stratovolcano has for centuries been called Pah-to by the region's indigenous people, who hold the mountain sacred as a symbol of continuity and a source of prosperity and inspiration.",
+        publisher: "U.S. Geological Survey",
+        title:
+          "Geologic map of the Mount Adams volcanic field, Cascade Range of southern Washington",
+        url: "https://pubs.usgs.gov/publication/i2460",
+        published: "1995",
+        checked: "2026-12-25",
+      },
+    ],
+    location: {
+      lat: 46.2,
+      lng: -121.49,
+      source:
+        "https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer/5/query?where=gaz_id%3D1515726&outFields=gaz_name&f=html",
+      area: "the whole mountain",
+    },
+    visiting: null,
+  },
+  {
+    id: "nisqually-river",
+    name: "Nisqually River",
+    indigenousName: null,
+    state: "Washington",
+    peoples: ["Nisqually Indian Tribe"],
+    quotes: [
+      {
+        text: "We draw strength from Ta-co-bet our sacred mountain, our sacred river, and the natural world for our sustenance.",
+        publisher: "Nisqually Indian Tribe",
+        title: "Vision",
+        url: "https://www.nisqually-nsn.gov/heritage/vision",
+        published: null,
+        checked: "2026-12-25",
+      },
+      {
+        text: "Protect the Nisqually River, the central element of our watershed and identity as Nisqually people.",
+        publisher: "Nisqually Indian Tribe",
+        title: "Nisqually Community Vision Plan",
+        url: "https://www.nisqually-nsn.gov/application/files/6616/6906/9927/Nisqually_Community_Vision_Plan_2013.pdf",
+        published: "2013",
+        checked: "2026-12-25",
+      },
+    ],
+    location: {
+      lat: 47.11,
+      lng: -122.7,
+      source:
+        "https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer/6/query?where=gaz_id%3D1533598&outFields=gaz_name&f=html",
+      area: "the whole river, marked at its mouth",
+    },
+    visiting: null,
+  },
+  {
+    id: "licton-springs",
+    name: "Licton Springs",
+    indigenousName: "líq’təd",
+    state: "Washington",
+    peoples: [
+      "Duwamish",
+      "Muckleshoot",
+      "Snoqualmie",
+      "Suquamish",
+      "Tulalip",
+      "other Puget Sound region Tribes",
+    ],
+    quotes: [
+      {
+        text: "The area was, and continues to be, an important cultural location for the Duwamish, Muckleshoot, Snoqualmie, Suquamish, Tulalip, and other Puget Sound region Tribes…",
+        publisher: "City of Seattle",
+        title: "One Seattle Comprehensive Plan Update, Final EIS, Cultural Resources",
+        url: "https://www.seattle.gov/documents/departments/opcd/seattleplan/feis2025/oneseattleplanfeis-chapter3.9-culturalresources.pdf",
+        published: "2025",
+        checked: "2026-12-25",
+      },
+      {
+        text: "The area continues to be a significant Tribal sacred place for gathering, healing, and ceremony…",
+        publisher: "City of Seattle",
+        title: "One Seattle Comprehensive Plan Update, Final EIS, Cultural Resources",
+        url: "https://www.seattle.gov/documents/departments/opcd/seattleplan/feis2025/oneseattleplanfeis-chapter3.9-culturalresources.pdf",
+        published: "2025",
+        checked: "2026-12-25",
+      },
+    ],
+    location: {
+      lat: 47.6985,
+      lng: -122.3387,
+      source:
+        "https://data.seattle.gov/resource/v5tj-kqhc.json?$where=name%20like%20%27%25Licton%25%27",
+      area: null,
     },
     visiting: null,
   },
